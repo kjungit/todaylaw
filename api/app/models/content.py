@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, TimestampMixin
+from app.models.enums import ItemType
+
+_item_type = Enum(ItemType, name="item_type", values_callable=lambda e: [m.value for m in e])
+
+
+class AISummary(Base, TimestampMixin):
+    """AI 요약 캐시. 배치로 1회 생성 후 불변, 사용자 요청 시 LLM 호출 없음.
+
+    ★ 가드레일: 시행일·처리상태 같은 **사실 필드는 이 테이블에 컬럼으로 존재하지 않는다.**
+    모델 정의 자체가 "AI가 사실을 만들어내지 못하게" 막는 경계다.
+    """
+
+    __tablename__ = "ai_summaries"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    target_type: Mapped[ItemType] = mapped_column(_item_type, nullable=False)
+    target_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    easy_name: Mapped[str] = mapped_column(Text, nullable=False)
+    one_liner: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("target_type", "target_id", "prompt_version", name="uq_summary"),
+        Index("idx_summaries_target", "target_type", "target_id"),
+    )
+
+
+class User(Base, TimestampMixin):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)  # kakao|google|dev
+    provider_uid: Mapped[str] = mapped_column(String(100), nullable=False)
+    nickname: Mapped[str | None] = mapped_column(String(100))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (UniqueConstraint("provider", "provider_uid", name="uq_provider_uid"),)
+
+
+class Reaction(Base, TimestampMixin):
+    __tablename__ = "reactions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    target_type: Mapped[ItemType] = mapped_column(_item_type, nullable=False)
+    target_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    reaction: Mapped[int] = mapped_column(SmallInteger, nullable=False)  # 1 | -1
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("reaction IN (1, -1)", name="ck_reaction_value"),
+        UniqueConstraint("target_type", "target_id", "user_id", name="uq_reaction"),  # 1인 1표
+        Index("idx_reactions_target", "target_type", "target_id"),
+        Index("idx_reactions_user", "user_id", text("created_at DESC")),
+    )
+
+
+class ReactionCount(Base):
+    """비정규화 집계. 매 조회마다 COUNT 하지 않기 위함."""
+
+    __tablename__ = "reaction_counts"
+
+    target_type: Mapped[ItemType] = mapped_column(_item_type, primary_key=True)
+    target_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    likes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    dislikes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SyncRun(Base):
+    """배치 실행 이력. '마지막 동기화 시각' 노출과 실패 알림의 근거."""
+
+    __tablename__ = "sync_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    job_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
+    items_fetched: Mapped[int] = mapped_column(Integer, default=0)
+    items_upserted: Mapped[int] = mapped_column(Integer, default=0)
+    items_failed: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    cursor_state: Mapped[dict | None] = mapped_column(JSONB)  # 백필 재개용
+
+    __table_args__ = (Index("idx_sync_runs_job", "job_name", text("started_at DESC")),)
+
+
+class IngestFailure(Base, TimestampMixin):
+    """파싱 실패 격리. 버리지 말고 모아뒀다가 재처리."""
+
+    __tablename__ = "ingest_failures"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(30), nullable=False)  # law_api|assembly_api
+    source_id: Mapped[str | None] = mapped_column(String(50))
+    raw_payload: Mapped[str] = mapped_column(Text, nullable=False)
+    error_type: Mapped[str | None] = mapped_column(String(50))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    resolved: Mapped[bool] = mapped_column(nullable=False, default=False)
+
+    __table_args__ = (
+        Index(
+            "idx_failures_unresolved",
+            text("created_at DESC"),
+            postgresql_where=text("NOT resolved"),
+        ),
+    )

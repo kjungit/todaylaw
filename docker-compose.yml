@@ -1,0 +1,25 @@
+# Round 1에서는 DB만 컨테이너로 띄웁니다.
+# api/web 은 핫리로드를 위해 호스트에서 직접 구동합니다.
+#   docker compose up -d db
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: todaylaw-db
+    environment:
+      POSTGRES_USER: todaylaw
+      POSTGRES_PASSWORD: todaylaw
+      POSTGRES_DB: todaylaw
+      # 한글 정렬/비교를 위해 ko_KR 대신 C.UTF-8 + ICU 기본값 사용
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U todaylaw -d todaylaw"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

@@ -1,0 +1,139 @@
+# 오늘의 법
+
+발의·시행되는 법을 **날짜별로** 보여주고, AI가 **쉬운 말로** 풀어주는 서비스.
+차별점은 **개정 전/후 비교표 자동 생성**입니다.
+
+> **현재 상태**: API 키 발급 전이라 `fixture`(샘플 응답) + `stub`(템플릿 요약) 모드로 동작합니다.
+> 수집 → 파싱 → 적재 → 조회 → 화면까지 전 구간이 실제로 돌아가며,
+> 키를 받으면 `.env` 의 값 두 줄만 바꾸면 실데이터로 전환됩니다.
+
+---
+
+## 빠른 시작
+
+```bash
+open -a Docker                      # Docker Desktop 기동
+cp .env.example .env                # 키는 비워 둬도 됩니다
+docker compose up -d db             # PostgreSQL 16
+
+# 백엔드
+cd api
+uv sync
+uv run alembic upgrade head
+uv run python -m app.ingest.run --job all     # 픽스처 수집 + 스텁 요약
+uv run uvicorn app.main:app --reload --port 8000
+
+# 프론트엔드 (별도 터미널)
+cd web
+pnpm install
+pnpm gen:api                        # FastAPI OpenAPI → TS 타입 생성
+pnpm dev
+```
+
+- 화면: http://localhost:3000
+- API 문서: http://localhost:8000/docs
+
+---
+
+## 구조
+
+```
+.docs/        기획 문서 8종 (원본 — 수정하지 않습니다)
+.fixtures/    공공 API 응답 샘플 (키 없이 파이프라인을 돌리기 위함)
+api/          FastAPI + 수집 배치 (Python 3.12)
+web/          Next.js 15 App Router (TypeScript)
+```
+
+`api/` 안에서:
+
+| 경로 | 역할 |
+|---|---|
+| `app/models/` | SQLAlchemy 2.0 — **DB 스키마의 진실 소스** |
+| `app/parsers/` | 법제처 XML/JSON · 개정문 · 국회 응답 껍데기 |
+| `app/ingest/` | 소스 어댑터(fixture/live) + 적재 + 배치 잡 |
+| `app/ai/` | 요약기 인터페이스 + 스텁 + Claude 구현 |
+| `app/routers/` | 조회 API |
+| `alembic/` | 마이그레이션 |
+
+---
+
+## 동작 모드
+
+`.env` 두 줄이 전부입니다.
+
+| 변수 | 기본값 | 다른 값 | 필요한 키 |
+|---|---|---|---|
+| `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
+| `AI_PROVIDER` | `stub` | `claude` | `ANTHROPIC_API_KEY` |
+
+`live`/`claude` 를 골랐는데 키가 비어 있으면 **기동 시점에 실패**합니다.
+런타임에 조용히 빈 응답을 받는 것보다 낫기 때문입니다.
+
+---
+
+## 배치
+
+```bash
+uv run python -m app.ingest.run --job law_sync     # 법령 목록·본문·비교표
+uv run python -m app.ingest.run --job bill_sync    # 의안·발의자
+uv run python -m app.ingest.run --job ai_summary   # 요약 생성 (신규만)
+uv run python -m app.ingest.run --job all          # 전부
+
+uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
+```
+
+모든 실행은 `sync_runs` 에 기록되고, 개별 항목 실패는 `ingest_failures` 로 격리됩니다
+(배치 전체가 죽지 않습니다). 상태는 `GET /api/health/sync` 로 확인하며,
+화면 하단에도 마지막 동기화 시각이 노출됩니다.
+
+---
+
+## 테스트
+
+```bash
+cd api && uv run pytest        # 80개
+```
+
+DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
+
+중점 검증 항목:
+
+- `"20260115"` 문자열 → `DATE` 변환, `""`/`"00000000"` 처리
+- `법령상세링크` 에서 **인증키 제거** (그대로 노출하면 키 유출)
+- 국회 응답의 배열 껍데기 해체 + **HTTP 200 에러**(`RESULT.CODE`) 판별
+- `expiry_date` 역채움이 **적재 순서와 무관**하게 맞는지
+- 개정문 파싱 실패가 **버려지지 않고 격리**되는지
+- 제안이유가 없으면 AI 요약을 **생성하지 않는지** (환각 방지)
+
+---
+
+## 설계 원칙
+
+**1. 덮어쓰기 금지.** 법령이 개정되면 `law_versions` 에 행을 추가합니다.
+이력이 있어야 "특정 날짜에 유효했던 조문"을 재현할 수 있고, 비교표도 여기서 나옵니다.
+
+**2. 사실과 AI 생성물의 분리.** `ai_summaries` 테이블에는 시행일·처리상태 같은
+사실 필드가 **컬럼으로 존재하지 않습니다.** API 응답도 `fact` / `ai` 로 나눠 내려주고,
+`ai` 가 `null` 이면 프론트는 정식명칭만 노출하고 면책 문구도 붙이지 않습니다.
+
+**3. 폴백은 정상 경로.** 개정문 파싱은 100% 자동화가 불가능합니다.
+비교표를 못 만드는 경우가 정상적으로 발생하므로, 그때의 화면도 함께 만들어져 있습니다.
+
+**4. 수집과 서빙의 분리.** 공공 API 가 느리거나 죽어도 사용자 서비스는 영향받지 않습니다.
+
+---
+
+## 아직 안 된 것 (키 발급 후)
+
+| 항목 | 막고 있는 것 |
+|---|---|
+| 법제처·국회 실호출, 초기 백필 | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
+| **국회 API 필드명 대조** | 〃 — `.fixtures/assembly_*.json` 은 문서상 *추정* 구조입니다 |
+| Claude 실제 요약 | `ANTHROPIC_API_KEY` |
+| 카카오/구글 로그인, 카카오 공유 | 앱키 + 도메인 등록 (현재는 `X-Dev-User` 헤더 스텁 인증) |
+| S3 원문 아카이빙, Sentry | AWS / Sentry 계정 |
+| `@vercel/og` 동적 공유 이미지 | 없음 — 우선순위 문제 |
+| GitHub remote, CI | 아직 연결하지 않음 |
+
+> 키를 받으면 가장 먼저 `app/ingest/live.py` 의 `# TODO(키발급)` 주석 지점
+> (서비스명, 날짜 형식, 범위 조회 지원 여부)을 실제 응답과 대조하세요.

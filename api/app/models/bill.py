@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, TimestampMixin
+from app.models.enums import BillStatus
+
+
+class Bill(Base, TimestampMixin):
+    __tablename__ = "bills"
+
+    bill_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    bill_no: Mapped[str | None] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    assembly_term: Mapped[int | None] = mapped_column(Integer)
+    propose_date: Mapped[date] = mapped_column(Date, nullable=False)
+    committee: Mapped[str | None] = mapped_column(String(200))
+    committee_date: Mapped[date | None] = mapped_column(Date)
+    proc_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[BillStatus] = mapped_column(
+        Enum(BillStatus, name="bill_status", values_callable=lambda e: [m.value for m in e]),
+        nullable=False,
+        default=BillStatus.unknown,
+    )
+    # 매핑에 실패해도 원본 문자열은 반드시 보존한다 → 사후 재매핑 가능
+    raw_proc_result: Mapped[str | None] = mapped_column(Text)
+    bill_url: Mapped[str | None] = mapped_column(Text)
+    # 제안이유 및 주요내용. 비어 있으면 AI 요약을 생성하지 않는다(환각 방지).
+    proposal_reason: Mapped[str | None] = mapped_column(Text)
+    raw_payload: Mapped[dict | None] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    proposers: Mapped[list[BillProposer]] = relationship(back_populates="bill")
+
+    __table_args__ = (
+        Index("idx_bills_propose_date", text("propose_date DESC")),
+        Index("idx_bills_status", "status"),
+        Index("idx_bills_committee", "committee"),
+    )
+
+
+class BillProposer(Base, TimestampMixin):
+    """발의자.
+
+    보정 ①: 원래 스키마의 UNIQUE(bill_id, member_name, is_primary) 는
+    is_primary 가 키에 포함돼 같은 사람이 대표/공동 두 행으로 중복 적재됐다.
+    또 동명이인 구분이 불가능했다. member_id 가 있으면 그것을 키로 쓰고,
+    없을 때만 이름으로 폴백하도록 부분 유니크 인덱스 2개로 분리한다.
+    """
+
+    __tablename__ = "bill_proposers"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    bill_id: Mapped[str] = mapped_column(
+        String(30), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
+    )
+    member_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    member_id: Mapped[str | None] = mapped_column(String(30))
+    party: Mapped[str | None] = mapped_column(String(100))
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    bill: Mapped[Bill] = relationship(back_populates="proposers")
+
+    __table_args__ = (
+        Index(
+            "uq_proposer_by_id",
+            "bill_id",
+            "member_id",
+            unique=True,
+            postgresql_where=text("member_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_proposer_by_name",
+            "bill_id",
+            "member_name",
+            unique=True,
+            postgresql_where=text("member_id IS NULL"),
+        ),
+        Index("idx_proposers_bill", "bill_id"),
+        Index("idx_proposers_primary", "bill_id", postgresql_where=text("is_primary")),
+    )
+
+
+class BillStatusLog(Base):
+    """상태가 바뀔 때만 append."""
+
+    __tablename__ = "bill_status_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    bill_id: Mapped[str] = mapped_column(
+        String(30), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[BillStatus] = mapped_column(
+        Enum(BillStatus, name="bill_status", values_callable=lambda e: [m.value for m in e]),
+        nullable=False,
+    )
+    raw_status: Mapped[str | None] = mapped_column(Text)
+    changed_at: Mapped[date | None] = mapped_column(Date)
+    detected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (Index("idx_status_log_bill", "bill_id", text("detected_at DESC")),)
+
+
+class BillLawLink(Base, TimestampMixin):
+    """의안 → 법령 연결. 두 API 간 정합성이 완벽하지 않아 매칭 신뢰도를 함께 보관."""
+
+    __tablename__ = "bill_law_links"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    bill_id: Mapped[str] = mapped_column(
+        String(30), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
+    )
+    law_id: Mapped[str] = mapped_column(
+        String(20), ForeignKey("laws.law_id", ondelete="CASCADE"), nullable=False
+    )
+    match_type: Mapped[str] = mapped_column(String(20), nullable=False)  # exact|name_match|manual
+    confidence: Mapped[float | None] = mapped_column(Numeric(3, 2))
+
+    __table_args__ = (UniqueConstraint("bill_id", "law_id", name="uq_bill_law"),)

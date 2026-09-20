@@ -1,0 +1,172 @@
+"""API 응답 스키마.
+
+★ 핵심 설계: **사실(fact)과 AI 생성물(ai)을 필드로 분리**해서 내려보낸다.
+프론트는 `ai` 블록에만 면책 표기를 자동 부착하면 되고, `ai` 가 null 이면
+정식명칭만 노출한다. 이 경계를 응답 구조에 박아 두어야 나중에 사고가 안 난다.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict
+
+from app.models.enums import BillStatus, DiffParseStatus, ItemType
+
+
+class ReactionCounts(BaseModel):
+    likes: int = 0
+    dislikes: int = 0
+
+
+class AIFields(BaseModel):
+    """AI가 생성한 것. 전부 면책 표기 대상."""
+
+    easy_name: str
+    one_liner: str
+    summary: str
+    model: str
+    prompt_version: str
+
+
+class LawFact(BaseModel):
+    """법제처 원본값. AI가 절대 건드리지 않는다."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    law_id: str
+    official_name: str
+    short_name: str | None = None
+    law_type: str | None = None
+    dept_name: str | None = None
+    dept_code: str | None = None
+    revision_type: str | None = None
+    effective_date: date
+    promulgation_date: date | None = None
+    expiry_date: date | None = None
+    is_current: bool
+    source_url: str | None = None
+
+
+class BillFact(BaseModel):
+    """국회 원본값."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    bill_id: str
+    bill_no: str | None = None
+    official_name: str
+    assembly_term: int | None = None
+    propose_date: date
+    committee: str | None = None
+    proc_date: date | None = None
+    status: BillStatus
+    # 매핑 실패 시 사후 재매핑이 가능하도록 원본 문자열도 함께 내려준다.
+    raw_proc_result: str | None = None
+    source_url: str | None = None
+
+
+class ProposerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    member_name: str
+    party: str | None = None
+    is_primary: bool
+
+
+class DiffRow(BaseModel):
+    """개정 전/후 비교표 한 줄. **AI 생성이 아니라 원문 발췌**다."""
+
+    article_label: str
+    before: str | None
+    after: str | None
+    parse_status: DiffParseStatus
+
+
+class ArticleOut(BaseModel):
+    article_label: str
+    title: str | None
+    content: str
+
+
+class LawItem(BaseModel):
+    type: ItemType = ItemType.law
+    fact: LawFact
+    ai: AIFields | None = None
+    reactions: ReactionCounts = ReactionCounts()
+
+
+class BillItem(BaseModel):
+    type: ItemType = ItemType.bill
+    fact: BillFact
+    ai: AIFields | None = None
+    reactions: ReactionCounts = ReactionCounts()
+
+
+class LawDetail(LawItem):
+    # 비교표는 파싱 실패로 비어 있을 수 있다. 빈 배열이 정상 경로다.
+    diff: list[DiffRow] = []
+    articles: list[ArticleOut] = []
+
+
+class BillDetail(BillItem):
+    proposers: list[ProposerOut] = []
+    proposal_reason: str | None = None
+
+
+class DateGroup(BaseModel):
+    """날짜별 묶음. 시행일은 매월 1일에 몰리므로 날짜 그룹이 주 표현이다."""
+
+    date: date
+    count: int
+    items: list[LawItem | BillItem] = []
+
+
+class CalendarDay(BaseModel):
+    date: date
+    count: int
+
+
+class CalendarOut(BaseModel):
+    year: int
+    month: int
+    total: int
+    days: list[CalendarDay]
+
+
+class DeptOut(BaseModel):
+    dept_code: str | None
+    dept_name: str | None
+    count: int
+
+
+class ReactionIn(BaseModel):
+    target_type: ItemType
+    target_id: str
+    reaction: int  # 1 | -1 | 0(취소)
+
+
+class ReactionOut(BaseModel):
+    target_type: ItemType
+    target_id: str
+    my_reaction: int | None
+    counts: ReactionCounts
+
+
+class SyncStatus(BaseModel):
+    """'마지막 동기화 시각' — 배치가 조용히 죽는 것을 사용자가 눈치챌 수 있게 노출한다."""
+
+    job_name: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None
+    items_upserted: int
+    items_failed: int
+    error_message: str | None
+
+
+class SyncHealth(BaseModel):
+    data_source: str
+    ai_provider: str
+    runs: list[SyncStatus]
+    stale: bool

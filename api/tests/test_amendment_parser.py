@@ -1,0 +1,86 @@
+"""개정문 파싱.
+
+100% 자동화가 불가능한 영역이다. 중요한 건 '실패를 실패로 인지하는 것' —
+미매칭 항목이 조용히 사라지면 비교표가 틀린 채로 나간다.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.parsers.amendment import AmendOp, is_preamble, parse_amendment, parse_line, success_rate
+
+
+@pytest.mark.parametrize(
+    ("line", "no", "sub", "para", "op", "old", "new"),
+    [
+        ('제43조제2항 중 "2년"을 "3년"으로 한다.', "43", "", "2",
+         AmendOp.replace_phrase, "2년", "3년"),
+        ('제7조제1항 중 "100분의 5"를 "100분의 3"으로 한다.', "7", "", "1",
+         AmendOp.replace_phrase, "100분의 5", "100분의 3"),
+        ('제4조 중 "고등학교"를 "고등학교 및 특수학교"로 한다.', "4", "", "",
+         AmendOp.replace_phrase, "고등학교", "고등학교 및 특수학교"),
+        ("제43조의2를 다음과 같이 신설한다.", "43", "2", "", AmendOp.insert_article, None, None),
+        ("제8조를 신설한다.", "8", "", "", AmendOp.insert_article, None, None),
+        ("제44조를 다음과 같이 한다.", "44", "", "", AmendOp.replace_article, None, None),
+        ("제12조를 삭제한다.", "12", "", "", AmendOp.delete_article, None, None),
+    ],
+)
+def test_supported_patterns(line, no, sub, para, op, old, new):
+    target = parse_line(line)
+    assert target is not None
+    assert target.matched
+    assert (target.article_no, target.article_sub_no, target.paragraph_no) == (no, sub, para)
+    assert target.op is op
+    assert target.old_phrase == old
+    assert target.new_phrase == new
+
+
+def test_curly_quotes_are_handled():
+    target = parse_line('제5조제1항 중 “3개월”을 “6개월”로 한다.')
+    assert target is not None and target.matched
+    assert (target.old_phrase, target.new_phrase) == ("3개월", "6개월")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "자동차관리법 일부를 다음과 같이 개정한다.",
+        "개인정보 보호법 전부를 다음과 같이 개정한다.",
+        "한시적 행정절차 특례에 관한 법률은 폐지한다.",
+    ],
+)
+def test_preamble_is_not_counted_as_failure(line):
+    assert is_preamble(line)
+    assert parse_line(line) is None
+
+
+def test_unsupported_pattern_is_isolated_not_dropped():
+    """미지원 표현은 버리지 않고 matched=False 로 남긴다 → parse_status='failed' 로 격리."""
+    line = "별표 2의 제3호를 삭제하고, 같은 표 제4호 및 제5호를 각각 제3호 및 제4호로 한다."
+    target = parse_line(line)
+    assert target is not None
+    assert not target.matched
+    assert target.op is AmendOp.unknown
+    assert target.clause == line  # 원문은 보존된다
+
+
+def test_success_rate_is_measurable():
+    """실데이터로 폴백 비율을 판단하려면 성공률을 셀 수 있어야 한다."""
+    targets = parse_amendment(
+        [
+            "자동차관리법 일부를 다음과 같이 개정한다.",
+            '제43조제2항 중 "2년"을 "3년"으로 한다.',
+            "제43조의2를 다음과 같이 신설한다.",
+            "별표 1을 별지와 같이 한다.",
+        ]
+    )
+    assert len(targets) == 3  # 머리말 제외
+    assert success_rate(targets) == pytest.approx(2 / 3)
+
+
+def test_multiple_sentences_on_one_line():
+    targets = parse_amendment(
+        ['제1조 중 "가"를 "나"로 한다. 제2조를 삭제한다.']
+    )
+    assert [t.article_no for t in targets] == ["1", "2"]

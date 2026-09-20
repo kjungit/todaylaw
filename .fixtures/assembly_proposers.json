@@ -1,0 +1,23 @@
+{
+  "nawvrbsdasfasfasf": [
+    {
+      "head": [
+        { "list_total_count": 9 },
+        { "RESULT": { "CODE": "INFO-000", "MESSAGE": "정상 처리되었습니다." } }
+      ]
+    },
+    {
+      "row": [
+        { "BILL_ID": "PRC_A2B6C0D1E2F3", "MEMBER_NAME": "홍길동", "MEMBER_ID": "MP0001", "POLY_NM": "가나당", "RST_PROPOSER": "Y" },
+        { "BILL_ID": "PRC_A2B6C0D1E2F3", "MEMBER_NAME": "김철수", "MEMBER_ID": "MP0002", "POLY_NM": "가나당", "RST_PROPOSER": "N" },
+        { "BILL_ID": "PRC_A2B6C0D1E2F3", "MEMBER_NAME": "이영희", "MEMBER_ID": "MP0003", "POLY_NM": "다라당", "RST_PROPOSER": "N" },
+        { "BILL_ID": "PRC_B3C7D1E2F4G5", "MEMBER_NAME": "이순신", "MEMBER_ID": "MP0010", "POLY_NM": "다라당", "RST_PROPOSER": "Y" },
+        { "BILL_ID": "PRC_B3C7D1E2F4G5", "MEMBER_NAME": "정약용", "MEMBER_ID": "MP0011", "POLY_NM": "다라당", "RST_PROPOSER": "N" },
+        { "BILL_ID": "PRC_C4D8E2F3G5H6", "MEMBER_NAME": "세종", "MEMBER_ID": "MP0020", "POLY_NM": "가나당", "RST_PROPOSER": "Y" },
+        { "BILL_ID": "PRC_C4D8E2F3G5H6", "MEMBER_NAME": "신사임당", "MEMBER_ID": "MP0021", "POLY_NM": "가나당", "RST_PROPOSER": "N" },
+        { "BILL_ID": "PRC_D5E9F3G4H6I7", "MEMBER_NAME": "강감찬", "MEMBER_ID": "MP0030", "POLY_NM": "마바당", "RST_PROPOSER": "Y" },
+        { "BILL_ID": "PRC_E6F0G4H5I7J8", "MEMBER_NAME": "을지문덕", "MEMBER_ID": "MP0040", "POLY_NM": "마바당", "RST_PROPOSER": "Y" }
+      ]
+    }
+  ]
+}

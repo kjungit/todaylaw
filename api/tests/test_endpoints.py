@@ -1,0 +1,164 @@
+"""엔드포인트. 특히 `ai` 가 null 인 케이스와 사실/AI 분리를 확인한다."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+from app.ai.stub import PROMPT_VERSION as STUB_VERSION
+from app.ai.stub import StubSummarizer
+from app.db import get_session
+from app.ingest.fixture import FixtureAssemblyClient, FixtureLawClient
+from app.ingest.jobs import ai_summary, bill_sync, law_sync
+from app.main import app
+
+RANGES = ["20240301~20240331", "20260901~20260930"]
+
+
+@pytest_asyncio.fixture
+async def client(session, fixtures_dir):
+    await law_sync(session, FixtureLawClient(fixtures_dir), RANGES)
+    await bill_sync(session, FixtureAssemblyClient(fixtures_dir))
+    await ai_summary(session, StubSummarizer(), prompt_version=STUB_VERSION, model="stub")
+
+    async def _override():
+        yield session
+
+    app.dependency_overrides[get_session] = _override
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+async def test_effective_range(client):
+    resp = await client.get(
+        "/api/laws/effective", params={"from": "2026-09-01", "to": "2026-09-30"}
+    )
+    assert resp.status_code == 200
+    names = [x["fact"]["official_name"] for x in resp.json()]
+    assert "자동차관리법" in names
+    assert len(names) == 6  # 2026-09 시행 6건 (개인정보 보호법은 10월)
+
+
+async def test_fact_and_ai_are_separated(client):
+    resp = await client.get("/api/items/law/001766")
+    body = resp.json()
+    assert set(body) >= {"fact", "ai", "diff", "reactions"}
+    # 사실 필드는 fact 에만
+    assert "effective_date" in body["fact"]
+    assert "effective_date" not in body["ai"]
+    # AI 필드는 ai 에만
+    assert "easy_name" in body["ai"]
+    assert "easy_name" not in body["fact"]
+
+
+async def test_ai_is_null_without_material(client):
+    """제안이유가 없는 법안 → ai=null. 프론트는 정식명칭만 노출하고 면책 문구도 안 붙인다."""
+    resp = await client.get("/api/items/bill/PRC_D5E9F3G4H6I7")
+    body = resp.json()
+    assert body["ai"] is None
+    assert body["fact"]["official_name"] == "아동복지법 일부개정법률안"
+
+
+async def test_source_url_has_no_auth_key(client):
+    resp = await client.get(
+        "/api/laws/effective", params={"from": "2026-09-01", "to": "2026-09-30"}
+    )
+    for item in resp.json():
+        assert "OC=" not in (item["fact"]["source_url"] or "")
+
+
+async def test_diff_excludes_failed_rows(client):
+    """파싱 실패 행은 보여줄 내용이 없으므로 응답에서 빠진다(폴백은 정상 경로)."""
+    failed = await client.get("/api/items/law/001900")  # 최저임금법 — 전부 failed
+    assert failed.json()["diff"] == []
+
+    ok = await client.get("/api/items/law/001766")
+    labels = [d["article_label"] for d in ok.json()["diff"]]
+    assert "제43조제2항" in labels
+
+
+async def test_calendar_counts(client):
+    resp = await client.get("/api/calendar", params={"year": 2026, "month": 9})
+    body = resp.json()
+    assert body["total"] == 6
+    assert {"date": "2026-09-01", "count": 3} in body["days"]
+
+
+async def test_grouped_by_date(client):
+    resp = await client.get("/api/laws/effective/grouped", params={"period": "month"})
+    assert resp.status_code == 200
+    for group in resp.json():
+        assert group["count"] == len(group["items"])
+
+
+async def test_departments(client):
+    resp = await client.get("/api/laws/departments")
+    depts = {d["dept_name"] for d in resp.json()}
+    assert {"국토교통부", "법무부", "고용노동부"} <= depts
+
+
+async def test_bill_detail_has_proposers(client):
+    resp = await client.get("/api/items/bill/PRC_A2B6C0D1E2F3")
+    body = resp.json()
+    assert body["proposers"][0]["is_primary"] is True
+    assert body["proposers"][0]["member_name"] == "홍길동"
+    assert body["fact"]["status"] == "in_committee"
+
+
+async def test_alternative_status_is_distinct(client):
+    """'대안반영폐기'는 폐기와 구분되어야 한다 — 실패가 아니라 흡수다."""
+    resp = await client.get("/api/items/bill/PRC_B3C7D1E2F4G5")
+    assert resp.json()["fact"]["status"] == "alternative"
+    assert resp.json()["fact"]["raw_proc_result"] == "대안반영폐기"
+
+
+async def test_reaction_requires_auth(client):
+    resp = await client.post(
+        "/api/reactions", json={"target_type": "law", "target_id": "001766", "reaction": 1}
+    )
+    assert resp.status_code == 401
+
+
+async def test_reaction_one_vote_per_user(client):
+    payload = {"target_type": "law", "target_id": "001766", "reaction": 1}
+    headers = {"X-Dev-User": "tester"}
+    first = await client.post("/api/reactions", json=payload, headers=headers)
+    second = await client.post("/api/reactions", json=payload, headers=headers)
+    assert first.json()["counts"] == {"likes": 1, "dislikes": 0}
+    assert second.json()["counts"] == {"likes": 1, "dislikes": 0}
+
+    # 의견 변경
+    flipped = await client.post(
+        "/api/reactions", json={**payload, "reaction": -1}, headers=headers
+    )
+    assert flipped.json()["counts"] == {"likes": 0, "dislikes": 1}
+
+    # 취소
+    cancelled = await client.post(
+        "/api/reactions", json={**payload, "reaction": 0}, headers=headers
+    )
+    assert cancelled.json()["counts"] == {"likes": 0, "dislikes": 0}
+    assert cancelled.json()["my_reaction"] is None
+
+
+async def test_sync_health_reports_last_run(client):
+    body = (await client.get("/api/health/sync")).json()
+    assert body["data_source"] == "fixture"
+    assert {r["job_name"] for r in body["runs"]} == {"law_sync", "bill_sync", "ai_summary"}
+    assert body["stale"] is False
+
+
+async def test_next_effective_day_for_empty_state(client):
+    """빈 화면에서 '다음 시행일은 ○월 ○일입니다'를 보여주기 위한 값."""
+    body = (await client.get("/api/calendar/next-effective")).json()
+    if body is not None:
+        assert date.fromisoformat(body["date"]) > date.today()
+
+
+async def test_unknown_id_is_404(client):
+    assert (await client.get("/api/items/law/999999")).status_code == 404
+    assert (await client.get("/api/items/bill/NOPE")).status_code == 404

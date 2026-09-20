@@ -1,0 +1,127 @@
+"""수집 배치 진입점.
+
+    uv run python -m app.ingest.run --job law_sync
+    uv run python -m app.ingest.run --job bill_sync
+    uv run python -m app.ingest.run --job ai_summary
+    uv run python -m app.ingest.run --job all
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+
+from app.ai.factory import make_summarizer
+from app.config import get_settings
+from app.db import SessionLocal, engine
+from app.ingest.client import close_if_needed
+from app.ingest.factory import make_assembly_client, make_law_client
+from app.ingest.jobs import JobResult, ai_summary, bill_sync, default_law_ranges, law_sync
+
+log = logging.getLogger("ingest")
+
+
+def _report(job: str, result: JobResult) -> None:
+    line = (
+        f"[{job}] fetched={result.fetched} upserted={result.upserted} failed={result.failed}"
+    )
+    print(line)
+    for note in result.notes:
+        print(f"  · {note}")
+
+
+async def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="오늘의 법 수집 배치")
+    parser.add_argument(
+        "--job", choices=["law_sync", "bill_sync", "ai_summary", "all"], default="all"
+    )
+    parser.add_argument(
+        "--source",
+        choices=["fixture", "live"],
+        help="DATA_SOURCE 환경변수를 덮어씁니다.",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=["stub", "claude"],
+        help="AI_PROVIDER 환경변수를 덮어씁니다.",
+    )
+    parser.add_argument(
+        "--ef-yd",
+        action="append",
+        metavar="20260901~20260930",
+        help="법령 시행일자 범위. 여러 번 줄 수 있습니다. 생략 시 이번 달 + 다음 달.",
+    )
+    parser.add_argument("--propose-dt", help="의안 발의일자 필터 (예: 2026-09-21)")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    settings = get_settings()
+    if args.source:
+        settings.data_source = args.source
+    if args.provider:
+        settings.ai_provider = args.provider
+
+    print(f"source={settings.data_source} ai={settings.ai_provider}")
+
+    law_client = assembly_client = None
+    try:
+        async with SessionLocal() as session:
+            if args.job in ("law_sync", "all"):
+                law_client = make_law_client(settings)
+                ranges = args.ef_yd or _fixture_ranges(settings) or default_law_ranges()
+                print(f"  ef_yd ranges: {ranges}")
+                _report("law_sync", await law_sync(session, law_client, ranges))
+
+            if args.job in ("bill_sync", "all"):
+                assembly_client = make_assembly_client(settings)
+                _report("bill_sync", await bill_sync(session, assembly_client, args.propose_dt))
+
+            if args.job in ("ai_summary", "all"):
+                summarizer = make_summarizer(settings)
+                from app.ai.claude import PROMPT_VERSION as CLAUDE_VERSION
+                from app.ai.stub import MODEL as STUB_MODEL
+                from app.ai.stub import PROMPT_VERSION as STUB_VERSION
+
+                is_stub = settings.ai_provider == "stub"
+                _report(
+                    "ai_summary",
+                    await ai_summary(
+                        session,
+                        summarizer,
+                        prompt_version=STUB_VERSION if is_stub else CLAUDE_VERSION,
+                        model=STUB_MODEL if is_stub else settings.anthropic_model,
+                    ),
+                )
+    finally:
+        await close_if_needed(law_client)
+        await close_if_needed(assembly_client)
+        await engine.dispose()
+    return 0
+
+
+def _fixture_ranges(settings) -> list[str] | None:
+    """픽스처 모드에서는 `.fixtures/law_search_YYYYMM.json` 을 전부 훑는다.
+
+    개정 전/후 비교표를 만들려면 과거 버전(2024-03)도 함께 적재해야 하므로,
+    '이번 달 + 다음 달' 기본값만으로는 부족하다.
+    """
+    if settings.data_source != "fixture":
+        return None
+    from app.ingest.jobs import month_range
+
+    months = sorted(
+        path.stem.removeprefix("law_search_")
+        for path in settings.fixtures_dir.glob("law_search_*.json")
+    )
+    ranges = []
+    for ym in months:
+        if len(ym) == 6 and ym.isdigit():
+            ranges.append(month_range(int(ym[:4]), int(ym[4:])))
+    return ranges or None
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

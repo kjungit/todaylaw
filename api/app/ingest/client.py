@@ -1,0 +1,43 @@
+"""수집 소스 어댑터 인터페이스.
+
+호출부는 fixture 인지 live 인지 모른다. 키를 발급받으면 `LiveLawClient`/`LiveAssemblyClient`
+로 바꿔 끼우기만 하면 되고, 파서·적재·API 코드는 한 줄도 바뀌지 않는다.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Protocol, runtime_checkable
+
+
+@runtime_checkable
+class LawClient(Protocol):
+    """법제처 국가법령정보 OPEN API."""
+
+    async def search(self, ef_yd: str, page: int = 1, display: int = 100) -> dict[str, Any]:
+        """현행법령 목록. `ef_yd` 는 `20260901~20260930` 형식의 시행일자 범위."""
+        ...
+
+    async def detail(self, mst: str) -> dict[str, Any]:
+        """법령 본문(조문·부칙·개정문). `mst` 는 법령일련번호. **법령 1건당 1회**."""
+        ...
+
+
+@runtime_checkable
+class AssemblyClient(Protocol):
+    """열린국회정보 OPEN API."""
+
+    async def bills(
+        self, propose_dt: str | None = None, p_index: int = 1, p_size: int = 100
+    ) -> dict[str, Any]:
+        ...
+
+    async def proposers(
+        self, bill_id: str | None = None, p_index: int = 1, p_size: int = 100
+    ) -> dict[str, Any]:
+        ...
+
+
+async def close_if_needed(client: object) -> None:
+    aclose = getattr(client, "aclose", None)
+    if aclose is not None:
+        await aclose()

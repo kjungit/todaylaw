@@ -1,0 +1,81 @@
+"""AI 요약 인터페이스.
+
+경계 원칙 (`.docs/00_최종정리.md` 7절):
+
+    AI가 생성          | AI가 절대 건드리지 않음
+    ------------------|---------------------------------------
+    쉬운 이름          | 정식 법령명·법안명
+    한 줄 설명         | 시행일·공포일·발의일
+    해설 본문          | 처리 상태 / 소관부처·위원회·발의자
+                      | 개정 전/후 비교표 (원문 발췌)
+
+그래서 `SummaryContext` 에는 사실 데이터가 **입력으로만** 들어가고,
+`SummaryResult` 에는 사실 필드가 **아예 없다.** 타입 자체가 경계다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Protocol
+
+from app.models.enums import ItemType
+
+
+@dataclass(slots=True)
+class DiffPair:
+    """개정 전/후 원문 발췌. AI에게는 입력으로만 준다."""
+
+    article_label: str
+    before: str | None
+    after: str | None
+
+
+@dataclass(slots=True)
+class SummaryContext:
+    target_type: ItemType
+    target_id: str
+    official_name: str
+    short_name: str | None = None
+    revision_type: str | None = None
+    dept_name: str | None = None
+    committee: str | None = None
+    effective_date: date | None = None
+    propose_date: date | None = None
+    # 의안: 제안이유 및 주요내용 / 법령: 대표 조문 본문
+    source_text: str | None = None
+    diffs: list[DiffPair] = field(default_factory=list)
+
+    @property
+    def has_material(self) -> bool:
+        """요약할 재료가 있는가.
+
+        제안이유가 비어 있으면 AI가 만들어낼 근거가 없다. 억지로 생성하면 환각이 난다.
+        → 이 경우 요약을 건너뛰고 정식명칭만 노출한다.
+        """
+        if self.source_text and self.source_text.strip():
+            return True
+        return any(d.before or d.after for d in self.diffs)
+
+
+@dataclass(slots=True)
+class SummaryResult:
+    easy_name: str
+    one_liner: str
+    summary: str
+    model: str
+    prompt_version: str
+
+
+class Summarizer(Protocol):
+    def summarize(self, ctx: SummaryContext) -> SummaryResult | None:
+        """재료가 없으면 None 을 반환한다. 절대 지어내지 않는다."""
+        ...
+
+
+def fallback_easy_name(ctx: SummaryContext) -> str:
+    """쉬운 이름 폴백.
+
+    함정 6: `법령약칭명` 은 자주 빈 값이다. 약칭 → 정식명 순으로 내려간다.
+    """
+    return ctx.short_name or ctx.official_name

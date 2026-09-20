@@ -1,0 +1,127 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ===================================================================
+   컬러 토큰 — .docs/06_디자인.md 2절
+   콘셉트: "관보를 오늘의 언어로". 브라운은 구조에만 쓰고,
+   상태 표시(발의/시행/예정/폐기)는 별도 색으로 분리한다.
+   =================================================================== */
+
+:root {
+  color-scheme: light;
+
+  --bg: #fbf9f6;
+  --surface: #ffffff;
+  --surface-sunken: #f2ede6;
+  --border: #e3dace;
+  --text: #2a211b;
+  --text-muted: #6b5d52;
+  --brand: #6b4423;
+  --brand-soft: #efe4d7;
+
+  --status-proposed: #2f6f4e;
+  --status-effective: #1f5f8b;
+  --status-upcoming: #8a6d1f;
+  --status-discarded: #8b3a3a;
+}
+
+/* 시스템이 다크이고, 사용자가 라이트를 명시적으로 고르지 않았을 때 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #191512;
+    --surface: #231d18;
+    --surface-sunken: #141110;
+    --border: #3a302a;
+    --text: #ede6de;
+    --text-muted: #a2938a;
+    /* ★ 브라운(#6B4423)을 어두운 배경에 그대로 쓰면 진흙색이 된다.
+       브라운 팔레트의 가장 흔한 실패 지점. 다크에서는 앰버로 전환한다. */
+    --brand: #c9a227;
+    --brand-soft: #2e2519;
+
+    /* 다크에서는 채도를 낮추고 명도를 올려야 눈이 편하다 */
+    --status-proposed: #5fa37d;
+    --status-effective: #6ba8d4;
+    --status-upcoming: #d4b85f;
+    --status-discarded: #d48585;
+  }
+}
+
+/* 사용자가 다크를 명시적으로 고른 경우 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #191512;
+  --surface: #231d18;
+  --surface-sunken: #141110;
+  --border: #3a302a;
+  --text: #ede6de;
+  --text-muted: #a2938a;
+  --brand: #c9a227;
+  --brand-soft: #2e2519;
+
+  --status-proposed: #5fa37d;
+  --status-effective: #6ba8d4;
+  --status-upcoming: #d4b85f;
+  --status-discarded: #d48585;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family:
+      "Pretendard Variable", Pretendard, system-ui, -apple-system, sans-serif;
+    /* 한글은 라틴보다 행간 여유가 필요하다 */
+    line-height: 1.7;
+  }
+
+  /* 법령명은 한자어가 길어서 단어 중간에서 잘리면 읽기 어렵다 */
+  h1, h2, h3, p, li, td, th {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* 캘린더·목록에서 숫자 폭이 흔들리지 않게 */
+  time, .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* AI 생성 영역: 함몰 배경 + 좌측 보더.
+     뱃지·아이콘으로 강조하지 않는다 — 매 카드마다 반복되면 시각적 소음이 된다. */
+  .ai-block {
+    background-color: var(--surface-sunken);
+    border-left: 2px solid var(--brand);
+    padding: 0.75rem 0.875rem;
+    border-radius: 0 0.375rem 0.375rem 0;
+  }
+
+  /* 카드는 그림자 대신 1px 보더. 목록이 길어서 그림자를 쓰면 화면이 지저분해진다. */
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+  }
+}
+
+/* 모션은 사용자 동작에 대한 응답에만. 카드 등장 애니메이션은 넣지 않는다. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

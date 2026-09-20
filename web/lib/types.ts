@@ -1,0 +1,45 @@
+/**
+ * API 응답 타입.
+ *
+ * `pnpm gen:api` 로 FastAPI 의 OpenAPI 스키마에서 `types/api.d.ts` 를 생성한다.
+ * 여기서는 그 생성물에서 쓰기 편한 별칭만 뽑아 쓴다 — 손으로 타입을 다시 짜지 않는다.
+ */
+import type { components } from "@/types/api";
+
+type S = components["schemas"];
+
+export type LawFact = S["LawFact"];
+export type BillFact = S["BillFact"];
+export type AIFields = S["AIFields"];
+export type DiffRow = S["DiffRow"];
+export type ArticleOut = S["ArticleOut"];
+export type LawItem = S["LawItem"];
+export type BillItem = S["BillItem"];
+export type LawDetail = S["LawDetail"];
+export type BillDetail = S["BillDetail"];
+export type DateGroup = S["DateGroup"];
+export type CalendarOut = S["CalendarOut"];
+export type CalendarDay = S["CalendarDay"];
+export type DeptOut = S["DeptOut"];
+export type ReactionOut = S["ReactionOut"];
+export type SyncHealth = S["SyncHealth"];
+export type BillStatus = S["BillStatus"];
+
+export type AnyItem = LawItem | BillItem;
+
+export function isLawItem(item: AnyItem): item is LawItem {
+  return item.type === "law";
+}
+
+export function itemId(item: AnyItem): string {
+  return isLawItem(item) ? item.fact.law_id : item.fact.bill_id;
+}
+
+export function itemHref(item: AnyItem): string {
+  return isLawItem(item) ? `/law/${item.fact.law_id}` : `/bill/${item.fact.bill_id}`;
+}
+
+/** 표시 제목: AI 쉬운 이름이 있으면 그것, 없으면 정식명칭. */
+export function displayTitle(item: AnyItem): string {
+  return item.ai?.easy_name ?? item.fact.official_name;
+}
