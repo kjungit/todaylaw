@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models.enums import BillStatus, ChangeType, ItemType
+from app.models.enums import BillStatus, ChangeType, DiffSource, ItemType, LawRelation
 
 
 class ReactionCounts(BaseModel):
@@ -92,6 +92,23 @@ class LawHistoryEntry(BaseModel):
     is_current: bool
 
 
+class RelatedLaw(BaseModel):
+    """관련 법령 한 건 — 모법 또는 하위법령. 시행일은 그 법령의 최신 버전 기준."""
+
+    law_id: str
+    name: str
+    law_type: str | None = None
+    relation: LawRelation
+    effective_date: date | None = None
+
+
+class RelatedLaws(BaseModel):
+    """법률/시행령/시행규칙은 각자 다른 날 시행된다. 상세에서 서로를 가리켜 맥락을 준다."""
+
+    parents: list[RelatedLaw] = []  # ↑ 상위 법령
+    children: list[RelatedLaw] = []  # ↓ 하위 법령
+
+
 class BillTimelineEntry(BaseModel):
     """진행 경과 한 줄 — 상태가 바뀔 때마다 append 된 기록."""
 
@@ -115,11 +132,13 @@ class BillItem(BaseModel):
 
 
 class LawDetail(LawItem):
-    # 비교표는 파싱 실패로 비어 있을 수 있다. 빈 배열이 정상 경로다.
+    # 신구법 데이터가 없으면 비어 있다. 빈 배열이 정상 경로다.
     diff: list[DiffRow] = []
-    # 비교표로 만들지 못한 개정문 원문. 비교표 대신 그대로 노출한다.
+    # 'api' 면 "법제처 자동생성·참고용" 고지를 붙인다. 'raw' 면 비교표 대신 개정문 원문.
+    diff_source: DiffSource | None = None
     raw_clauses: list[str] = []
     history: list[LawHistoryEntry] = []
+    related: RelatedLaws = RelatedLaws()
 
 
 class BillDetail(BillItem):

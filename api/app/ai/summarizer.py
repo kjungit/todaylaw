@@ -37,14 +37,25 @@ class SummaryContext:
     target_id: str
     official_name: str
     short_name: str | None = None
+    # 법령구분명(법률/대통령령/총리령·부령 …). 법률용/하위법령용 프롬프트 분기에 쓴다.
+    law_kind: str | None = None
+    # 하위법령이면 모법 한 줄. 모법 맥락 없이 시행령만 요약하면 의미 없는 문장이 나온다.
+    parent_law: str | None = None
     revision_type: str | None = None
     dept_name: str | None = None
     committee: str | None = None
     effective_date: date | None = None
     propose_date: date | None = None
-    # 의안: 제안이유 및 주요내용 / 법령: 대표 조문 본문
+    # 의안: 제안이유 및 주요내용
     source_text: str | None = None
     diffs: list[DiffPair] = field(default_factory=list)
+    # 신구법 데이터가 없을 때의 개정문 원문. 변경 범위를 단정하지 않도록 프롬프트에서 지시한다.
+    raw_clauses: list[str] = field(default_factory=list)
+
+    @property
+    def is_subordinate(self) -> bool:
+        """시행령·시행규칙 등 하위법령인가."""
+        return self.target_type == ItemType.law and bool(self.law_kind) and self.law_kind != "법률"
 
     @property
     def has_material(self) -> bool:
@@ -55,7 +66,9 @@ class SummaryContext:
         """
         if self.source_text and self.source_text.strip():
             return True
-        return any(d.before or d.after for d in self.diffs)
+        if any(d.before or d.after for d in self.diffs):
+            return True
+        return any(c.strip() for c in self.raw_clauses)
 
 
 @dataclass(slots=True)

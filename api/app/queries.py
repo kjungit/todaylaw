@@ -19,11 +19,11 @@ from app.models import (
     BillProposer,
     BillStatusLog,
     Law,
+    LawHierarchy,
     LawVersion,
     ReactionCount,
 )
-from app.models.enums import ItemType
-from app.models.law import DIFF_MIN_CONFIDENCE
+from app.models.enums import DiffSource, ItemType
 from app.schemas.items import (
     AIFields,
     BillDetail,
@@ -37,6 +37,8 @@ from app.schemas.items import (
     LawItem,
     ProposerOut,
     ReactionCounts,
+    RelatedLaw,
+    RelatedLaws,
 )
 
 
@@ -133,20 +135,23 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
     )
     diff: list[DiffRow] = []
     raw_clauses: list[str] = []
+    diff_source: DiffSource | None = None
     for d in diff_rows.scalars():
-        if d.parse_confidence >= DIFF_MIN_CONFIDENCE:
-            diff.append(
-                DiffRow(
-                    article_label=d.article_no,
-                    article_title=d.article_title,
-                    before=d.before_text,
-                    after=d.after_text,
-                    change_type=d.change_type,
-                )
+        diff_source = d.source  # 한 버전의 비교표는 출처가 하나다(버전 단위 전량 교체)
+        if d.source is DiffSource.raw:
+            # 신구법 데이터가 없다 → 비교표 대신 개정문 원문(폴백은 정상 경로).
+            if d.raw_clause:
+                raw_clauses.append(d.raw_clause)
+            continue
+        diff.append(
+            DiffRow(
+                article_label=d.article_no,
+                article_title=d.article_title,
+                before=d.before_text,
+                after=d.after_text,
+                change_type=d.change_type,
             )
-        elif d.raw_clause:
-            # 저신뢰 행은 비교표에서 빼고 개정문 원문으로 대신 보여준다(폴백은 정상 경로).
-            raw_clauses.append(d.raw_clause)
+        )
 
     history_rows = await session.execute(
         select(LawVersion)
@@ -162,7 +167,47 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
         for v in history_rows.scalars()
     ]
 
-    return LawDetail(**base.model_dump(), diff=diff, raw_clauses=raw_clauses, history=history)
+    return LawDetail(
+        **base.model_dump(),
+        diff=diff,
+        diff_source=diff_source,
+        raw_clauses=raw_clauses,
+        history=history,
+        related=await _related_laws(session, law_id),
+    )
+
+
+async def _related_laws(session: AsyncSession, law_id: str) -> RelatedLaws:
+    """양방향 관련 법령. 각 법령의 최신 버전 시행일을 함께 준다(\"9월 15일 시행 예정\")."""
+    latest = (
+        select(LawVersion.law_id, func.max(LawVersion.effective_date).label("effective_date"))
+        .group_by(LawVersion.law_id)
+        .subquery()
+    )
+
+    async def fetch(own_col, other_col) -> list[RelatedLaw]:
+        rows = await session.execute(
+            select(Law, LawHierarchy.relation, latest.c.effective_date)
+            .join(LawHierarchy, other_col == Law.law_id)
+            .outerjoin(latest, latest.c.law_id == Law.law_id)
+            .where(own_col == law_id)
+            .order_by(latest.c.effective_date, Law.name)
+        )
+        return [
+            RelatedLaw(
+                law_id=law.law_id,
+                name=law.name,
+                law_type=law.law_type,
+                relation=relation,
+                effective_date=effective,
+            )
+            for law, relation, effective in rows
+        ]
+
+    return RelatedLaws(
+        parents=await fetch(LawHierarchy.child_law_id, LawHierarchy.parent_law_id),
+        children=await fetch(LawHierarchy.parent_law_id, LawHierarchy.child_law_id),
+    )
 
 
 async def law_calendar(session: AsyncSession, start: date, end: date) -> list[tuple[date, int]]:

@@ -496,6 +496,12 @@ export interface components {
             after: string | null;
             change_type: components["schemas"]["ChangeType"];
         };
+        /**
+         * DiffSource
+         * @description 비교표 출처. 폴백 순서대로 api → parsed → raw (docs/03 2-5절).
+         * @enum {string}
+         */
+        DiffSource: "api" | "parsed" | "raw";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -524,6 +530,7 @@ export interface components {
              * @default []
              */
             diff: components["schemas"]["DiffRow"][];
+            diff_source?: components["schemas"]["DiffSource"] | null;
             /**
              * Raw Clauses
              * @default []
@@ -534,6 +541,13 @@ export interface components {
              * @default []
              */
             history: components["schemas"]["LawHistoryEntry"][];
+            /**
+             * @default {
+             *       "parents": [],
+             *       "children": []
+             *     }
+             */
+            related: components["schemas"]["RelatedLaws"];
         };
         /**
          * LawFact
@@ -597,6 +611,12 @@ export interface components {
              */
             reactions: components["schemas"]["ReactionCounts"];
         };
+        /**
+         * LawRelation
+         * @description 모법 → 하위법령 관계.
+         * @enum {string}
+         */
+        LawRelation: "enforcement_decree" | "enforcement_rule" | "other";
         /** ProposerOut */
         ProposerOut: {
             /** Member Name */
@@ -635,6 +655,37 @@ export interface components {
             /** My Reaction */
             my_reaction: number | null;
             counts: components["schemas"]["ReactionCounts"];
+        };
+        /**
+         * RelatedLaw
+         * @description 관련 법령 한 건 — 모법 또는 하위법령. 시행일은 그 법령의 최신 버전 기준.
+         */
+        RelatedLaw: {
+            /** Law Id */
+            law_id: string;
+            /** Name */
+            name: string;
+            /** Law Type */
+            law_type?: string | null;
+            relation: components["schemas"]["LawRelation"];
+            /** Effective Date */
+            effective_date?: string | null;
+        };
+        /**
+         * RelatedLaws
+         * @description 법률/시행령/시행규칙은 각자 다른 날 시행된다. 상세에서 서로를 가리켜 맥락을 준다.
+         */
+        RelatedLaws: {
+            /**
+             * Parents
+             * @default []
+             */
+            parents: components["schemas"]["RelatedLaw"][];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["RelatedLaw"][];
         };
         /** SyncHealth */
         SyncHealth: {

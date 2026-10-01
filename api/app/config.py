@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # --- 공공 API ---
     law_api_oc: str | None = None
     law_api_base: str = "http://www.law.go.kr/DRF"
+    # 시행일 법령 목록 target. eflaw(시행일 전용) 를 기본으로 두되,
+    # 키 발급 후 같은 efYd 로 law 와 결과를 비교해 확정한다 (docs/03 1절, docs/08 검증 2).
+    law_list_target: Literal["law", "eflaw"] = "eflaw"
     assembly_api_key: str | None = None
     assembly_api_base: str = "https://open.assembly.go.kr/portal/openapi"
 
@@ -44,13 +47,6 @@ class Settings(BaseSettings):
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None
     jwt_secret: str = "dev-only-not-for-production"
-
-    # --- 원문 아카이브 ---
-    # 법령 본문(전체 조문)은 DB에 넣지 않고 여기에만 원문 그대로 보관한다.
-    archive_backend: Literal["local", "s3"] = "local"
-    archive_dir: Path = Field(default_factory=lambda: REPO_ROOT / ".archive")
-    s3_bucket: str | None = None
-    aws_region: str = "ap-northeast-2"
 
     # --- 경로 ---
     fixtures_dir: Path = Field(default_factory=lambda: REPO_ROOT / ".fixtures")
@@ -75,11 +71,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 "AI_PROVIDER=claude 인데 ANTHROPIC_API_KEY 가 비어 있습니다. "
                 "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
-            )
-        if self.archive_backend == "s3" and not self.s3_bucket:
-            raise ValueError(
-                "ARCHIVE_BACKEND=s3 인데 S3_BUCKET 이 비어 있습니다. "
-                "버킷을 채우거나 ARCHIVE_BACKEND=local 로 두세요."
             )
         return self
 

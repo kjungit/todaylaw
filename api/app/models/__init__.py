@@ -8,8 +8,15 @@ from app.models.content import (
     SyncRun,
     User,
 )
-from app.models.enums import BillStatus, ChangeType, ItemType, RevisionType
-from app.models.law import ArticleDiff, Law, LawVersion
+from app.models.enums import (
+    BillStatus,
+    ChangeType,
+    DiffSource,
+    ItemType,
+    LawRelation,
+    RevisionType,
+)
+from app.models.law import ArticleDiff, Law, LawHierarchy, LawVersion
 
 __all__ = [
     "AISummary",
@@ -21,9 +28,12 @@ __all__ = [
     "BillStatus",
     "BillStatusLog",
     "ChangeType",
+    "DiffSource",
     "IngestFailure",
     "ItemType",
     "Law",
+    "LawHierarchy",
+    "LawRelation",
     "LawVersion",
     "Reaction",
     "ReactionCount",

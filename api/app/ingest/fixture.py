@@ -36,6 +36,21 @@ class FixtureLawClient:
     async def detail(self, mst: str) -> dict[str, Any]:
         return self._load(f"law_service_{mst}.json")
 
+    async def old_and_new_search(
+        self, ef_yd: str, page: int = 1, display: int = 100
+    ) -> dict[str, Any]:
+        start = ef_yd.split("~")[0].strip()
+        if page > 1:
+            return {"OldAndNewLawSearch": {"totalCnt": "0", "page": str(page), "oldAndNew": []}}
+        path = self.base_dir / f"oldandnew_search_{start[:6]}.json"
+        if not path.exists():
+            # 해당 월의 신구법 목록이 없다 — 전부 개정문 원문 폴백으로 간다.
+            return {"OldAndNewLawSearch": {"totalCnt": "0", "page": "1", "oldAndNew": []}}
+        return self._load(path.name)
+
+    async def old_and_new_detail(self, seq: str) -> dict[str, Any]:
+        return self._load(f"oldandnew_service_{seq}.json")
+
 
 class FixtureAssemblyClient:
     def __init__(self, base_dir: Path | None = None) -> None:

@@ -31,14 +31,6 @@ def fixtures_dir() -> Path:
     return REPO_ROOT / ".fixtures"
 
 
-@pytest.fixture
-def archive(tmp_path):
-    """원문 아카이브는 테스트마다 빈 임시 디렉터리. 저장소의 `.archive/` 를 건드리지 않는다."""
-    from app.ingest.archive import LocalArchive
-
-    return LocalArchive(tmp_path / "archive")
-
-
 @pytest_asyncio.fixture(scope="session")
 async def db_engine():
     """테스트 DB를 새로 만들고 스키마를 올린다."""

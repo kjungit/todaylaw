@@ -1,7 +1,7 @@
 # 오늘의 법
 
-발의·시행되는 법을 **날짜별로** 보여주고, AI가 **쉬운 말로** 풀어주는 서비스.
-차별점은 **개정 전/후 비교표 자동 생성**입니다.
+들어오자마자 **"오늘부터 어떤 법이 시행되는지"** 알 수 있고, AI가 **쉬운 말로** 풀어주는 서비스.
+차별점은 **개정 전/후 비교표**(법제처 신구법 API)와 **법률 ↔ 시행령 양방향 연결**입니다.
 
 > **현재 상태**: API 키 발급 전이라 `fixture`(샘플 응답) + `stub`(템플릿 요약) 모드로 동작합니다.
 > 수집 → 파싱 → 적재 → 조회 → 화면까지 전 구간이 실제로 돌아가며,
@@ -49,7 +49,7 @@ web/          Next.js 15 App Router (TypeScript)
 | 경로 | 역할 |
 |---|---|
 | `app/models/` | SQLAlchemy 2.0 — **DB 스키마의 진실 소스** |
-| `app/parsers/` | 법제처 XML/JSON · 개정문 · 국회 응답 껍데기 |
+| `app/parsers/` | 법제처 목록·본문·**신구법** · 개정문 · 국회 응답 껍데기 |
 | `app/ingest/` | 소스 어댑터(fixture/live) + 적재 + 배치 잡 |
 | `app/ai/` | 요약기 인터페이스 + 스텁 + Claude 구현 |
 | `app/routers/` | 조회 API |
@@ -65,10 +65,10 @@ web/          Next.js 15 App Router (TypeScript)
 |---|---|---|---|
 | `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
 | `AI_PROVIDER` | `stub` | `claude` | `ANTHROPIC_API_KEY` |
-| `ARCHIVE_BACKEND` | `local` | `s3` | `S3_BUCKET` (+ boto3) |
 
-법령 본문(전체 조문)은 DB 에 넣지 않고 원문 그대로 아카이브합니다(`local` 은 `.archive/law/{MST}.json`).
-DB 에는 이번 개정으로 바뀐 조문만 `law_article_diffs` 에 남습니다.
+전체 조문은 어디에도 저장하지 않습니다. 비교표에 쓰는 **바뀐 조문만** `law_article_diffs` 에 남고,
+API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Supabase 무료 500MB 대응).
+운영 DB 는 `DATABASE_URL` 을 Supabase 접속 문자열로 바꾸기만 하면 됩니다.
 
 `live`/`claude` 를 골랐는데 키가 비어 있으면 **기동 시점에 실패**합니다.
 런타임에 조용히 빈 응답을 받는 것보다 낫기 때문입니다.
@@ -78,7 +78,7 @@ DB 에는 이번 개정으로 바뀐 조문만 `law_article_diffs` 에 남습니
 ## 배치
 
 ```bash
-uv run python -m app.ingest.run --job law_sync     # 법령 목록·본문·비교표
+uv run python -m app.ingest.run --job law_sync     # 시행일 목록 · 신구법 비교표 · 법령 위계
 uv run python -m app.ingest.run --job bill_sync    # 의안·발의자
 uv run python -m app.ingest.run --job ai_summary   # 요약 생성 (신규만)
 uv run python -m app.ingest.run --job all          # 전부
@@ -86,6 +86,7 @@ uv run python -m app.ingest.run --job all          # 전부
 uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 ```
 
+운영에서는 Cloud Scheduler 가 이 CLI 를 Cloud Run Job 으로 단발 실행합니다(Celery·Redis 없음).
 모든 실행은 `sync_runs` 에 기록되고, 개별 항목 실패는 `ingest_failures` 로 격리됩니다
 (배치 전체가 죽지 않습니다). 상태는 `GET /api/health/sync` 로 확인하며,
 화면 하단에도 마지막 동기화 시각이 노출됩니다.
@@ -95,7 +96,7 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 89개
+cd api && uv run pytest        # 98개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -106,8 +107,10 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 - `법령상세링크` 에서 **인증키 제거** (그대로 노출하면 키 유출)
 - 국회 응답의 배열 껍데기 해체 + **HTTP 200 에러**(`RESULT.CODE`) 판별
 - `expiry_date` 역채움이 **적재 순서와 무관**하게 맞는지
-- 개정문 파싱 실패가 **버려지지 않고 격리**되는지 (`parse_confidence` 0 + `raw_clause` 보존)
-- 직전 버전 본문이 아카이브에 없으면 **본문 API 를 재조회**하는지
+- 비교표가 **신구법 API** 의 구조문/신조문으로 만들어지는지 (`<신 설>`/`<삭 제>` 판정, 강조 태그 제거)
+- 신구법 데이터가 없으면 **개정문 원문으로 폴백**하는지 (`source='raw'`), 이전 버전 본문을 조회하지 않는지
+- 모법-하위법령이 **법령명 정확 일치**로만 연결되는지, 하위법령 요약에 모법 맥락이 들어가는지
+- `raw_extra` 에 **인증키 박힌 링크가 저장되지 않는지**
 - 제안이유가 없으면 AI 요약을 **생성하지 않는지** (환각 방지)
 
 ---
@@ -115,14 +118,14 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 ## 설계 원칙
 
 **1. 덮어쓰기 금지.** 법령이 개정되면 `law_versions` 에 행을 추가합니다.
-버전 이력과 원문 아카이브가 있어야 "특정 날짜에 유효했던 조문"을 재현할 수 있고, 비교표도 여기서 나옵니다.
+버전 이력이 있어야 개정 이력과 `expiry_date` 체인을 보여줄 수 있습니다.
 
 **2. 사실과 AI 생성물의 분리.** `ai_summaries` 테이블에는 시행일·처리상태 같은
 사실 필드가 **컬럼으로 존재하지 않습니다.** API 응답도 `fact` / `ai` 로 나눠 내려주고,
 `ai` 가 `null` 이면 프론트는 정식명칭만 노출하고 면책 문구도 붙이지 않습니다.
 
-**3. 폴백은 정상 경로.** 개정문 파싱은 100% 자동화가 불가능합니다.
-비교표를 못 만드는 경우가 정상적으로 발생하므로, 그때의 화면도 함께 만들어져 있습니다.
+**3. 폴백은 정상 경로.** 신구법 데이터가 없는 법령이 있습니다(`존재여부 N`, 공포 단위 매칭 실패).
+그때는 개정문 원문을 그대로 보여주며, 그 화면도 함께 만들어져 있습니다.
 
 **4. 수집과 서빙의 분리.** 공공 API 가 느리거나 죽어도 사용자 서비스는 영향받지 않습니다.
 
@@ -130,17 +133,18 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 ## 아직 안 된 것
 
-### 문서 개정분 반영 (키 불필요)
-
-`docs/` 개정판 기준으로 코드가 아직 따라가지 못한 부분입니다.
+### 문서 반영 남은 것 (키 불필요)
 
 | 항목 | 문서 |
 |---|---|
-| 법령 상세: **개정 이력** 블록 (API `history` 는 준비됨) | `06` 5-5 |
-| 법안 상세: **발의자 블록**(대표 카드 / 공동 5명 + 외 N명 / 전체 보기), **진행 경과** (API `timeline` 은 준비됨) | `06` 5-5 |
-| 검증 4종 측정 도구 (개정문 파싱 성공률 · 백필 소요일 · 요약 검수표) | `08` |
-| OG 이미지 1200×630 / 카카오 800×400 / **캡처 이미지 1080×1350** | `07` 10절 |
+| 홈 재편: **오늘 시행** 메인 + 3일 후 · 일주일 후 바로가기, 발의는 별도 페이지 | `06` 4절 |
+| 같은 날 시행되는 하위법령 **접기**, 직제 규정 분리 | `06` 4절 |
+| 법령 상세: **관련 법령**(양방향) · **개정 이력** 블록 (API `related` · `history` 준비됨) | `06` 5-5 |
+| 법안 상세: **발의자 블록**, **진행 경과** (API `timeline` 준비됨) | `06` 5-5 |
+| 검증 도구 (신구법 커버리지 · 위계 매칭 · 백필 규모 · 요약 검수표) | `08` 3절 |
+| OG 이미지 / 카카오 / **캡처 이미지 1080×1350** | `07` 10절 |
 | 텔레그램 아침 요약 + 관리자 선별 봇 | `07` 11절 |
+| 배치 완료 후 On-Demand Revalidation | `09` 5절 |
 
 ### 키 발급 후
 
@@ -148,11 +152,12 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 |---|---|
 | 법제처·국회 실호출, 초기 백필 | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
 | **국회 API 필드명 대조** | 〃 — `.fixtures/assembly_*.json` 은 문서상 *추정* 구조입니다 |
+| **신구법 API 응답 대조**, `eflaw` vs `law` 확정 | `LAW_API_OC` — `.fixtures/oldandnew_*.json` 도 *추정* 구조입니다 |
 | Claude 실제 요약 | `ANTHROPIC_API_KEY` |
 | 카카오/구글 로그인, 카카오 공유 | 앱키 + 도메인 등록 (현재는 `X-Dev-User` 헤더 스텁 인증) |
-| S3 원문 아카이브 (`ARCHIVE_BACKEND=s3`, boto3 의존성 추가), Sentry | AWS / Sentry 계정 |
+| Supabase 프로젝트, Cloud Run 배포, Sentry | 각 계정 |
 | 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
-| GitHub remote, CI | 아직 연결하지 않음 |
+| CI (GitHub Actions) | 아직 구성하지 않음 |
 
 > 키를 받으면 가장 먼저 `app/ingest/live.py` 의 `# TODO(키발급)` 주석 지점
 > (서비스명, 날짜 형식, 범위 조회 지원 여부)을 실제 응답과 대조하세요.

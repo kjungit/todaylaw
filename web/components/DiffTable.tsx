@@ -3,8 +3,8 @@ import type { DiffRow } from "@/lib/types";
 /**
  * 개정 전/후 비교표 — 이 서비스의 시그니처.
  *
- * 국가법령정보센터에서는 사용자가 두 버전을 직접 열어 비교해야 한다.
- * 우리는 직전 버전 본문을 함께 받아 자동으로 만든다.
+ * 출처는 법제처 신구법 비교 API 다. 법제처 스스로 "시스템 자동 생성, 참고용"이라고
+ * 명시하므로 같은 취지의 고지를 표 아래에 붙인다(docs/03 2-5절).
  *
  * 중요: **없을 때의 레이아웃이 자연스러워야 한다.** 개정문 파싱은 100% 자동화가
  * 불가능해서 비교표가 비는 경우가 정상적으로 발생한다(폴백은 예외가 아니다).
@@ -15,7 +15,10 @@ export function DiffTable({ rows }: { rows: DiffRow[] }) {
   return (
     <section className="mt-8">
       <h2 className="text-title">무엇이 바뀌나요?</h2>
-      <p className="mt-1 text-micro text-muted">법령 원문에서 발췌한 것으로, AI가 작성한 내용이 아닙니다.</p>
+      <p className="mt-1 text-micro text-muted">
+        법제처 신구법 비교에서 가져온 것으로, AI가 작성한 내용이 아닙니다. 법제처가 시스템으로 자동
+        생성한 참고용 자료이므로 정확한 개정 내용은 법령 원문을 확인해 주세요.
+      </p>
 
       <div className="mt-3 space-y-3">
         {rows.map((row, i) => (
@@ -60,7 +63,7 @@ function Cell({
 }
 
 /**
- * 비교표를 만들지 못했을 때 자리를 자연스럽게 채운다.
+ * 신구법 데이터가 없을 때 자리를 자연스럽게 채운다.
  * 개정문 원문이 있으면 그대로 보여준다 — 해석 없이 원문 발췌만.
  */
 export function DiffUnavailable({ rawClauses = [] }: { rawClauses?: string[] }) {

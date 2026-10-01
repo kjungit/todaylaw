@@ -40,6 +40,22 @@ class BillStatus(StrEnum):
     unknown = "unknown"
 
 
+class DiffSource(StrEnum):
+    """비교표 출처. 폴백 순서대로 api → parsed → raw (docs/03 2-5절)."""
+
+    api = "api"        # 법제처 신구법 비교 API
+    parsed = "parsed"  # 개정문 직접 파싱 — 커버리지 측정 후 도입 결정 (현재 미사용)
+    raw = "raw"        # 개정문 원문만. 전/후 본문 없음
+
+
+class LawRelation(StrEnum):
+    """모법 → 하위법령 관계."""
+
+    enforcement_decree = "enforcement_decree"  # 시행령
+    enforcement_rule = "enforcement_rule"      # 시행규칙
+    other = "other"
+
+
 class ChangeType(StrEnum):
     """개정 조문 diff 의 변경 구분. 개정문 표현(…로 한다/신설한다/삭제한다)에서 결정된다."""
 

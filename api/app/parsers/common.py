@@ -8,7 +8,9 @@ DB에 문자열로 넣으면 범위 인덱스가 먹지 않으므로 여기서 �
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import date
+from typing import Any
 
 # 값이 없음을 뜻하는 표현들. 공공 API는 빈 문자열/0채움/공백을 섞어서 준다.
 _EMPTY = {"", "0", "00000000", "0000-00-00", "-", "null", "None"}
@@ -73,3 +75,17 @@ def as_list(value: object) -> list:
     if isinstance(value, list):
         return value
     return [value]
+
+
+def extra_fields(
+    item: dict[str, Any], used: Iterable[str], *, drop: Iterable[str] = ()
+) -> dict[str, Any] | None:
+    """매핑하지 않은 나머지 필드만 추린다 → `raw_extra` JSONB.
+
+    전체 응답을 넣으면 Supabase 무료 500MB 가 빨리 찬다. 스키마 변경 추적에는
+    "우리가 안 쓰는 필드"만 있으면 충분하다. 빈 값은 버린다.
+    `drop` 은 보관하면 안 되는 필드(예: 인증키가 박힌 링크)다.
+    """
+    skip = set(used) | set(drop)
+    extra = {k: v for k, v in item.items() if k not in skip and clean(v) is not None}
+    return extra or None

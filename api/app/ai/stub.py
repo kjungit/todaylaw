@@ -45,6 +45,8 @@ class StubSummarizer:
 
     @staticmethod
     def _one_liner(ctx: SummaryContext) -> str:
+        if ctx.parent_law:
+            return f"「{ctx.parent_law}」의 세부 규정입니다."
         if ctx.revision_type:
             hint = _REVISION_HINT.get(ctx.revision_type, "내용이 변경됩니다.")
             return f"{ctx.official_name} — {hint}"
@@ -67,6 +69,8 @@ class StubSummarizer:
                 parts.append(f"{diff.article_label}: 신설 — {_trim(diff.after)}")
             elif diff.before:
                 parts.append(f"{diff.article_label}: 삭제 — {_trim(diff.before)}")
+        if not ctx.diffs:
+            parts.extend(f"개정문: {_trim(clause)}" for clause in ctx.raw_clauses[:3])
         parts.append("(요약 자리표시자입니다. Anthropic API 키를 설정하면 실제 해설로 대체됩니다.)")
         return "\n".join(parts)
 
