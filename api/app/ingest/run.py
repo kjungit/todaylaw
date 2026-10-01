@@ -17,7 +17,7 @@ from app.ai.factory import make_summarizer
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.ingest.client import close_if_needed
-from app.ingest.factory import make_assembly_client, make_law_client
+from app.ingest.factory import make_archive, make_assembly_client, make_law_client
 from app.ingest.jobs import JobResult, ai_summary, bill_sync, default_law_ranges, law_sync
 
 log = logging.getLogger("ingest")
@@ -64,7 +64,11 @@ async def main(argv: list[str] | None = None) -> int:
     if args.provider:
         settings.ai_provider = args.provider
 
-    print(f"source={settings.data_source} ai={settings.ai_provider}")
+    print(
+        f"source={settings.data_source} ai={settings.ai_provider} "
+        f"archive={settings.archive_backend}"
+    )
+    archive = make_archive(settings)
 
     law_client = assembly_client = None
     try:
@@ -73,7 +77,7 @@ async def main(argv: list[str] | None = None) -> int:
                 law_client = make_law_client(settings)
                 ranges = args.ef_yd or _fixture_ranges(settings) or default_law_ranges()
                 print(f"  ef_yd ranges: {ranges}")
-                _report("law_sync", await law_sync(session, law_client, ranges))
+                _report("law_sync", await law_sync(session, law_client, archive, ranges))
 
             if args.job in ("bill_sync", "all"):
                 assembly_client = make_assembly_client(settings)
@@ -91,6 +95,7 @@ async def main(argv: list[str] | None = None) -> int:
                     await ai_summary(
                         session,
                         summarizer,
+                        archive,
                         prompt_version=STUB_VERSION if is_stub else CLAUDE_VERSION,
                         model=STUB_MODEL if is_stub else settings.anthropic_model,
                     ),

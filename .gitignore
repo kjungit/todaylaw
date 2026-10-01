@@ -23,6 +23,9 @@ out/
 # db volume
 postgres_data/
 
+# 법령 본문 원문 아카이브 (로컬 백엔드)
+.archive/
+
 # os
 .DS_Store
 

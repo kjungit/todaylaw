@@ -21,11 +21,16 @@ from app.models import (
     BillStatusLog,
     IngestFailure,
     Law,
-    LawArticle,
     LawVersion,
 )
-from app.models.enums import DiffParseStatus
-from app.parsers.amendment import AmendmentTarget, AmendOp, parse_amendment
+from app.models.enums import ChangeType
+from app.models.law import DIFF_MIN_CONFIDENCE
+from app.parsers.amendment import (
+    AmendmentTarget,
+    AmendOp,
+    format_article_label,
+    parse_amendment,
+)
 from app.parsers.assembly import ParsedBill, ParsedProposer
 from app.parsers.law_article import ParsedArticle, extract_paragraph
 from app.parsers.law_list import ParsedLawRow
@@ -119,33 +124,16 @@ async def backfill_expiry_dates(session: AsyncSession, law_id: str) -> int:
     return changed
 
 
-async def replace_articles(
-    session: AsyncSession, version_id: int, articles: list[ParsedArticle]
-) -> int:
-    """조문은 버전에 종속되므로 해당 버전 것만 교체한다(다른 버전은 건드리지 않음)."""
-    await session.execute(delete(LawArticle).where(LawArticle.law_version_id == version_id))
-    for article in articles:
-        session.add(
-            LawArticle(
-                law_version_id=version_id,
-                article_no=article.article_no,
-                article_sub_no=article.article_sub_no,
-                title=article.title,
-                content=article.content,
-                ordering=article.ordering,
-            )
-        )
-    await session.flush()
-    return len(articles)
+# 조문 맵: (조문번호, 가지번호) → 조문. DB가 아니라 아카이브의 본문을 파싱해 만든다.
+ArticleMap = dict[tuple[str, str], ParsedArticle]
+
+# 위치는 특정했지만 전/후 본문을 다 확보하지 못한 행. 비교표 노출 기준 미만이다.
+_LOCATED_ONLY = 0.3
+assert _LOCATED_ONLY < DIFF_MIN_CONFIDENCE
 
 
-async def _articles_by_key(
-    session: AsyncSession, version_id: int
-) -> dict[tuple[str, str], LawArticle]:
-    result = await session.execute(
-        select(LawArticle).where(LawArticle.law_version_id == version_id)
-    )
-    return {(a.article_no, a.article_sub_no or ""): a for a in result.scalars()}
+def article_map(articles: list[ParsedArticle]) -> ArticleMap:
+    return {(a.article_no, a.article_sub_no or ""): a for a in articles}
 
 
 async def previous_version(session: AsyncSession, version: LawVersion) -> LawVersion | None:
@@ -162,57 +150,55 @@ async def previous_version(session: AsyncSession, version: LawVersion) -> LawVer
 
 
 async def build_article_diffs(
-    session: AsyncSession, version: LawVersion, amendment_lines: list[str]
+    session: AsyncSession,
+    version: LawVersion,
+    amendment_lines: list[str],
+    *,
+    after: ArticleMap | None,
+    before: ArticleMap | None,
 ) -> list[ArticleDiff]:
     """개정 전/후 비교표 생성 — 이 서비스의 시그니처.
 
     국가법령정보센터에서는 사용자가 두 버전을 직접 열어 비교해야 한다.
-    우리는 이력 테이블이 있으므로 자동으로 만든다(신구조문대비표를 직접 만드는 셈).
+    우리는 이전 버전 본문을 함께 조회해 자동으로 만든다(신구조문대비표를 직접 만드는 셈).
+    `before` 가 None 이면 이전 버전 본문을 확보하지 못한 것이다.
 
-    실패는 정상 경로다:
-      · 개정문 패턴 미매칭        → failed  (비교표 없이 AI 해설만 노출)
-      · 이전 버전이 DB에 없음      → partial (초기 백필 시점에 흔함)
+    실패는 정상 경로이며, 어느 경우든 개정문 원문(raw_clause)은 남긴다:
+      · 개정문 패턴 미매칭          → confidence 0.00
+      · 이전 버전 본문 없음 등       → confidence 0.30 (비교표 숨김)
+      · 위치 특정 + 전/후 본문 확보  → confidence 1.00
     """
     await session.execute(delete(ArticleDiff).where(ArticleDiff.law_version_id == version.id))
 
-    targets = parse_amendment(amendment_lines)
-    if not targets:
-        return []
-
-    after_map = await _articles_by_key(session, version.id)
-    prev = await previous_version(session, version)
-    before_map = await _articles_by_key(session, prev.id) if prev else {}
-
     diffs: list[ArticleDiff] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[str] = set()
 
-    for ordering, target in enumerate(targets):
-        key = (target.article_no, target.article_sub_no, target.paragraph_no)
-        if key in seen:
+    for ordering, target in enumerate(parse_amendment(amendment_lines)):
+        label = (
+            format_article_label(target.article_no, target.article_sub_no, target.paragraph_no)
+            if target.article_no
+            else f"개정문 {ordering + 1}"
+        )
+        if label in seen:
             continue
-        seen.add(key)
+        seen.add(label)
 
         diff = ArticleDiff(
             law_version_id=version.id,
-            article_no=target.article_no,
-            article_sub_no=target.article_sub_no,
-            paragraph_no=target.paragraph_no,
-            amendment_clause=target.clause,
+            article_no=label,
+            change_type=_change_type(target.op),
+            raw_clause=target.clause,
+            parse_confidence=0.0,
             ordering=ordering,
-            parse_status=DiffParseStatus.failed,
         )
 
         if target.matched and target.article_no:
-            before_text, after_text = _resolve_texts(target, before_map, after_map)
-            diff.before_text = before_text
-            diff.after_text = after_text
-            if prev is None:
-                # 조문 위치는 특정했지만 대조할 이전 버전이 없다.
-                diff.parse_status = DiffParseStatus.partial
-            elif before_text or after_text:
-                diff.parse_status = DiffParseStatus.ok
-            else:
-                diff.parse_status = DiffParseStatus.partial
+            key = (target.article_no, target.article_sub_no)
+            source = (after or {}).get(key) or (before or {}).get(key)
+            diff.article_title = source.title if source else None
+            diff.before_text, diff.after_text = _resolve_texts(target, before or {}, after or {})
+            complete = before is not None and _has_required_texts(diff)
+            diff.parse_confidence = 1.0 if complete else _LOCATED_ONLY
 
         session.add(diff)
         diffs.append(diff)
@@ -221,10 +207,27 @@ async def build_article_diffs(
     return diffs
 
 
+def _change_type(op: AmendOp) -> ChangeType:
+    if op is AmendOp.insert_article:
+        return ChangeType.insert
+    if op is AmendOp.delete_article:
+        return ChangeType.delete
+    return ChangeType.amend
+
+
+def _has_required_texts(diff: ArticleDiff) -> bool:
+    """`chk_diff_text` 제약과 같은 규칙. 이걸 만족해야 비교표로 노출할 수 있다."""
+    if diff.change_type is ChangeType.insert:
+        return diff.before_text is None and diff.after_text is not None
+    if diff.change_type is ChangeType.delete:
+        return diff.before_text is not None and diff.after_text is None
+    return diff.before_text is not None and diff.after_text is not None
+
+
 def _resolve_texts(
     target: AmendmentTarget,
-    before_map: dict[tuple[str, str], LawArticle],
-    after_map: dict[tuple[str, str], LawArticle],
+    before_map: ArticleMap,
+    after_map: ArticleMap,
 ) -> tuple[str | None, str | None]:
     key = (target.article_no, target.article_sub_no)
     before = before_map.get(key)

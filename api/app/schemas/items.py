@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models.enums import BillStatus, DiffParseStatus, ItemType
+from app.models.enums import BillStatus, ChangeType, ItemType
 
 
 class ReactionCounts(BaseModel):
@@ -78,15 +78,26 @@ class DiffRow(BaseModel):
     """개정 전/후 비교표 한 줄. **AI 생성이 아니라 원문 발췌**다."""
 
     article_label: str
+    article_title: str | None = None
     before: str | None
     after: str | None
-    parse_status: DiffParseStatus
+    change_type: ChangeType
 
 
-class ArticleOut(BaseModel):
-    article_label: str
-    title: str | None
-    content: str
+class LawHistoryEntry(BaseModel):
+    """개정 이력 한 줄 — 같은 법령의 버전 목록."""
+
+    effective_date: date
+    revision_type: str | None = None
+    is_current: bool
+
+
+class BillTimelineEntry(BaseModel):
+    """진행 경과 한 줄 — 상태가 바뀔 때마다 append 된 기록."""
+
+    status: BillStatus
+    raw_status: str | None = None
+    changed_at: date | None = None
 
 
 class LawItem(BaseModel):
@@ -106,12 +117,15 @@ class BillItem(BaseModel):
 class LawDetail(LawItem):
     # 비교표는 파싱 실패로 비어 있을 수 있다. 빈 배열이 정상 경로다.
     diff: list[DiffRow] = []
-    articles: list[ArticleOut] = []
+    # 비교표로 만들지 못한 개정문 원문. 비교표 대신 그대로 노출한다.
+    raw_clauses: list[str] = []
+    history: list[LawHistoryEntry] = []
 
 
 class BillDetail(BillItem):
     proposers: list[ProposerOut] = []
     proposal_reason: str | None = None
+    timeline: list[BillTimelineEntry] = []
 
 
 class DateGroup(BaseModel):

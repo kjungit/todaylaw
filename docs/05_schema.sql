@@ -110,22 +110,26 @@ COMMENT ON COLUMN law_versions.effective_date IS
 CREATE TABLE law_article_diffs (
     id                BIGSERIAL    PRIMARY KEY,
     law_version_id    BIGINT       NOT NULL REFERENCES law_versions(id) ON DELETE CASCADE,
-    article_no        VARCHAR(30)  NOT NULL,         -- 조문번호 (예: '제43조제2항')
+    article_no        VARCHAR(30)  NOT NULL,         -- 조문번호 (예: '제43조제2항'). 위치 미특정이면 '개정문 N'
     article_title     TEXT,                          -- 조문제목 (있으면)
     before_text       TEXT,                          -- 개정 전 (신설이면 NULL)
     after_text        TEXT,                          -- 개정 후 (삭제면 NULL)
     change_type       VARCHAR(10)  NOT NULL,         -- 'amend' | 'insert' | 'delete'
     -- 개정문 파싱 원문. 파싱이 실패해도 이건 남겨 화면에 그대로 노출 가능.
     raw_clause        TEXT,
-    -- 파싱 신뢰도. 낮으면 비교표를 숨기고 AI 해설만 노출하는 폴백 판단에 사용.
-    parse_confidence  NUMERIC(3,2),
+    -- 파싱 신뢰도. 0.5 미만이면 비교표를 숨기고 raw_clause + AI 해설만 노출.
+    --   1.00 위치 특정 + 전/후 본문 확보 / 0.30 위치만 특정(직전 버전 없음 등) / 0.00 패턴 미매칭
+    parse_confidence  NUMERIC(3,2) NOT NULL DEFAULT 0,
     ordering          INTEGER      NOT NULL DEFAULT 0,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_article_diff UNIQUE (law_version_id, article_no),
     CONSTRAINT chk_change_type CHECK (change_type IN ('amend', 'insert', 'delete')),
     -- 개정이면 전/후가 모두 있어야 하고, 신설은 after만, 삭제는 before만 있어야 한다.
+    -- 단, 비교표로 노출되는 행(신뢰도 0.5 이상)에만 강제한다. 파싱 실패 행도
+    -- raw_clause 를 남겨야 하므로, 저신뢰 행은 전/후 본문이 비어 있어도 저장된다.
     CONSTRAINT chk_diff_text CHECK (
+        parse_confidence < 0.5 OR
         (change_type = 'amend'  AND before_text IS NOT NULL AND after_text IS NOT NULL) OR
         (change_type = 'insert' AND before_text IS NULL     AND after_text IS NOT NULL) OR
         (change_type = 'delete' AND before_text IS NOT NULL AND after_text IS NULL)

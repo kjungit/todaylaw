@@ -12,27 +12,28 @@ from datetime import date
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ingest.jobs import format_article_label
 from app.models import (
     AISummary,
     ArticleDiff,
     Bill,
     BillProposer,
+    BillStatusLog,
     Law,
-    LawArticle,
     LawVersion,
     ReactionCount,
 )
-from app.models.enums import DiffParseStatus, ItemType
+from app.models.enums import ItemType
+from app.models.law import DIFF_MIN_CONFIDENCE
 from app.schemas.items import (
     AIFields,
-    ArticleOut,
     BillDetail,
     BillFact,
     BillItem,
+    BillTimelineEntry,
     DiffRow,
     LawDetail,
     LawFact,
+    LawHistoryEntry,
     LawItem,
     ProposerOut,
     ReactionCounts,
@@ -130,33 +131,38 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
         .where(ArticleDiff.law_version_id == version.id)
         .order_by(ArticleDiff.ordering)
     )
-    diff = [
-        DiffRow(
-            article_label=format_article_label(d.article_no, d.article_sub_no, d.paragraph_no),
-            before=d.before_text,
-            after=d.after_text,
-            parse_status=d.parse_status,
-        )
-        for d in diff_rows.scalars()
-        # 파싱 실패 행은 사용자에게 보여줄 내용이 없다. 비교표 없이 해설만 노출하는 폴백.
-        if d.parse_status != DiffParseStatus.failed
-    ]
+    diff: list[DiffRow] = []
+    raw_clauses: list[str] = []
+    for d in diff_rows.scalars():
+        if d.parse_confidence >= DIFF_MIN_CONFIDENCE:
+            diff.append(
+                DiffRow(
+                    article_label=d.article_no,
+                    article_title=d.article_title,
+                    before=d.before_text,
+                    after=d.after_text,
+                    change_type=d.change_type,
+                )
+            )
+        elif d.raw_clause:
+            # 저신뢰 행은 비교표에서 빼고 개정문 원문으로 대신 보여준다(폴백은 정상 경로).
+            raw_clauses.append(d.raw_clause)
 
-    article_rows = await session.execute(
-        select(LawArticle)
-        .where(LawArticle.law_version_id == version.id)
-        .order_by(LawArticle.ordering)
+    history_rows = await session.execute(
+        select(LawVersion)
+        .where(LawVersion.law_id == law_id)
+        .order_by(LawVersion.effective_date.desc())
     )
-    articles = [
-        ArticleOut(
-            article_label=format_article_label(a.article_no, a.article_sub_no, ""),
-            title=a.title,
-            content=a.content,
+    history = [
+        LawHistoryEntry(
+            effective_date=v.effective_date,
+            revision_type=v.revision_type.value if v.revision_type else None,
+            is_current=v.is_current,
         )
-        for a in article_rows.scalars()
+        for v in history_rows.scalars()
     ]
 
-    return LawDetail(**base.model_dump(), diff=diff, articles=articles)
+    return LawDetail(**base.model_dump(), diff=diff, raw_clauses=raw_clauses, history=history)
 
 
 async def law_calendar(session: AsyncSession, start: date, end: date) -> list[tuple[date, int]]:
@@ -242,8 +248,20 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
         ProposerOut(member_name=p.member_name, party=p.party, is_primary=p.is_primary)
         for p in proposer_rows.scalars()
     ]
+    log_rows = await session.execute(
+        select(BillStatusLog)
+        .where(BillStatusLog.bill_id == bill_id)
+        .order_by(BillStatusLog.detected_at, BillStatusLog.id)
+    )
+    timeline = [
+        BillTimelineEntry(status=e.status, raw_status=e.raw_status, changed_at=e.changed_at)
+        for e in log_rows.scalars()
+    ]
     return BillDetail(
-        **base.model_dump(), proposers=proposers, proposal_reason=bill.proposal_reason
+        **base.model_dump(),
+        proposers=proposers,
+        proposal_reason=bill.proposal_reason,
+        timeline=timeline,
     )
 
 

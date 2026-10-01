@@ -65,6 +65,10 @@ web/          Next.js 15 App Router (TypeScript)
 |---|---|---|---|
 | `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
 | `AI_PROVIDER` | `stub` | `claude` | `ANTHROPIC_API_KEY` |
+| `ARCHIVE_BACKEND` | `local` | `s3` | `S3_BUCKET` (+ boto3) |
+
+법령 본문(전체 조문)은 DB 에 넣지 않고 원문 그대로 아카이브합니다(`local` 은 `.archive/law/{MST}.json`).
+DB 에는 이번 개정으로 바뀐 조문만 `law_article_diffs` 에 남습니다.
 
 `live`/`claude` 를 골랐는데 키가 비어 있으면 **기동 시점에 실패**합니다.
 런타임에 조용히 빈 응답을 받는 것보다 낫기 때문입니다.
@@ -91,7 +95,7 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 80개
+cd api && uv run pytest        # 89개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -102,7 +106,8 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 - `법령상세링크` 에서 **인증키 제거** (그대로 노출하면 키 유출)
 - 국회 응답의 배열 껍데기 해체 + **HTTP 200 에러**(`RESULT.CODE`) 판별
 - `expiry_date` 역채움이 **적재 순서와 무관**하게 맞는지
-- 개정문 파싱 실패가 **버려지지 않고 격리**되는지
+- 개정문 파싱 실패가 **버려지지 않고 격리**되는지 (`parse_confidence` 0 + `raw_clause` 보존)
+- 직전 버전 본문이 아카이브에 없으면 **본문 API 를 재조회**하는지
 - 제안이유가 없으면 AI 요약을 **생성하지 않는지** (환각 방지)
 
 ---
@@ -110,7 +115,7 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 ## 설계 원칙
 
 **1. 덮어쓰기 금지.** 법령이 개정되면 `law_versions` 에 행을 추가합니다.
-이력이 있어야 "특정 날짜에 유효했던 조문"을 재현할 수 있고, 비교표도 여기서 나옵니다.
+버전 이력과 원문 아카이브가 있어야 "특정 날짜에 유효했던 조문"을 재현할 수 있고, 비교표도 여기서 나옵니다.
 
 **2. 사실과 AI 생성물의 분리.** `ai_summaries` 테이블에는 시행일·처리상태 같은
 사실 필드가 **컬럼으로 존재하지 않습니다.** API 응답도 `fact` / `ai` 로 나눠 내려주고,
@@ -131,10 +136,8 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 | 항목 | 문서 |
 |---|---|
-| `law_articles` 폐지 → `law_article_diffs`(change_type·raw_clause·parse_confidence) + 원문 아카이브 | `03`, `05` |
-| `law_versions.is_featured/featured_at/posted_at` (텔레그램 큐레이션) | `05`, `07` 11절 |
-| 법령 상세: 조문 전체 노출 제거, **개정 이력** 블록, 파싱 실패 시 개정문 원문 노출 | `06` 5-5 |
-| 법안 상세: **발의자 블록**(대표 카드 / 공동 5명 + 외 N명 / 전체 보기), **진행 경과** | `06` 5-5 |
+| 법령 상세: **개정 이력** 블록 (API `history` 는 준비됨) | `06` 5-5 |
+| 법안 상세: **발의자 블록**(대표 카드 / 공동 5명 + 외 N명 / 전체 보기), **진행 경과** (API `timeline` 은 준비됨) | `06` 5-5 |
 | 검증 4종 측정 도구 (개정문 파싱 성공률 · 백필 소요일 · 요약 검수표) | `08` |
 | OG 이미지 1200×630 / 카카오 800×400 / **캡처 이미지 1080×1350** | `07` 10절 |
 | 텔레그램 아침 요약 + 관리자 선별 봇 | `07` 11절 |
@@ -147,7 +150,7 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 | **국회 API 필드명 대조** | 〃 — `.fixtures/assembly_*.json` 은 문서상 *추정* 구조입니다 |
 | Claude 실제 요약 | `ANTHROPIC_API_KEY` |
 | 카카오/구글 로그인, 카카오 공유 | 앱키 + 도메인 등록 (현재는 `X-Dev-User` 헤더 스텁 인증) |
-| S3 원문 아카이빙, Sentry | AWS / Sentry 계정 |
+| S3 원문 아카이브 (`ARCHIVE_BACKEND=s3`, boto3 의존성 추가), Sentry | AWS / Sentry 계정 |
 | 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
 | GitHub remote, CI | 아직 연결하지 않음 |
 

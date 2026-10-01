@@ -5,12 +5,14 @@ from datetime import date, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -21,7 +23,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
-from app.models.enums import DiffParseStatus, RevisionType
+from app.models.enums import ChangeType, RevisionType
 
 
 class Law(Base, TimestampMixin):
@@ -66,9 +68,15 @@ class LawVersion(Base, TimestampMixin):
     # 이 버전의 효력 종료일 = 다음 버전 시행일 - 1일. 최신 버전이면 NULL.
     expiry_date: Mapped[date | None] = mapped_column(Date)
     raw_payload: Mapped[dict | None] = mapped_column(JSONB)
+    # 텔레그램 채널 큐레이션. 하루 시행 건수가 수십 건이라 관리자가 고른 것만 개별 포스팅한다.
+    is_featured: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    featured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 실제 채널 발송 시각. NULL 인 건만 발송 대상 → 배치 재실행·버튼 중복 탭에도 한 번만 나간다.
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     law: Mapped[Law] = relationship(back_populates="versions")
-    articles: Mapped[list[LawArticle]] = relationship(back_populates="version")
 
     __table_args__ = (
         UniqueConstraint("law_id", "effective_date", name="uq_law_version"),
@@ -81,69 +89,65 @@ class LawVersion(Base, TimestampMixin):
             "effective_date",
             postgresql_include=["law_id", "revision_type", "is_current"],
         ),
+        # 선별됐지만 아직 발송 안 된 건 (텔레그램 큐)
+        Index(
+            "idx_law_versions_pending_post",
+            "effective_date",
+            postgresql_where=text("is_featured AND posted_at IS NULL"),
+        ),
     )
 
 
-class LawArticle(Base, TimestampMixin):
-    """조문. 항/호/목은 평문화해 content 한 컬럼에 병합한다."""
-
-    __tablename__ = "law_articles"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    law_version_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("law_versions.id", ondelete="CASCADE"), nullable=False
-    )
-    article_no: Mapped[str] = mapped_column(String(30), nullable=False)
-    # 제3조의2 의 '2'. 없으면 빈 문자열(NULL 이면 UNIQUE 가 안 먹는다).
-    article_sub_no: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    title: Mapped[str | None] = mapped_column(Text)
-    content: Mapped[str] = mapped_column(Text, nullable=False)
-    ordering: Mapped[int] = mapped_column(Integer, nullable=False)
-
-    version: Mapped[LawVersion] = relationship(back_populates="articles")
-
-    __table_args__ = (
-        UniqueConstraint("law_version_id", "article_no", "article_sub_no", name="uq_article"),
-        Index("idx_articles_version", "law_version_id", "ordering"),
-    )
+# 이 값 이상이어야 비교표로 노출한다. 미만이면 비교표를 숨기고 개정문 원문(raw_clause)을 보여준다.
+DIFF_MIN_CONFIDENCE = 0.5
 
 
 class ArticleDiff(Base, TimestampMixin):
     """개정 전/후 비교표 — 이 서비스의 시그니처.
 
+    **전체 조문은 DB에 저장하지 않는다.** 원문은 아카이브(로컬/S3)에만 두고,
+    여기에는 "이번 개정으로 바뀐 조문"만 남긴다. 사용처가 상세 화면 비교표 하나뿐이고
+    거기 필요한 건 2~3개 조문이기 때문이다.
+
     AI 생성물이 아니라 **원문 발췌**이므로 ai_summaries 와 분리한다.
-    매 요청마다 개정문을 재파싱하지 않기 위해 수집 시점에 1회 계산해 저장한다.
-    parse_status 는 개정문 파싱 성공률 측정 지표로도 쓴다.
+    파싱 실패도 버리지 않는다 — raw_clause 를 남기고 parse_confidence 를 0 으로 둔다.
     """
 
-    __tablename__ = "article_diffs"
+    __tablename__ = "law_article_diffs"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     law_version_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("law_versions.id", ondelete="CASCADE"), nullable=False
     )
+    # 조문 위치 라벨 (예: '제43조제2항', '제43조의2'). 위치를 못 찾으면 '개정문 3' 같은 대체 라벨.
     article_no: Mapped[str] = mapped_column(String(30), nullable=False)
-    article_sub_no: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    # 개정문이 지목한 항 번호(예: '2'). 조 전체 개정이면 빈 문자열.
-    paragraph_no: Mapped[str] = mapped_column(String(10), nullable=False, default="")
-    before_text: Mapped[str | None] = mapped_column(Text)
-    after_text: Mapped[str | None] = mapped_column(Text)
-    # 개정문 원문 한 줄 (사용자에게 노출하지 않고 디버깅/재처리용)
-    amendment_clause: Mapped[str | None] = mapped_column(Text)
-    parse_status: Mapped[DiffParseStatus] = mapped_column(
-        Enum(
-            DiffParseStatus,
-            name="diff_parse_status",
-            values_callable=lambda e: [m.value for m in e],
-        ),
+    article_title: Mapped[str | None] = mapped_column(Text)
+    before_text: Mapped[str | None] = mapped_column(Text)  # 신설이면 NULL
+    after_text: Mapped[str | None] = mapped_column(Text)  # 삭제면 NULL
+    change_type: Mapped[ChangeType] = mapped_column(
+        Enum(ChangeType, native_enum=False, length=10, validate_strings=True,
+             values_callable=lambda e: [m.value for m in e]),
         nullable=False,
-        default=DiffParseStatus.failed,
+    )
+    # 개정문 원문 한 줄. 파싱이 실패해도 남겨 화면에 그대로 노출한다.
+    raw_clause: Mapped[str | None] = mapped_column(Text)
+    # 1.00 = 위치 특정 + 전/후 본문 확보, 0.30 = 위치만 특정, 0.00 = 패턴 미매칭
+    parse_confidence: Mapped[float] = mapped_column(
+        Numeric(3, 2, asdecimal=False), nullable=False, default=0, server_default=text("0")
     )
     ordering: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     __table_args__ = (
-        UniqueConstraint(
-            "law_version_id", "article_no", "article_sub_no", "paragraph_no", name="uq_article_diff"
+        UniqueConstraint("law_version_id", "article_no", name="uq_article_diff"),
+        CheckConstraint("change_type IN ('amend', 'insert', 'delete')", name="chk_change_type"),
+        # 전/후 본문 정합성은 비교표로 노출되는 행(신뢰도 기준 이상)에만 강제한다.
+        # 저신뢰 행은 raw_clause 만 가진 채로도 저장될 수 있어야 한다.
+        CheckConstraint(
+            f"parse_confidence < {DIFF_MIN_CONFIDENCE} OR "
+            "(change_type = 'amend'  AND before_text IS NOT NULL AND after_text IS NOT NULL) OR "
+            "(change_type = 'insert' AND before_text IS NULL     AND after_text IS NOT NULL) OR "
+            "(change_type = 'delete' AND before_text IS NOT NULL AND after_text IS NULL)",
+            name="chk_diff_text",
         ),
-        Index("idx_diffs_version", "law_version_id", "ordering"),
+        Index("idx_article_diffs_version", "law_version_id", "ordering"),
     )

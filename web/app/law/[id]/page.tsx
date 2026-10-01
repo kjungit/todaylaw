@@ -72,7 +72,7 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
         {law.fact.expiry_date && <Row label="효력 종료" value={formatDot(law.fact.expiry_date)} />}
       </dl>
 
-      {hasDiff ? <DiffTable rows={law.diff} /> : <DiffUnavailable />}
+      {hasDiff ? <DiffTable rows={law.diff} /> : <DiffUnavailable rawClauses={law.raw_clauses} />}
 
       {law.ai && (
         <section className="mt-8">
@@ -85,23 +85,6 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
                 </p>
               ))}
             </AIBlock>
-          </div>
-        </section>
-      )}
-
-      {law.articles.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-title">조문</h2>
-          <div className="mt-3 space-y-4">
-            {law.articles.map((article) => (
-              <div key={article.article_label}>
-                <p className="text-caption text-muted">
-                  {article.article_label}
-                  {article.title && ` (${article.title})`}
-                </p>
-                <p className="mt-1 whitespace-pre-line text-body">{article.content}</p>
-              </div>
-            ))}
           </div>
         </section>
       )}

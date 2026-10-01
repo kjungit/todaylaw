@@ -18,10 +18,12 @@ RANGES = ["20240301~20240331", "20260901~20260930"]
 
 
 @pytest_asyncio.fixture
-async def client(session, fixtures_dir):
-    await law_sync(session, FixtureLawClient(fixtures_dir), RANGES)
+async def client(session, fixtures_dir, archive):
+    await law_sync(session, FixtureLawClient(fixtures_dir), archive, RANGES)
     await bill_sync(session, FixtureAssemblyClient(fixtures_dir))
-    await ai_summary(session, StubSummarizer(), prompt_version=STUB_VERSION, model="stub")
+    await ai_summary(
+        session, StubSummarizer(), archive, prompt_version=STUB_VERSION, model="stub"
+    )
 
     async def _override():
         yield session
@@ -71,14 +73,26 @@ async def test_source_url_has_no_auth_key(client):
         assert "OC=" not in (item["fact"]["source_url"] or "")
 
 
-async def test_diff_excludes_failed_rows(client):
-    """파싱 실패 행은 보여줄 내용이 없으므로 응답에서 빠진다(폴백은 정상 경로)."""
-    failed = await client.get("/api/items/law/001900")  # 최저임금법 — 전부 failed
-    assert failed.json()["diff"] == []
+async def test_low_confidence_rows_become_raw_clauses(client):
+    """파싱 실패 행은 비교표에서 빠지고 개정문 원문으로 대신 노출된다(폴백은 정상 경로)."""
+    failed = (await client.get("/api/items/law/001900")).json()  # 최저임금법 — 전부 실패
+    assert failed["diff"] == []
+    assert failed["raw_clauses"], "비교표 대신 개정문 원문이 내려가야 한다"
 
-    ok = await client.get("/api/items/law/001766")
-    labels = [d["article_label"] for d in ok.json()["diff"]]
-    assert "제43조제2항" in labels
+    ok = (await client.get("/api/items/law/001766")).json()
+    rows = {d["article_label"]: d for d in ok["diff"]}
+    assert rows["제43조제2항"]["change_type"] == "amend"
+    assert rows["제43조의2"]["change_type"] == "insert"
+    assert ok["raw_clauses"] == []
+    assert "articles" not in ok, "전체 조문은 더 이상 내려주지 않는다"
+
+
+async def test_law_detail_has_history(client):
+    """개정 이력 — 같은 법령의 버전을 최신순으로."""
+    body = (await client.get("/api/items/law/001766")).json()
+    history = body["history"]
+    assert [h["effective_date"] for h in history] == ["2026-09-21", "2024-03-01"]
+    assert [h["is_current"] for h in history] == [True, False]
 
 
 async def test_calendar_counts(client):
@@ -107,6 +121,7 @@ async def test_bill_detail_has_proposers(client):
     assert body["proposers"][0]["is_primary"] is True
     assert body["proposers"][0]["member_name"] == "홍길동"
     assert body["fact"]["status"] == "in_committee"
+    assert [t["status"] for t in body["timeline"]] == ["in_committee"]
 
 
 async def test_alternative_status_is_distinct(client):
