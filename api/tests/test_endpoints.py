@@ -40,7 +40,7 @@ async def test_effective_range(client):
     assert resp.status_code == 200
     names = [x["fact"]["official_name"] for x in resp.json()]
     assert "자동차관리법" in names
-    assert len(names) == 6  # 2026-09 시행 6건 (개인정보 보호법은 10월)
+    assert len(names) == 8  # 2026-09 시행 8건 (개인정보 보호법·시행령은 10월)
 
 
 async def test_fact_and_ai_are_separated(client):
@@ -95,8 +95,10 @@ async def test_related_laws_are_bidirectional(client):
     """법률 ↔ 시행령은 각자 다른 날 시행된다. 상세에서 서로를 가리킨다."""
     parent = (await client.get("/api/items/law/001766")).json()
     children = parent["related"]["children"]
+    # 시행일 순: 같은 날(9/21) 시행규칙 → 2주 뒤(10/15) 시행령
     assert [(c["law_id"], c["relation"], c["effective_date"]) for c in children] == [
-        ("004766", "enforcement_decree", "2026-10-15")
+        ("005766", "enforcement_rule", "2026-09-21"),
+        ("004766", "enforcement_decree", "2026-10-15"),
     ]
     child = (await client.get("/api/items/law/004766")).json()
     assert [p["law_id"] for p in child["related"]["parents"]] == ["001766"]
@@ -111,11 +113,40 @@ async def test_law_detail_has_history(client):
     assert [h["is_current"] for h in history] == [True, False]
 
 
+async def test_day_folds_same_day_subordinates_and_org_rules(client):
+    """9/21: 자동차관리법(법률)만 노출, 같은 날 시행규칙과 직제 규정은 접힌다."""
+    body = (await client.get("/api/laws/day", params={"date": "2026-09-21"})).json()
+    assert body["total"] == 3
+    assert [i["fact"]["law_id"] for i in body["main"]] == ["001766"]
+    assert {i["fact"]["law_id"] for i in body["folded"]} == {"005766", "006100"}
+    folded_rule = next(i for i in body["folded"] if i["fact"]["law_id"] == "005766")
+    assert folded_rule["parent"]["law_id"] == "001766"
+
+
+async def test_day_keeps_subordinate_when_parent_is_another_day(client):
+    """시행령(10/15)은 모법(9/21)과 날짜가 달라 접지 않고, 모법 한 줄을 달고 노출된다."""
+    body = (await client.get("/api/laws/day", params={"date": "2026-10-15"})).json()
+    assert [i["fact"]["law_id"] for i in body["main"]] == ["004766"]
+    parent = body["main"][0]["parent"]
+    assert (parent["law_id"], parent["effective_date"]) == ("001766", "2026-09-21")
+    assert body["folded"] == []
+
+
+async def test_shortcuts_today_3_7_days(client):
+    body = (await client.get("/api/laws/shortcuts", params={"date": "2026-09-18"})).json()
+    assert [(s["offset"], s["date"], s["count"]) for s in body] == [
+        (0, "2026-09-18", 0),
+        (3, "2026-09-21", 3),
+        (7, "2026-09-25", 1),
+    ]
+
+
 async def test_calendar_counts(client):
     resp = await client.get("/api/calendar", params={"year": 2026, "month": 9})
     body = resp.json()
-    assert body["total"] == 6
+    assert body["total"] == 8
     assert {"date": "2026-09-01", "count": 3} in body["days"]
+    assert {"date": "2026-09-21", "count": 3} in body["days"]
 
 
 async def test_grouped_by_date(client):

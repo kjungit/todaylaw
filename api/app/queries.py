@@ -35,6 +35,7 @@ from app.schemas.items import (
     LawFact,
     LawHistoryEntry,
     LawItem,
+    ParentRef,
     ProposerOut,
     ReactionCounts,
     RelatedLaw,
@@ -113,7 +114,40 @@ async def laws_effective_between(
     if dept_code:
         stmt = stmt.where(Law.dept_code == dept_code)
     rows = await session.execute(stmt)
-    return [_to_law_item(*row) for row in rows]
+    items = [_to_law_item(*row) for row in rows]
+    await _attach_parents(session, items)
+    return items
+
+
+def _latest_effective():
+    """법령별 최신 버전 시행일. 관련 법령에 '9월 15일 시행 예정' 을 붙일 때 쓴다."""
+    return (
+        select(LawVersion.law_id, func.max(LawVersion.effective_date).label("effective_date"))
+        .group_by(LawVersion.law_id)
+        .subquery()
+    )
+
+
+async def _attach_parents(session: AsyncSession, items: list[LawItem]) -> None:
+    """하위법령 카드에 모법 한 줄을 붙인다 (쿼리 1회)."""
+    ids = [item.fact.law_id for item in items]
+    if not ids:
+        return
+    latest = _latest_effective()
+    rows = await session.execute(
+        select(LawHierarchy.child_law_id, Law.law_id, Law.name, latest.c.effective_date)
+        .join(Law, Law.law_id == LawHierarchy.parent_law_id)
+        .outerjoin(latest, latest.c.law_id == Law.law_id)
+        .where(LawHierarchy.child_law_id.in_(ids))
+        .order_by(Law.name)
+    )
+    parents: dict[str, ParentRef] = {}
+    for child_id, parent_id, name, effective in rows:
+        parents.setdefault(
+            child_id, ParentRef(law_id=parent_id, name=name, effective_date=effective)
+        )
+    for item in items:
+        item.parent = parents.get(item.fact.law_id)
 
 
 async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
@@ -179,11 +213,7 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
 
 async def _related_laws(session: AsyncSession, law_id: str) -> RelatedLaws:
     """양방향 관련 법령. 각 법령의 최신 버전 시행일을 함께 준다(\"9월 15일 시행 예정\")."""
-    latest = (
-        select(LawVersion.law_id, func.max(LawVersion.effective_date).label("effective_date"))
-        .group_by(LawVersion.law_id)
-        .subquery()
-    )
+    latest = _latest_effective()
 
     async def fetch(own_col, other_col) -> list[RelatedLaw]:
         rows = await session.execute(

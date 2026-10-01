@@ -53,7 +53,7 @@ async def _diffs_of(session, law_id: str, effective: date | None = None) -> list
 
 async def test_law_ingest_counts(ingested):
     total = await ingested.scalar(select(func.count()).select_from(LawVersion))
-    assert total == 9  # 2026-09 목록 8건(시행령 포함) + 2024-03 의 1건(자동차관리법 구버전)
+    assert total == 11  # 2026-09 목록 10건(하위법령 3 포함) + 2024-03 의 1건(자동차관리법 구버전)
 
 
 async def test_diff_table_from_old_and_new_api(ingested):
@@ -117,10 +117,13 @@ async def test_law_without_amendment_has_no_diff(ingested):
 
 
 async def test_hierarchy_is_linked_by_exact_name_prefix(ingested):
-    rows = (await ingested.execute(select(LawHierarchy))).scalars().all()
+    rows = (
+        await ingested.execute(select(LawHierarchy).order_by(LawHierarchy.child_law_id))
+    ).scalars().all()
     assert [(h.parent_law_id, h.child_law_id, h.relation) for h in rows] == [
-        ("001766", "004766", LawRelation.enforcement_decree)
-    ]
+        ("001766", "004766", LawRelation.enforcement_decree),
+        ("001766", "005766", LawRelation.enforcement_rule),
+    ], "직제 시행규칙은 모법명('…직제')이 없으므로 연결되지 않는다"
 
 
 async def test_subordinate_summary_gets_parent_context(ingested):
@@ -230,7 +233,7 @@ async def test_reingest_is_idempotent(session, fixtures_dir, law_id):
     first = await session.scalar(select(func.count()).select_from(LawVersion))
     first_diffs = len(await _diffs_of(session, law_id))
     await law_sync(session, client, RANGES)
-    assert await session.scalar(select(func.count()).select_from(LawHierarchy)) == 1
+    assert await session.scalar(select(func.count()).select_from(LawHierarchy)) == 2
     second = await session.scalar(select(func.count()).select_from(LawVersion))
     assert first == second
     assert len(await _diffs_of(session, law_id)) == first_diffs

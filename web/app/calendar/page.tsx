@@ -90,15 +90,22 @@ export default async function CalendarPage({
 
 function DayCell({ iso, count }: { iso: string; count: number }) {
   const day = Number(iso.slice(8));
+  if (count === 0) {
+    return (
+      <div className="aspect-square rounded-lg border border-border p-1.5 text-center">
+        <div className="tnum text-caption text-muted">{day}</div>
+      </div>
+    );
+  }
+  // 날짜를 누르면 그 날의 시행 목록(홈과 같은 화면)으로 간다.
   return (
-    <div
-      className={`aspect-square rounded-lg border p-1.5 text-center ${
-        count > 0 ? "border-brand/40 bg-brand-soft" : "border-border"
-      }`}
+    <Link
+      href={`/?date=${iso}`}
+      className="aspect-square rounded-lg border border-brand/40 bg-brand-soft p-1.5 text-center hover:border-brand"
     >
       <div className="tnum text-caption">{day}</div>
-      {count > 0 && <div className="tnum text-micro text-brand">{count}건</div>}
-    </div>
+      <div className="tnum text-micro text-brand">{count}건</div>
+    </Link>
   );
 }
 

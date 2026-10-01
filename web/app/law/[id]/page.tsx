@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { AIBlock } from "@/components/AIDisclaimer";
 import { DiffTable, DiffUnavailable } from "@/components/DiffTable";
+import { LawHistory, RelatedLaws } from "@/components/LawRelations";
 import { ReactionButtons } from "@/components/ReactionButtons";
 import { ShareSheet } from "@/components/ShareSheet";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -52,31 +53,37 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
 
   return (
     <article className="mx-auto max-w-2xl">
-      <StatusBadge status={status} />
+      <p className="flex items-baseline gap-2">
+        <StatusBadge status={status} />
+        {law.fact.law_type && <span className="text-micro text-muted">{law.fact.law_type}</span>}
+        <time className="tnum ml-auto text-micro text-muted" dateTime={law.fact.effective_date}>
+          {formatDot(law.fact.effective_date)}
+        </time>
+      </p>
 
       {/* 큰 제목은 AI 가 만든 쉬운 이름. AI 요약이 없으면 정식명칭이 그대로 제목이 된다. */}
       <h1 className="mt-3 text-display sm:text-display-lg">
         {law.ai?.easy_name ?? law.fact.official_name}
       </h1>
-      {law.ai && <p className="mt-2 text-body-lg text-muted">{law.ai.one_liner}</p>}
+      {/* 정식명칭은 접지 않는다 — 법령 정보라 정확한 이름이 숨으면 신뢰가 떨어진다. */}
+      {law.ai && <p className="mt-1 text-caption text-muted">{law.fact.official_name}</p>}
+      <p className="mt-1 text-caption text-muted">
+        {[law.fact.revision_type, law.fact.dept_name].filter(Boolean).join(" · ")}
+      </p>
+      {law.ai && <p className="mt-4 text-body-lg">{law.ai.one_liner}</p>}
 
       {/* 사실 데이터 — AI 가 건드리지 않는 값들 */}
-      <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-caption">
-        <Row label="정식명칭" value={law.fact.official_name} />
-        <Row label="구분" value={[law.fact.revision_type, law.fact.law_type].filter(Boolean).join(" · ")} />
-        <Row label="소관" value={law.fact.dept_name} />
-        <Row
-          label="공포 → 시행"
-          value={`${law.fact.promulgation_date ? formatDot(law.fact.promulgation_date) : "—"} → ${formatDot(law.fact.effective_date)}`}
-        />
-        {law.fact.expiry_date && <Row label="효력 종료" value={formatDot(law.fact.expiry_date)} />}
-      </dl>
+      <p className="tnum mt-4 text-caption text-muted">
+        공포 {law.fact.promulgation_date ? formatDot(law.fact.promulgation_date) : "—"} → 시행{" "}
+        {formatDot(law.fact.effective_date)}
+        {law.fact.expiry_date && ` · 효력 종료 ${formatDot(law.fact.expiry_date)}`}
+      </p>
 
-      {hasDiff ? <DiffTable rows={law.diff} /> : <DiffUnavailable rawClauses={law.raw_clauses} />}
+      {hasDiff ? <DiffTable rows={law.diff} /> : <DiffUnavailable rawClauses={law.raw_clauses ?? []} />}
 
       {law.ai && (
         <section className="mt-8">
-          <h2 className="text-title">해설</h2>
+          <h2 className="text-title">AI 해설</h2>
           <div className="mt-3">
             <AIBlock>
               {law.ai.summary.split("\n").map((line, i) => (
@@ -88,6 +95,13 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
           </div>
         </section>
       )}
+
+      {/* 배포 직후엔 데이터 캐시에 이전 스키마 응답이 남아 있을 수 있다 — 없는 필드는 빈 값으로. */}
+      <RelatedLaws
+        parents={law.related?.parents ?? []}
+        subordinates={law.related?.children ?? []}
+      />
+      <LawHistory history={law.history ?? []} />
 
       {law.fact.source_url && (
         <p className="mt-8">
@@ -115,14 +129,3 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
     </article>
   );
 }
-
-function Row({ label, value }: { label: string; value?: string | null }) {
-  if (!value) return null;
-  return (
-    <>
-      <dt className="text-muted">{label}</dt>
-      <dd className="text-text">{value}</dd>
-    </>
-  );
-}
-

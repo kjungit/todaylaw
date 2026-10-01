@@ -10,7 +10,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: "오늘의 법", template: "%s · 오늘의 법" },
-  description: "발의되고 시행되는 법을 날짜별로 확인하세요.",
+  description: "오늘부터 시행되는 법을 쉬운 말로 확인하세요.",
   openGraph: {
     siteName: "오늘의 법",
     locale: "ko_KR",
@@ -44,6 +44,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </Link>
               <Link href="/calendar" className="hover:text-text">
                 캘린더
+              </Link>
+              <Link href="/bills" className="hover:text-text">
+                발의 법안
               </Link>
             </nav>
             <div className="ml-auto">
