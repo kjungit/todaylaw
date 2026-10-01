@@ -24,6 +24,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/laws/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Day
+         * @description 하루치 시행 목록 — 홈의 주 표현.
+         *
+         *     법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령과 직제 규정은 `folded` 로 접는다.
+         */
+        get: operations["day_api_laws_day_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/laws/shortcuts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shortcuts */
+        get: operations["shortcuts_api_laws_shortcuts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/laws/effective": {
         parameters: {
             query?: never;
@@ -512,6 +551,29 @@ export interface components {
          * @enum {string}
          */
         ItemType: "bill" | "law";
+        /**
+         * LawDay
+         * @description 하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령·직제는 접는다 (docs/06 4절).
+         */
+        LawDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Total */
+            total: number;
+            /**
+             * Main
+             * @default []
+             */
+            main: components["schemas"]["LawItem"][];
+            /**
+             * Folded
+             * @default []
+             */
+            folded: components["schemas"]["LawItem"][];
+        };
         /** LawDetail */
         LawDetail: {
             /** @default law */
@@ -525,6 +587,7 @@ export interface components {
              *     }
              */
             reactions: components["schemas"]["ReactionCounts"];
+            parent?: components["schemas"]["ParentRef"] | null;
             /**
              * Diff
              * @default []
@@ -610,6 +673,7 @@ export interface components {
              *     }
              */
             reactions: components["schemas"]["ReactionCounts"];
+            parent?: components["schemas"]["ParentRef"] | null;
         };
         /**
          * LawRelation
@@ -617,6 +681,18 @@ export interface components {
          * @enum {string}
          */
         LawRelation: "enforcement_decree" | "enforcement_rule" | "other";
+        /**
+         * ParentRef
+         * @description 하위법령 카드의 모법 한 줄 — 「자동차관리법」(9.21 시행)의 세부 규정.
+         */
+        ParentRef: {
+            /** Law Id */
+            law_id: string;
+            /** Name */
+            name: string;
+            /** Effective Date */
+            effective_date?: string | null;
+        };
         /** ProposerOut */
         ProposerOut: {
             /** Member Name */
@@ -686,6 +762,21 @@ export interface components {
              * @default []
              */
             children: components["schemas"]["RelatedLaw"][];
+        };
+        /**
+         * Shortcut
+         * @description 홈 바로가기 — 오늘 / 3일 후 / 일주일 후.
+         */
+        Shortcut: {
+            /** Offset */
+            offset: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Count */
+            count: number;
         };
         /** SyncHealth */
         SyncHealth: {
@@ -759,6 +850,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LawItem"][];
+                };
+            };
+        };
+    };
+    day_api_laws_day_get: {
+        parameters: {
+            query?: {
+                /** @description 기본값: 오늘 */
+                date?: string | null;
+                /** @description 소관부처코드 */
+                dept?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LawDay"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shortcuts_api_laws_shortcuts_get: {
+        parameters: {
+            query?: {
+                /** @description 기준일. 기본값: 오늘 */
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shortcut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

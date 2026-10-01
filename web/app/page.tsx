@@ -1,96 +1,99 @@
 import { Suspense } from "react";
 
+import { DateShortcuts } from "@/components/DateShortcuts";
 import { DeptFilter } from "@/components/DeptFilter";
 import { ItemCard } from "@/components/ItemCard";
-import { KindSegment, type Kind, type Period, PeriodChips } from "@/components/Nav";
 import { SyncFooter } from "@/components/SyncFooter";
 import { apiSafe } from "@/lib/api";
-import { formatDayHeader } from "@/lib/format";
-import type { CalendarDay, DateGroup, DeptOut, SyncHealth } from "@/lib/types";
+import { daysBetween, formatDayHeader, formatFull, isIsoDate, todayIso } from "@/lib/format";
+import type { BillItem, CalendarDay, DeptOut, LawDay, Shortcut, SyncHealth } from "@/lib/types";
 
 // 데이터가 하루 1~2회만 바뀌므로 캐시 적중률이 매우 높다.
 export const revalidate = 3600;
 
-const PERIOD_LABEL: Record<Period, string> = {
-  today: "오늘",
-  week: "이번 주",
-  month: "이번 달",
-  next_month: "다음 달",
-};
-
+/**
+ * 홈 — "오늘부터 어떤 법이 시행되는지" 가 스크롤 없이 바로 보여야 한다 (docs/06 4절).
+ *
+ * 법률을 앞에 두고, 같은 날 모법과 함께 시행되는 하위법령·직제 규정은 접어 둔다.
+ * 3일 후·일주일 후·캘린더는 바로가기, 발의 법안은 하단 링크로만 노출한다.
+ */
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ kind?: string; period?: string; dept?: string }>;
+  searchParams: Promise<{ date?: string; dept?: string }>;
 }) {
   const params = await searchParams;
-  const kind: Kind = params.kind === "bill" ? "bill" : "law";
-  const period = normalizePeriod(params.period, kind);
+  const today = todayIso();
+  const date = isIsoDate(params.date) ? params.date : today;
   const dept = params.dept;
 
-  const query = new URLSearchParams({ period });
-  if (dept && kind === "law") query.set("dept", dept);
+  const query = new URLSearchParams({ date });
+  if (dept) query.set("dept", dept);
 
-  const [groups, depts, health] = await Promise.all([
-    apiSafe<DateGroup[]>(
-      kind === "law"
-        ? `/api/laws/effective/grouped?${query}`
-        : `/api/bills/grouped?period=${period}`,
-      [],
-    ),
+  const [day, shortcuts, depts, billsToday, health] = await Promise.all([
+    apiSafe<LawDay | null>(`/api/laws/day?${query}`, null),
+    apiSafe<Shortcut[]>(`/api/laws/shortcuts?date=${today}`, []),
     apiSafe<DeptOut[]>("/api/laws/departments", []),
+    apiSafe<BillItem[]>("/api/bills/today", []),
     apiSafe<SyncHealth | null>("/api/health/sync", null, { revalidate: 300 }),
   ]);
 
-  const total = groups.reduce((sum, g) => sum + g.count, 0);
+  const total = day?.total ?? 0;
+  const shortcutNav = (
+    <DateShortcuts shortcuts={shortcuts} current={date} billsToday={billsToday.length} />
+  );
 
   return (
     <>
-      <Suspense fallback={null}>
-        <div className="space-y-3">
-          <KindSegment kind={kind} />
-          <PeriodChips kind={kind} period={period} />
-        </div>
-      </Suspense>
-
-      <div className="mt-8 lg:flex lg:gap-10">
-        {kind === "law" && (
-          <aside className="hidden w-52 shrink-0 lg:block">
-            <Suspense fallback={null}>
-              <DeptFilter depts={depts} selected={dept} />
-            </Suspense>
-          </aside>
-        )}
+      <div className="lg:flex lg:gap-10">
+        <aside className="hidden w-56 shrink-0 space-y-8 lg:block">
+          {shortcutNav}
+          <Suspense fallback={null}>
+            <DeptFilter depts={depts} selected={dept} />
+          </Suspense>
+        </aside>
 
         <div className="min-w-0 flex-1">
           {/* 날짜가 주인공 — 부수 정보로 작게 넣지 않는다 */}
-          <div className="flex items-baseline gap-3">
+          <header>
             <h1 className="text-display sm:text-display-lg">
-              {PERIOD_LABEL[period]} {kind === "law" ? "시행" : "발의"}
+              <time dateTime={date}>{formatFull(date)}</time>
             </h1>
-            <p className="tnum text-caption text-muted">총 {total}건</p>
-          </div>
+            <p className="mt-1 text-body-lg text-muted">
+              {headline(today, date)} <span className="tnum">{total}건</span>
+            </p>
+          </header>
 
-          {groups.length === 0 ? (
-            <EmptyState kind={kind} />
+          {!day || total === 0 ? (
+            <EmptyState />
           ) : (
-            <div className="mt-6 space-y-10">
-              {groups.map((group) => (
-                <section key={group.date}>
-                  <h2 className="text-title text-muted">
-                    <time dateTime={group.date}>{formatDayHeader(group.date)}</time>
-                    <span className="tnum ml-2 text-caption">{group.count}건</span>
-                  </h2>
-                  {/* 데스크톱 2컬럼 카드 그리드 */}
-                  <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                    {group.items.map((item) => (
-                      <ItemCard key={`${item.type}-${JSON.stringify(item.fact).slice(0, 40)}`} item={item} />
+            <>
+              <div className="mt-6 grid gap-3 lg:grid-cols-2">
+                {day.main.map((item) => (
+                  <ItemCard key={item.fact.law_id} item={item} />
+                ))}
+              </div>
+
+              {day.folded.length > 0 && (
+                <details className="group mt-8 rounded-xl border border-border">
+                  <summary className="flex min-h-[48px] cursor-pointer list-none items-center px-4 text-body text-muted hover:text-text">
+                    하위 법령 (시행령·규칙·직제) <span className="tnum ml-1">{day.folded.length}건</span>
+                    <span aria-hidden className="ml-auto transition-transform group-open:rotate-180">
+                      ▾
+                    </span>
+                  </summary>
+                  <div className="grid gap-3 border-t border-border p-3 lg:grid-cols-2">
+                    {day.folded.map((item) => (
+                      <ItemCard key={item.fact.law_id} item={item} />
                     ))}
                   </div>
-                </section>
-              ))}
-            </div>
+                </details>
+              )}
+            </>
           )}
+
+          {/* 모바일: 바로가기는 목록 아래에 둔다 — 오늘 시행이 먼저 보여야 한다 */}
+          <div className="mt-10 border-t border-border pt-2 lg:hidden">{shortcutNav}</div>
         </div>
       </div>
 
@@ -99,26 +102,29 @@ export default async function Home({
   );
 }
 
+function headline(today: string, date: string): string {
+  const diff = daysBetween(today, date);
+  if (diff === 0) return "오늘부터 시행";
+  if (diff === 3) return "3일 후 시행";
+  if (diff === 7) return "일주일 후 시행";
+  return diff > 0 ? "시행 예정" : "시행";
+}
+
 /** 빈 상태는 다음 행동을 알려준다. */
-async function EmptyState({ kind }: { kind: Kind }) {
-  const next = kind === "law" ? await apiSafe<CalendarDay | null>("/api/calendar/next-effective", null) : null;
+async function EmptyState() {
+  const next = await apiSafe<CalendarDay | null>("/api/calendar/next-effective", null);
   return (
     <div className="mt-8 rounded-xl border border-dashed border-border px-6 py-12 text-center">
-      <p className="text-body-lg text-muted">
-        해당 기간에 {kind === "law" ? "시행되는 법" : "발의된 법안"}이 없습니다.
-      </p>
+      <p className="text-body-lg text-muted">이 날 시행되는 법이 없습니다.</p>
       {next && (
         <p className="mt-2 text-body text-muted">
-          다음 시행일은 <time dateTime={next.date}>{formatDayHeader(next.date)}</time> 입니다. ({next.count}건)
+          다음 시행일은{" "}
+          <a href={`/?date=${next.date}`} className="text-brand hover:underline">
+            <time dateTime={next.date}>{formatDayHeader(next.date)}</time>
+          </a>{" "}
+          입니다. ({next.count}건)
         </p>
       )}
     </div>
   );
-}
-
-function normalizePeriod(value: string | undefined, kind: Kind): Period {
-  const allowed: Period[] = kind === "bill"
-    ? ["today", "week", "month"]
-    : ["today", "week", "month", "next_month"];
-  return allowed.includes(value as Period) ? (value as Period) : "today";
 }

@@ -117,11 +117,38 @@ class BillTimelineEntry(BaseModel):
     changed_at: date | None = None
 
 
+class ParentRef(BaseModel):
+    """하위법령 카드의 모법 한 줄 — 「자동차관리법」(9.21 시행)의 세부 규정."""
+
+    law_id: str
+    name: str
+    effective_date: date | None = None
+
+
 class LawItem(BaseModel):
     type: ItemType = ItemType.law
     fact: LawFact
     ai: AIFields | None = None
     reactions: ReactionCounts = ReactionCounts()
+    # 하위법령이면 모법. 법률이거나 매칭 실패면 null.
+    parent: ParentRef | None = None
+
+
+class LawDay(BaseModel):
+    """하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령·직제는 접는다 (docs/06 4절)."""
+
+    date: date
+    total: int
+    main: list[LawItem] = []
+    folded: list[LawItem] = []
+
+
+class Shortcut(BaseModel):
+    """홈 바로가기 — 오늘 / 3일 후 / 일주일 후."""
+
+    offset: int
+    date: date
+    count: int
 
 
 class BillItem(BaseModel):

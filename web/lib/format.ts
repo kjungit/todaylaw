@@ -24,6 +24,27 @@ export function formatDot(iso: string): string {
   return iso.replaceAll("-", ".");
 }
 
+/** `2026-09-21` → `9.21` (카드 한 줄 등 좁은 자리) */
+export function formatShort(iso: string): string {
+  const d = parseDate(iso);
+  return `${d.getMonth() + 1}.${d.getDate()}`;
+}
+
+/** `2026-09-21` → `9월 21일` */
+export function formatMonthDay(iso: string): string {
+  const d = parseDate(iso);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+
+export function isIsoDate(value: string | undefined): value is string {
+  return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseDate(value).getTime());
+}
+
+/** 두 날짜의 일수 차 (b - a). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((parseDate(b).getTime() - parseDate(a).getTime()) / 86_400_000);
+}
+
 export function todayIso(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");

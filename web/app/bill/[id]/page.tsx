@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { AIBlock } from "@/components/AIDisclaimer";
+import { BillTimeline, ProposerBlock } from "@/components/BillBlocks";
 import { ReactionButtons } from "@/components/ReactionButtons";
 import { ShareSheet } from "@/components/ShareSheet";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -43,8 +44,6 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
   if (!bill) notFound();
 
   const status = billStatusView(bill.fact.status);
-  const primary = bill.proposers.filter((p) => p.is_primary);
-  const co = bill.proposers.filter((p) => !p.is_primary);
 
   return (
     <article className="mx-auto max-w-2xl">
@@ -55,23 +54,18 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
       </h1>
       {bill.ai && <p className="mt-2 text-body-lg text-muted">{bill.ai.one_liner}</p>}
 
-      <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-caption">
-        <Row label="정식명칭" value={bill.fact.official_name} />
-        <Row label="의안번호" value={bill.fact.bill_no} />
-        <Row label="발의일" value={formatDot(bill.fact.propose_date)} />
-        <Row label="소관" value={bill.fact.committee} />
-        <Row
-          label="발의자"
-          value={
-            primary.length > 0
-              ? `${primary.map((p) => p.member_name).join(", ")} 의원 대표발의${
-                  co.length > 0 ? ` 외 ${co.length}인` : ""
-                }`
-              : undefined
-          }
-        />
-        <Row label="처리" value={bill.fact.proc_date ? formatDot(bill.fact.proc_date) : undefined} />
-      </dl>
+      <section className="mt-6">
+        <h2 className="sr-only">기본 정보</h2>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-caption">
+          <Row label="정식명칭" value={bill.fact.official_name} />
+          <Row label="의안번호" value={bill.fact.bill_no} />
+          <Row label="발의일" value={formatDot(bill.fact.propose_date)} />
+          <Row label="소관위원회" value={bill.fact.committee} />
+          <Row label="상태" value={status.label} />
+        </dl>
+      </section>
+
+      <ProposerBlock proposers={bill.proposers} />
 
       {/* '대안반영폐기'는 실패가 아니라 다른 법안에 흡수된 것이다. 문구를 따로 쓴다. */}
       {bill.fact.status === "alternative" && (
@@ -82,7 +76,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
 
       {bill.ai ? (
         <section className="mt-8">
-          <h2 className="text-title">해설</h2>
+          <h2 className="text-title">AI 해설</h2>
           <div className="mt-3">
             <AIBlock>
               {bill.ai.summary.split("\n").map((line, i) => (
@@ -106,6 +100,8 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
           <p className="mt-3 whitespace-pre-line text-body">{bill.proposal_reason}</p>
         </section>
       )}
+
+      <BillTimeline fact={bill.fact} timeline={bill.timeline ?? []} />
 
       {bill.fact.source_url && (
         <p className="mt-8">

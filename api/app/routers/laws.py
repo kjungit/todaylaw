@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
+from app.curation import split_day
 from app.db import SessionDep
 from app.routers.common import Period, resolve_period
-from app.schemas.items import DateGroup, DeptOut, LawDetail, LawItem
+from app.schemas.items import DateGroup, DeptOut, LawDay, LawDetail, LawItem, Shortcut
 
 router = APIRouter(prefix="/api/laws", tags=["laws"])
 
@@ -17,6 +18,43 @@ async def effective_today(session: SessionDep) -> list[LawItem]:
     """오늘부터 시행되는 법."""
     today = date.today()
     return await queries.laws_effective_between(session, today, today)
+
+
+@router.get("/day", response_model=LawDay)
+async def day(
+    session: SessionDep,
+    date_: date | None = Query(None, alias="date", description="기본값: 오늘"),
+    dept: str | None = Query(None, description="소관부처코드"),
+) -> LawDay:
+    """하루치 시행 목록 — 홈의 주 표현.
+
+    법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령과 직제 규정은 `folded` 로 접는다.
+    """
+    target = date_ or date.today()
+    items = await queries.laws_effective_between(session, target, target, dept_code=dept)
+    main, folded = split_day(items)
+    return LawDay(date=target, total=len(items), main=main, folded=folded)
+
+
+# 홈 바로가기: 오늘 / 3일 후 / 일주일 후 (docs/06 4절)
+SHORTCUT_OFFSETS = (0, 3, 7)
+
+
+@router.get("/shortcuts", response_model=list[Shortcut])
+async def shortcuts(
+    session: SessionDep,
+    date_: date | None = Query(None, alias="date", description="기준일. 기본값: 오늘"),
+) -> list[Shortcut]:
+    base = date_ or date.today()
+    rows = await queries.law_calendar(
+        session, base, base + timedelta(days=max(SHORTCUT_OFFSETS))
+    )
+    counts = dict(rows)
+    return [
+        Shortcut(offset=offset, date=day_, count=counts.get(day_, 0))
+        for offset in SHORTCUT_OFFSETS
+        for day_ in [base + timedelta(days=offset)]
+    ]
 
 
 @router.get("/effective", response_model=list[LawItem])
