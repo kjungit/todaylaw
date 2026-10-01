@@ -59,7 +59,7 @@ class LiveLawClient:
     async def old_and_new_search(
         self, ef_yd: str, page: int = 1, display: int = 100
     ) -> dict[str, Any]:
-        # TODO(키발급): 응답 루트/배열 키(OldAndNewLawSearch/oldAndNew)를 실응답과 대조.
+        # 실응답 확인: 루트 OldAndNewLawSearch / 배열 oldAndNew.
         response = await self._client.get(
             "/lawSearch.do",
             params={
@@ -76,13 +76,13 @@ class LiveLawClient:
         return response.json()
 
     async def old_and_new_detail(self, seq: str) -> dict[str, Any]:
-        # TODO(키발급): 조문 원소가 문자열인지 객체인지, 신구법존재여부 키 이름 확인.
+        # 실응답 확인: 키는 MST(=신구법일련번호). ID 로 부르면 "일치하는 신구법 없습니다".
         response = await self._client.get(
             "/lawService.do",
             params={
                 "OC": self.settings.law_api_oc,
                 "target": "oldAndNew",
-                "ID": seq,
+                "MST": seq,
                 "type": "JSON",
             },
         )

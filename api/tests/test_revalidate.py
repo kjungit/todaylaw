@@ -33,3 +33,12 @@ async def test_posts_secret_header_to_site():
 async def test_failure_does_not_raise():
     seen: list[httpx.Request] = []
     assert await trigger_revalidate(Settings(revalidate_secret="x"), _client(401, seen)) is False
+
+
+def test_empty_env_values_mean_unset(monkeypatch):
+    """`.env.example` 을 그대로 복사한 빈 값 때문에 기동이 깨지면 안 된다."""
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "")
+    monkeypatch.setenv("REVALIDATE_SECRET", "")
+    settings = Settings()
+    assert settings.telegram_admin_chat_id is None
+    assert settings.revalidate_secret is None

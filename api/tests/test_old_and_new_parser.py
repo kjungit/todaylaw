@@ -43,13 +43,47 @@ def test_unchanged_rows_are_skipped_and_tags_stripped():
     ]
 
 
-def test_object_elements_and_duplicate_labels():
-    """조문 원소가 객체로 오거나, 한 조문이 항 단위로 여러 행에 걸쳐도 라벨이 겹치지 않는다."""
+def _rows(*texts):
+    return [{"content": t, "no": str(i + 1)} for i, t in enumerate(texts)]
+
+
+def test_real_shape_rows_inherit_article_and_paragraph():
+    """실응답: 행은 항·호 단위이고 머리 없는 행은 위의 조·항을 이어받는다."""
     parsed = parse_old_and_new_detail(
         _service(
-            [{"content": "제5조 ① 가"}, {"content": "제5조 ② 나"}],
-            [{"content": "제5조 ① 다"}, {"content": "제5조 ② 라"}],
+            _rows(
+                "제22조(과징금) ① (생  략)",
+                "② 금융위원회는 <P>갑</P>으로 한다.",
+                "1. <P>가</P>",
+                "2. 그대로",
+            ),
+            _rows(
+                "제22조(과징금) ① (현행과 같음)",
+                "② 금융위원회는 <P>을</P>으로 한다.",
+                "1. <P>나</P>",
+                "2. 그대로",
+            ),
         )
+    )
+    assert [(a.label, a.title) for a in parsed.articles] == [
+        ("제22조제2항", "과징금"),
+        ("제22조제2항제1호", "과징금"),
+    ], "(생 략)↔(현행과 같음) 행과 같은 행은 빠진다"
+    assert parsed.articles[0].before == "② 금융위원회는 갑으로 한다."
+
+
+def test_real_shape_insert_marker_is_wrapped_in_p():
+    parsed = parse_old_and_new_detail(
+        _service(_rows("<P><신  설></P>"), _rows("<P>제5조의2(특례) 내용</P>"))
+    )
+    assert [(a.label, a.change_type) for a in parsed.articles] == [
+        ("제5조의2", ChangeType.insert)
+    ]
+
+
+def test_duplicate_labels_get_suffix():
+    parsed = parse_old_and_new_detail(
+        _service(_rows("제5조 가", "나"), _rows("제5조 다", "라"))
     )
     assert [a.label for a in parsed.articles] == ["제5조", "제5조 (2)"]
 
@@ -57,6 +91,9 @@ def test_object_elements_and_duplicate_labels():
 def test_not_exists_means_fallback():
     assert parse_old_and_new_detail(_service([], [], exists="N")).exists is False
     assert parse_old_and_new_detail(_service([], [])).exists is False  # 행이 없어도 폴백
+    # 실응답: 존재여부 N 이면 조문목록 자체가 없고, 잘못된 키로 부르면 'Law' 메시지만 온다
+    assert parse_old_and_new_detail({"OldAndNewService": {"신구법존재여부": "N"}}).exists is False
+    assert parse_old_and_new_detail({"Law": "일치하는 신구법 없습니다."}).exists is False
 
 
 def test_search_entries_need_seq():

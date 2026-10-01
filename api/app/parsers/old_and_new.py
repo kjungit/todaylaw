@@ -4,12 +4,15 @@
 파싱하지 않는다. 구조문목록과 신조문목록이 **같은 순서로 평행하게** 들어오므로
 인덱스로 짝을 맞춘다.
 
-⚠️ 응답 필드명은 문서 기반 **추정**이다. 인증키 발급 후 실응답과 대조할 것.
-   - 목록 루트/배열 키 (`OldAndNewLawSearch` / `oldAndNew`)
-   - 본문 루트 키 (`OldAndNewService`), 조문 원소가 문자열인지 객체인지
-
-신구조문대비표 관례상 신설 조문은 구조문 칸에 `<신 설>`, 삭제 조문은 신조문 칸에
-`<삭 제>` 가 들어간다. 이 표식으로 신설/삭제를 판정한다.
+실응답으로 확인한 형식 (2026-10 법제처 키로 대조):
+  · 본문 조회 키는 `MST={신구법일련번호}` (= 새 버전의 법령일련번호). `ID` 로 부르면
+    `{"Law": "일치하는 신구법 없습니다."}` 가 온다.
+  · 조문 원소는 `{"content": "...", "no": "1"}`. 행은 **항 단위**라 조 머리 없이
+    `② …` 로 시작하는 행이 이어진다 → 앞 행의 조를 이어받는다.
+  · 바뀐 부분은 `<P>…</P>` 로 감싼다 (태그는 벗긴다).
+  · 신설은 구조문 칸이 `<P><신  설></P>`, 삭제는 신조문 칸이 `<P><삭  제></P>`.
+  · `(생  략)` ↔ `(현행과 같음)` 짝은 '이 부분은 그대로' 라는 뜻 → 바뀐 행이 아니다.
+  · 신구법 데이터가 없으면 `신구법존재여부` 와 기본정보만 오고 조문목록이 없다.
 """
 
 from __future__ import annotations
@@ -74,7 +77,11 @@ def parse_old_and_new_search(payload: dict[str, Any]) -> list[OldAndNewEntry]:
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")  # 강조용 HTML 태그. <신 설> 같은 한글 표식은 남긴다.
 _INSERTED = re.compile(r"^<\s*신\s*설\s*>$")
 _DELETED = re.compile(r"^<\s*삭\s*제\s*>$")
-_ARTICLE_HEAD = re.compile(r"^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*\(([^)]*)\))?")
+_ARTICLE_HEAD = re.compile(r"^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*\(([^)]*)\))?\s*")
+# 신구조문대비표에서 '이 부분은 바뀌지 않음' 을 뜻하는 자리표시
+_UNCHANGED = re.compile(r"\(\s*(?:생\s*략|현행과\s*같음)\s*\)")
+_CIRCLED = re.compile(r"^[\u2460-\u2473]")  # ①~⑳ 항
+_ITEM = re.compile(r"^(\d+)\.")  # 1. 2. 호
 
 
 def _text(node: object) -> str | None:
@@ -89,15 +96,34 @@ def _text(node: object) -> str | None:
     return clean("\n".join(line for line in lines if line))
 
 
-def _head(text: str | None) -> tuple[str | None, str | None]:
-    """`제43조의2(검사 유예) …` → (`제43조의2`, `검사 유예`)."""
+def _head(text: str | None) -> tuple[str | None, str | None, str]:
+    """`제43조의2(검사 유예) ② …` → (`제43조의2`, `검사 유예`, `② …`)."""
     if not text:
-        return None, None
+        return None, None, ""
     m = _ARTICLE_HEAD.match(text)
     if not m:
-        return None, None
+        return None, None, text
     label = f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "")
-    return label, clean(m.group(3))
+    return label, clean(m.group(3)), text[m.end():]
+
+
+def _paragraph(rest: str) -> str | None:
+    """행 본문 첫머리의 항 번호 ② → `제2항`. 없으면 None."""
+    m = _CIRCLED.match(rest.strip())
+    return f"제{ord(m.group(0)) - 0x2460 + 1}항" if m else None
+
+
+def _item(rest: str) -> str | None:
+    """행 본문 첫머리의 호 번호 `3.` → `제3호`. 없으면 None."""
+    m = _ITEM.match(rest.strip())
+    return f"제{m.group(1)}호" if m else None
+
+
+def _unchanged(before: str, after: str) -> bool:
+    """같은 문장이거나, 자리표시만 다른 행((생 략) ↔ (현행과 같음))이면 바뀌지 않은 것."""
+    if before == after:
+        return True
+    return _UNCHANGED.sub("〃", before) == _UNCHANGED.sub("〃", after)
 
 
 def parse_old_and_new_detail(payload: dict[str, Any]) -> ParsedOldAndNew:
@@ -110,16 +136,35 @@ def parse_old_and_new_detail(payload: dict[str, Any]) -> ParsedOldAndNew:
 
     articles: list[OldAndNewArticle] = []
     seen: dict[str, int] = {}
+    # 행은 조 → 항 → 호 순으로 쪼개져 온다. 머리가 없는 행은 위 단계를 이어받는다.
+    article: str | None = None
+    title: str | None = None
+    paragraph = ""
     for index, (old_node, new_node) in enumerate(zip_longest(olds, news)):
         before, after = _text(old_node), _text(new_node)
         if before and _INSERTED.match(before):
             before = None
         if after and _DELETED.match(after):
             after = None
+
+        # 조·항 머리는 바뀌지 않은 행에도 나온다 — 건너뛰기 전에 먼저 갱신한다.
+        head, head_title, rest = _head(after)
+        if head is None:
+            head, head_title, rest = _head(before)
+        if head is not None:
+            article, title, paragraph = head, head_title, ""
+        else:
+            rest = after or before or ""
+        item = ""
+        if (found := _paragraph(rest)) is not None:
+            paragraph = found
+        elif (found := _item(rest)) is not None:
+            item = found
+
         if before is None and after is None:
             continue
-        if before == after:
-            continue  # 바뀌지 않은 행
+        if before is not None and after is not None and _unchanged(before, after):
+            continue
 
         if before is None:
             change = ChangeType.insert
@@ -128,11 +173,8 @@ def parse_old_and_new_detail(payload: dict[str, Any]) -> ParsedOldAndNew:
         else:
             change = ChangeType.amend
 
-        label, title = _head(after)
-        if label is None:
-            label, title = _head(before)
-        label = label or f"조문 {index + 1}"
-        # 한 조문이 여러 행(항 단위)으로 쪼개져 오는 경우 라벨이 겹친다.
+        label = f"{article}{paragraph}{item}" if article else f"조문 {index + 1}"
+        # 같은 항이 여러 행에 걸치는 경우(호·목 단위) 라벨이 겹친다.
         seen[label] = seen.get(label, 0) + 1
         if seen[label] > 1:
             label = f"{label} ({seen[label]})"
