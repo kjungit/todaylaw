@@ -1,6 +1,6 @@
 """DB ENUM 정의.
 
-`.docs/05_schema.sql` 과 값이 일치해야 한다. 특히 revision_type 은 법제처 rrClsCd
+`docs/05_schema.sql` 과 값이 일치해야 한다. 특히 revision_type 은 법제처 rrClsCd
 300201~300210 의 **10종 전부**다 (문서 03 1절에서 확정).
 """
 

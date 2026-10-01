@@ -77,6 +77,11 @@ CREATE TABLE law_versions (
     -- 최신 버전이면 NULL (무기한).
     expiry_date         DATE,
     raw_payload         JSONB,                       -- API 원본 (스키마 변경 대비)
+    -- 텔레그램 채널 큐레이션
+    -- 하루 시행 건수가 수십 건이고 대부분이 시행령·규칙이라, 관리자가 고른 것만 개별 포스팅한다.
+    is_featured         BOOLEAN      NOT NULL DEFAULT false,  -- 관리자가 선별
+    featured_at         TIMESTAMPTZ,                 -- 선별 시각
+    posted_at           TIMESTAMPTZ,                 -- 실제 채널 발송 시각 (중복 발송 방지)
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_law_version UNIQUE (law_id, effective_date)
@@ -86,26 +91,51 @@ CREATE TABLE law_versions (
 CREATE INDEX idx_law_versions_effective ON law_versions (effective_date DESC);
 CREATE INDEX idx_law_versions_law ON law_versions (law_id, effective_date DESC);
 CREATE INDEX idx_law_versions_current ON law_versions (effective_date) WHERE is_current;
+-- 선별됐지만 아직 발송 안 된 건 (텔레그램 큐)
+CREATE INDEX idx_law_versions_pending_post ON law_versions (effective_date)
+    WHERE is_featured AND posted_at IS NULL;
 
 COMMENT ON COLUMN law_versions.effective_date IS
     'API는 YYYYMMDD 문자열로 주지만 반드시 DATE로 변환 저장. 문자열이면 범위 인덱스가 동작하지 않음.';
 
 
--- 조문
-CREATE TABLE law_articles (
+-- 개정 조문 diff
+--
+-- [설계 결정] 전체 조문을 DB에 저장하지 않는다.
+--   · 전체 조문은 S3에 원문(raw)으로만 아카이빙 → 필요 시 재처리
+--   · DB에는 "이번 개정으로 바뀐 조문"만 저장
+--   · 사용처는 상세 화면의 개정 전/후 비교표 하나뿐이며, 거기 필요한 건 2~3개 조문
+--   · 자연어 검색/RAG를 하지 않기로 했으므로 전체 조문 색인이 불필요
+--   → 백필 호출량과 DB 크기가 크게 줄어듦
+CREATE TABLE law_article_diffs (
     id                BIGSERIAL    PRIMARY KEY,
     law_version_id    BIGINT       NOT NULL REFERENCES law_versions(id) ON DELETE CASCADE,
-    article_no        VARCHAR(30)  NOT NULL,         -- 조문번호 (예: '제3조')
-    article_sub_no    VARCHAR(30),                   -- 조문가지번호 (제3조의2)
-    title             TEXT,                          -- 조문제목
-    content           TEXT         NOT NULL,         -- 조문내용
-    ordering          INTEGER      NOT NULL,         -- 표시 순서
+    article_no        VARCHAR(30)  NOT NULL,         -- 조문번호 (예: '제43조제2항')
+    article_title     TEXT,                          -- 조문제목 (있으면)
+    before_text       TEXT,                          -- 개정 전 (신설이면 NULL)
+    after_text        TEXT,                          -- 개정 후 (삭제면 NULL)
+    change_type       VARCHAR(10)  NOT NULL,         -- 'amend' | 'insert' | 'delete'
+    -- 개정문 파싱 원문. 파싱이 실패해도 이건 남겨 화면에 그대로 노출 가능.
+    raw_clause        TEXT,
+    -- 파싱 신뢰도. 낮으면 비교표를 숨기고 AI 해설만 노출하는 폴백 판단에 사용.
+    parse_confidence  NUMERIC(3,2),
+    ordering          INTEGER      NOT NULL DEFAULT 0,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
-    CONSTRAINT uq_article UNIQUE (law_version_id, article_no, article_sub_no)
+    CONSTRAINT uq_article_diff UNIQUE (law_version_id, article_no),
+    CONSTRAINT chk_change_type CHECK (change_type IN ('amend', 'insert', 'delete')),
+    -- 개정이면 전/후가 모두 있어야 하고, 신설은 after만, 삭제는 before만 있어야 한다.
+    CONSTRAINT chk_diff_text CHECK (
+        (change_type = 'amend'  AND before_text IS NOT NULL AND after_text IS NOT NULL) OR
+        (change_type = 'insert' AND before_text IS NULL     AND after_text IS NOT NULL) OR
+        (change_type = 'delete' AND before_text IS NOT NULL AND after_text IS NULL)
+    )
 );
 
-CREATE INDEX idx_articles_version ON law_articles (law_version_id, ordering);
+CREATE INDEX idx_article_diffs_version ON law_article_diffs (law_version_id, ordering);
+
+COMMENT ON TABLE law_article_diffs IS
+    '개정으로 변경된 조문만 저장. 전체 조문은 S3 원문 아카이브에만 존재.';
 
 
 -- ---------------------------------------------------------------------

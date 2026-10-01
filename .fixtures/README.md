@@ -7,9 +7,9 @@ API 키가 없는 동안 수집 파이프라인을 end-to-end로 돌리기 위�
 
 | 파일 | 근거 | 신뢰도 |
 |---|---|---|
-| `law_search_*.json` | `.docs/03_API명세.md` 1절 (공식 활용가이드 확인 스펙) | **확정** |
-| `law_service_*.json` | `.docs/03_API명세.md` 2절 + `.docs/04_데이터가공.md` | 구조 확정 / 값은 가공 |
-| `assembly_*.json` | `.docs/03_API명세.md` 3절 — **"구조 추정"이라고 명시된 부분** | ⚠️ 추정 |
+| `law_search_*.json` | `docs/03_API명세.md` 1절 (공식 활용가이드 확인 스펙) | **확정** |
+| `law_service_*.json` | `docs/03_API명세.md` 2절 + `docs/04_데이터가공.md` | 구조 확정 / 값은 가공 |
+| `assembly_*.json` | `docs/03_API명세.md` 3절 — **"구조 추정"이라고 명시된 부분** | ⚠️ 추정 |
 
 > 열린국회정보 인증키를 발급받으면 `assembly_*.json`을 **실제 응답으로 반드시 교체**하고
 > 필드명을 대조하세요. 교체 영향 범위는 이 디렉터리와 `api/app/parsers/assembly.py` 뿐입니다.
