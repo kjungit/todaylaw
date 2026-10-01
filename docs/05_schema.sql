@@ -76,7 +76,10 @@ CREATE TABLE law_versions (
     -- 이 버전이 유효한 종료일. 다음 개정 버전의 effective_date - 1일.
     -- 최신 버전이면 NULL (무기한).
     expiry_date         DATE,
-    raw_payload         JSONB,                       -- API 원본 (스키마 변경 대비)
+    -- [Supabase 무료 500MB 대응] 전체 원본이 아니라 '파싱 못 한 필드'만 보관.
+    -- API 스키마가 바뀌었을 때 추적용. 전체 응답을 넣으면 용량이 빠르게 찬다.
+    -- 무료 티어를 벗어나면 전체 보관으로 바꿔도 됨.
+    raw_extra           JSONB,
     -- 텔레그램 채널 큐레이션
     -- 하루 시행 건수가 수십 건이고 대부분이 시행령·규칙이라, 관리자가 고른 것만 개별 포스팅한다.
     is_featured         BOOLEAN      NOT NULL DEFAULT false,  -- 관리자가 선별
@@ -99,14 +102,52 @@ COMMENT ON COLUMN law_versions.effective_date IS
     'API는 YYYYMMDD 문자열로 주지만 반드시 DATE로 변환 저장. 문자열이면 범위 인덱스가 동작하지 않음.';
 
 
--- 개정 조문 diff
+-- 모법 ↔ 하위법령 관계 (자동차관리법 ← 자동차관리법 시행령 ← 시행규칙)
 --
--- [설계 결정] 전체 조문을 DB에 저장하지 않는다.
---   · 전체 조문은 S3에 원문(raw)으로만 아카이빙 → 필요 시 재처리
---   · DB에는 "이번 개정으로 바뀐 조문"만 저장
---   · 사용처는 상세 화면의 개정 전/후 비교표 하나뿐이며, 거기 필요한 건 2~3개 조문
---   · 자연어 검색/RAG를 하지 않기로 했으므로 전체 조문 색인이 불필요
---   → 백필 호출량과 DB 크기가 크게 줄어듦
+-- [왜 필요한가]
+--   · 법률/시행령/시행규칙은 별개 문서이고 각자 다른 시행일을 가진다.
+--     예) 자동차관리법 9/1 시행, 자동차관리법 시행령 9/15 시행
+--   · 목록은 각자 시행일에 뜨되, 상세 페이지에서 서로를 가리켜야 맥락이 생긴다.
+--   · AI 요약 시 하위법령은 모법 정보를 함께 넣어야 의미 있는 해설이 나온다.
+--
+-- [매칭 규칙]
+--   법령명 접두사 기반. "자동차관리법 시행령" → "자동차관리법"
+--   접두사가 laws.name과 '정확히' 일치할 때만 연결 (보수적).
+--   '자동차손해배상 보장법'처럼 유사명이 섞이므로 부분일치는 금지.
+CREATE TABLE law_hierarchy (
+    id              BIGSERIAL    PRIMARY KEY,
+    parent_law_id   VARCHAR(20)  NOT NULL REFERENCES laws(law_id) ON DELETE CASCADE,
+    child_law_id    VARCHAR(20)  NOT NULL REFERENCES laws(law_id) ON DELETE CASCADE,
+    -- 'enforcement_decree'(시행령) | 'enforcement_rule'(시행규칙) | 'other'
+    relation        VARCHAR(30)  NOT NULL,
+    match_method    VARCHAR(20)  NOT NULL DEFAULT 'name_prefix',  -- name_prefix | manual
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT uq_hierarchy UNIQUE (parent_law_id, child_law_id),
+    CONSTRAINT chk_not_self CHECK (parent_law_id <> child_law_id)
+);
+
+CREATE INDEX idx_hierarchy_parent ON law_hierarchy (parent_law_id);
+CREATE INDEX idx_hierarchy_child  ON law_hierarchy (child_law_id);
+
+COMMENT ON TABLE law_hierarchy IS
+    '모법-하위법령 관계. 화면에서는 날짜별로 따로 노출하고, 상세에서 양방향 링크로 연결.';
+
+
+-- 개정 조문 diff (개정 전/후 비교표)
+--
+-- [데이터 출처] 법제처 신구법 비교 API (lawService.do?target=oldAndNew)
+--   · 개정 전/후 조문을 법제처가 직접 제공한다. 개정문을 우리가 파싱하지 않는다.
+--   · 응답에 구조문목록 / 신조문목록이 평행으로 들어옴
+--
+-- [주의]
+--   · 법제처가 "시스템 자동 생성이며 참고용"이라고 명시 → 화면에 동일 취지 고지 필요
+--   · 신구법 비교는 '공포 단위' 서비스. 우리는 '시행일 기준'이라 1:1이 아닐 수 있음
+--   · 신구법 데이터가 없는 법령이 존재 (존재여부 = N) → 폴백 필요
+--
+-- [전체 조문은 저장하지 않음]
+--   자연어 검색/RAG를 하지 않으므로 전체 조문 색인이 불필요.
+--   화면에서 쓰는 건 변경된 조문뿐이다.
 CREATE TABLE law_article_diffs (
     id                BIGSERIAL    PRIMARY KEY,
     law_version_id    BIGINT       NOT NULL REFERENCES law_versions(id) ON DELETE CASCADE,
@@ -115,17 +156,22 @@ CREATE TABLE law_article_diffs (
     before_text       TEXT,                          -- 개정 전 (신설이면 NULL)
     after_text        TEXT,                          -- 개정 후 (삭제면 NULL)
     change_type       VARCHAR(10)  NOT NULL,         -- 'amend' | 'insert' | 'delete'
-    -- 개정문 파싱 원문. 파싱이 실패해도 이건 남겨 화면에 그대로 노출 가능.
+    -- 신구법 API의 신구법일련번호. 출처 추적 및 재조회용.
+    old_and_new_seq   VARCHAR(20),
+    -- 신구법 API가 없어 폴백한 경우, 개정문 원문을 그대로 보관해 화면에 노출.
     raw_clause        TEXT,
-    -- 파싱 신뢰도. 낮으면 비교표를 숨기고 AI 해설만 노출하는 폴백 판단에 사용.
-    parse_confidence  NUMERIC(3,2),
+    -- 'api'(신구법 API) | 'parsed'(개정문 직접 파싱) | 'raw'(원문만)
+    source            VARCHAR(10)  NOT NULL DEFAULT 'api',
     ordering          INTEGER      NOT NULL DEFAULT 0,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_article_diff UNIQUE (law_version_id, article_no),
     CONSTRAINT chk_change_type CHECK (change_type IN ('amend', 'insert', 'delete')),
+    CONSTRAINT chk_source CHECK (source IN ('api', 'parsed', 'raw')),
     -- 개정이면 전/후가 모두 있어야 하고, 신설은 after만, 삭제는 before만 있어야 한다.
+    -- 단 source='raw'(신구법 데이터 없음 → 개정문 원문만 보관)는 전/후 본문이 없으므로 제외.
     CONSTRAINT chk_diff_text CHECK (
+        source = 'raw' OR
         (change_type = 'amend'  AND before_text IS NOT NULL AND after_text IS NOT NULL) OR
         (change_type = 'insert' AND before_text IS NULL     AND after_text IS NOT NULL) OR
         (change_type = 'delete' AND before_text IS NOT NULL AND after_text IS NULL)
@@ -135,7 +181,7 @@ CREATE TABLE law_article_diffs (
 CREATE INDEX idx_article_diffs_version ON law_article_diffs (law_version_id, ordering);
 
 COMMENT ON TABLE law_article_diffs IS
-    '개정으로 변경된 조문만 저장. 전체 조문은 S3 원문 아카이브에만 존재.';
+    '개정으로 변경된 조문만 저장. 출처는 법제처 신구법 API, 없으면 개정문 원문(raw). 전체 조문은 저장하지 않음.';
 
 
 -- ---------------------------------------------------------------------
@@ -155,7 +201,7 @@ CREATE TABLE bills (
     raw_proc_result   TEXT,                          -- API 원본 처리결과 문자열 (보존)
     bill_url          TEXT,                          -- 의안 원문 링크
     proposal_reason   TEXT,                          -- 제안이유 및 주요내용
-    raw_payload       JSONB,
+    raw_extra         JSONB,                         -- 파싱 못 한 필드만 (용량 절약)
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
@@ -315,9 +361,40 @@ CREATE TABLE ingest_failures (
 
 CREATE INDEX idx_failures_unresolved ON ingest_failures (created_at DESC) WHERE NOT resolved;
 
+COMMENT ON TABLE ingest_failures IS
+    '파싱 실패 격리. raw_payload가 크므로 해결된 건은 주기적으로 삭제할 것
+     (Supabase 무료 500MB 대응). 예: DELETE FROM ingest_failures
+     WHERE resolved AND created_at < now() - interval ''30 days'';';
+
 
 -- ---------------------------------------------------------------------
--- 6. 메인 컨텐츠 조회 쿼리 (참고)
+-- 6. 용량 관리 (Supabase 무료 티어 500MB 대응)
+-- ---------------------------------------------------------------------
+--
+-- [현재 용량 전망]
+--   시행예정 ~430건 + 매일 수십 건 누적. 전부 텍스트라 1건당 수 KB 수준.
+--   조문 전문을 저장하지 않고 변경 조문만 담으므로 증가 속도가 느리다.
+--   → 1년 이상 500MB 안에서 운영 가능할 것으로 예상 (실측 필요)
+--
+-- [용량을 잡아먹는 3대 요인과 대응]
+--   1. raw_extra (JSONB)      → 전체 응답 대신 미파싱 필드만 저장
+--   2. ingest_failures         → 해결된 건 30일 후 삭제
+--   3. law_article_diffs       → 변경 조문만. 전문 저장 금지 (이미 반영)
+--
+-- [모니터링]
+--   SELECT pg_size_pretty(pg_database_size(current_database()));
+--   SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
+--   FROM pg_catalog.pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC;
+--
+--   400MB 도달 시 알림 → Supabase Pro($25/월) 전환 또는 정리 작업
+--
+-- [주의] Supabase 무료는 7일 무활동 시 프로젝트가 정지된다.
+--        우리는 매일 배치가 돌아 DB 활동이 발생하므로 해당 없음.
+--        단, 배치가 멈추면 7일 후 DB도 정지되므로 배치 알림이 더 중요해진다.
+
+
+-- ---------------------------------------------------------------------
+-- 7. 메인 컨텐츠 조회 쿼리 (참고)
 -- ---------------------------------------------------------------------
 
 -- ① 오늘 발의된 법안
@@ -339,7 +416,7 @@ CREATE INDEX idx_failures_unresolved ON ingest_failures (created_at DESC) WHERE 
 
 
 -- ---------------------------------------------------------------------
--- 7. updated_at 자동 갱신 트리거
+-- 8. updated_at 자동 갱신 트리거
 -- ---------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$

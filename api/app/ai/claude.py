@@ -8,8 +8,10 @@
   · 배치 전용. 사용자 요청 시에는 절대 호출하지 않는다(캐시된 요약만 서빙).
   · 출력은 JSON 강제. 파싱 실패 시 재시도하고, 끝내 실패하면 None 을 반환해
     요약 없이 정식명칭만 노출한다 — 깨진 요약을 내보내는 것보다 낫다.
-  · 개정 법령은 **개정 전/후 조문을 함께** 넣는다. 개정문만 주면
+  · 개정 법령은 **개정 전/후 조문을 함께** 넣는다(신구법 API). 개정문만 주면
     "100분의 5를 100분의 3으로 바꾼다" 같은 무의미한 요약이 나온다.
+  · 하위법령(시행령·시행규칙)은 **모법 맥락**을 함께 넣는다. 구체적 숫자는 하위법령에
+    있지만, 모법 없이 요약하면 "주기를 3년으로 한다" 같은 맥락 없는 문장이 된다.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import re
 from app.ai.summarizer import SummaryContext, SummaryResult
 from app.config import Settings, get_settings
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편집자입니다.
 
@@ -30,6 +32,9 @@ SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편�
 3. 정식 법령명을 바꾸지 마세요. 쉬운 이름은 '별칭'이지 대체 명칭이 아닙니다.
 4. 단정적 법률 조언을 하지 마세요. "~할 수 있습니다" 수준으로 씁니다.
 5. 홍보 문구("놀라운", "지금 확인하세요")를 쓰지 마세요. 건조하게 씁니다.
+6. [모법]이 주어지면 하위법령입니다. 모법과의 관계를 밝히세요.
+   예: "「자동차관리법」이 위임한 검사 주기를 정했습니다"
+7. [개정문 원문]만 있고 전/후 대비가 없으면, 변경 범위를 단정하지 마세요. 원문에 드러난 것만 씁니다.
 
 출력은 반드시 아래 JSON 하나만, 다른 텍스트 없이:
 {"easy_name": "...", "one_liner": "...", "summary": "..."}
@@ -40,7 +45,9 @@ SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편�
 
 
 def build_user_prompt(ctx: SummaryContext) -> str:
-    lines = [f"정식명칭: {ctx.official_name}"]
+    lines = [f"정식명칭: {ctx.official_name}" + (f"   [{ctx.law_kind}]" if ctx.law_kind else "")]
+    if ctx.parent_law:
+        lines.append(f"[모법] {ctx.parent_law}")
     if ctx.revision_type:
         lines.append(f"제개정 구분: {ctx.revision_type}")
     if ctx.dept_name:
@@ -55,6 +62,9 @@ def build_user_prompt(ctx: SummaryContext) -> str:
             lines.append(f"· {diff.article_label}")
             lines.append(f"  개정 전: {diff.before or '(해당 없음 — 신설)'}")
             lines.append(f"  개정 후: {diff.after or '(해당 없음 — 삭제)'}")
+    if ctx.raw_clauses and not ctx.diffs:
+        lines.append("\n[개정문 원문 — 개정 전/후 대비 없음, 변경 범위 단정 금지]")
+        lines.extend(f"· {clause}" for clause in ctx.raw_clauses)
     return "\n".join(lines)
 
 

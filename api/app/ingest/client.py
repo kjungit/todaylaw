@@ -21,6 +21,16 @@ class LawClient(Protocol):
         """법령 본문(조문·부칙·개정문). `mst` 는 법령일련번호. **법령 1건당 1회**."""
         ...
 
+    async def old_and_new_search(
+        self, ef_yd: str, page: int = 1, display: int = 100
+    ) -> dict[str, Any]:
+        """신구법 비교 목록(공포 단위). `ef_yd` 는 목록과 같은 시행일자 범위."""
+        ...
+
+    async def old_and_new_detail(self, seq: str) -> dict[str, Any]:
+        """신구법 비교 본문 — 구조문목록/신조문목록. `seq` 는 신구법일련번호."""
+        ...
+
 
 @runtime_checkable
 class AssemblyClient(Protocol):

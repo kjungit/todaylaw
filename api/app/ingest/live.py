@@ -30,7 +30,8 @@ class LiveLawClient:
             "/lawSearch.do",
             params={
                 "OC": self.settings.law_api_oc,
-                "target": "law",
+                # eflaw(시행일 법령) vs law(현행법령) — 키 발급 후 결과를 비교해 확정한다.
+                "target": self.settings.law_list_target,
                 "type": "JSON",
                 "efYd": ef_yd,       # 20260901~20260930 — 범위 조회 지원 확정
                 "sort": "efasc",     # 시행일자 오름차순
@@ -49,6 +50,39 @@ class LiveLawClient:
                 "OC": self.settings.law_api_oc,
                 "target": "law",
                 "MST": mst,
+                "type": "JSON",
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def old_and_new_search(
+        self, ef_yd: str, page: int = 1, display: int = 100
+    ) -> dict[str, Any]:
+        # TODO(키발급): 응답 루트/배열 키(OldAndNewLawSearch/oldAndNew)를 실응답과 대조.
+        response = await self._client.get(
+            "/lawSearch.do",
+            params={
+                "OC": self.settings.law_api_oc,
+                "target": "oldAndNew",
+                "type": "JSON",
+                "efYd": ef_yd,
+                "sort": "efasc",
+                "display": min(display, 100),
+                "page": page,
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def old_and_new_detail(self, seq: str) -> dict[str, Any]:
+        # TODO(키발급): 조문 원소가 문자열인지 객체인지, 신구법존재여부 키 이름 확인.
+        response = await self._client.get(
+            "/lawService.do",
+            params={
+                "OC": self.settings.law_api_oc,
+                "target": "oldAndNew",
+                "ID": seq,
                 "type": "JSON",
             },
         )

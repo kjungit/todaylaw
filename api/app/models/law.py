@@ -5,6 +5,7 @@ from datetime import date, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
@@ -21,7 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
-from app.models.enums import DiffParseStatus, RevisionType
+from app.models.enums import ChangeType, DiffSource, LawRelation, RevisionType
 
 
 class Law(Base, TimestampMixin):
@@ -65,10 +66,17 @@ class LawVersion(Base, TimestampMixin):
     is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # 이 버전의 효력 종료일 = 다음 버전 시행일 - 1일. 최신 버전이면 NULL.
     expiry_date: Mapped[date | None] = mapped_column(Date)
-    raw_payload: Mapped[dict | None] = mapped_column(JSONB)
+    # 목록 응답에서 매핑하지 않은 나머지 필드만. 전체 원본은 Supabase 용량 때문에 저장하지 않는다.
+    raw_extra: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    # 텔레그램 채널 큐레이션. 하루 시행 건수가 수십 건이라 관리자가 고른 것만 개별 포스팅한다.
+    is_featured: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    featured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 실제 채널 발송 시각. NULL 인 건만 발송 대상 → 배치 재실행·버튼 중복 탭에도 한 번만 나간다.
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     law: Mapped[Law] = relationship(back_populates="versions")
-    articles: Mapped[list[LawArticle]] = relationship(back_populates="version")
 
     __table_args__ = (
         UniqueConstraint("law_id", "effective_date", name="uq_law_version"),
@@ -81,69 +89,99 @@ class LawVersion(Base, TimestampMixin):
             "effective_date",
             postgresql_include=["law_id", "revision_type", "is_current"],
         ),
+        # 선별됐지만 아직 발송 안 된 건 (텔레그램 큐)
+        Index(
+            "idx_law_versions_pending_post",
+            "effective_date",
+            postgresql_where=text("is_featured AND posted_at IS NULL"),
+        ),
     )
 
 
-class LawArticle(Base, TimestampMixin):
-    """조문. 항/호/목은 평문화해 content 한 컬럼에 병합한다."""
+class LawHierarchy(Base, TimestampMixin):
+    """모법 ↔ 하위법령 관계 (자동차관리법 ← 자동차관리법 시행령).
 
-    __tablename__ = "law_articles"
+    법률·시행령·시행규칙은 별개 문서이고 시행일도 각자 다르다. 목록은 각자 날짜에 뜨고,
+    상세에서 이 관계로 양방향 링크를 건다. 하위법령 AI 요약에는 모법 맥락을 함께 넣는다.
+    매칭은 법령명 접두사가 laws.name 과 **정확히** 일치할 때만 (보수적).
+    """
+
+    __tablename__ = "law_hierarchy"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    law_version_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("law_versions.id", ondelete="CASCADE"), nullable=False
+    parent_law_id: Mapped[str] = mapped_column(
+        String(20), ForeignKey("laws.law_id", ondelete="CASCADE"), nullable=False
     )
-    article_no: Mapped[str] = mapped_column(String(30), nullable=False)
-    # 제3조의2 의 '2'. 없으면 빈 문자열(NULL 이면 UNIQUE 가 안 먹는다).
-    article_sub_no: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    title: Mapped[str | None] = mapped_column(Text)
-    content: Mapped[str] = mapped_column(Text, nullable=False)
-    ordering: Mapped[int] = mapped_column(Integer, nullable=False)
-
-    version: Mapped[LawVersion] = relationship(back_populates="articles")
+    child_law_id: Mapped[str] = mapped_column(
+        String(20), ForeignKey("laws.law_id", ondelete="CASCADE"), nullable=False
+    )
+    relation: Mapped[LawRelation] = mapped_column(
+        Enum(LawRelation, native_enum=False, length=30, validate_strings=True,
+             values_callable=lambda e: [m.value for m in e]),
+        nullable=False,
+    )
+    match_method: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="name_prefix", server_default="name_prefix"
+    )
 
     __table_args__ = (
-        UniqueConstraint("law_version_id", "article_no", "article_sub_no", name="uq_article"),
-        Index("idx_articles_version", "law_version_id", "ordering"),
+        UniqueConstraint("parent_law_id", "child_law_id", name="uq_hierarchy"),
+        CheckConstraint("parent_law_id <> child_law_id", name="chk_not_self"),
+        Index("idx_hierarchy_parent", "parent_law_id"),
+        Index("idx_hierarchy_child", "child_law_id"),
     )
 
 
 class ArticleDiff(Base, TimestampMixin):
     """개정 전/후 비교표 — 이 서비스의 시그니처.
 
+    출처는 법제처 **신구법 비교 API**다. 개정 전/후 조문을 법제처가 직접 주므로
+    개정문을 파싱하지 않는다. 신구법 데이터가 없으면 개정문 원문만 남긴다(source='raw').
+    전체 조문은 어디에도 저장하지 않는다 — 화면에서 쓰는 건 바뀐 조문뿐이다.
+
     AI 생성물이 아니라 **원문 발췌**이므로 ai_summaries 와 분리한다.
-    매 요청마다 개정문을 재파싱하지 않기 위해 수집 시점에 1회 계산해 저장한다.
-    parse_status 는 개정문 파싱 성공률 측정 지표로도 쓴다.
     """
 
-    __tablename__ = "article_diffs"
+    __tablename__ = "law_article_diffs"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     law_version_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("law_versions.id", ondelete="CASCADE"), nullable=False
     )
+    # 조문 위치 라벨 (예: '제43조', '제43조의2'). 위치를 못 찾으면 '개정문 3' 같은 대체 라벨.
     article_no: Mapped[str] = mapped_column(String(30), nullable=False)
-    article_sub_no: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    # 개정문이 지목한 항 번호(예: '2'). 조 전체 개정이면 빈 문자열.
-    paragraph_no: Mapped[str] = mapped_column(String(10), nullable=False, default="")
-    before_text: Mapped[str | None] = mapped_column(Text)
-    after_text: Mapped[str | None] = mapped_column(Text)
-    # 개정문 원문 한 줄 (사용자에게 노출하지 않고 디버깅/재처리용)
-    amendment_clause: Mapped[str | None] = mapped_column(Text)
-    parse_status: Mapped[DiffParseStatus] = mapped_column(
-        Enum(
-            DiffParseStatus,
-            name="diff_parse_status",
-            values_callable=lambda e: [m.value for m in e],
-        ),
+    article_title: Mapped[str | None] = mapped_column(Text)
+    before_text: Mapped[str | None] = mapped_column(Text)  # 신설이면 NULL
+    after_text: Mapped[str | None] = mapped_column(Text)  # 삭제면 NULL
+    change_type: Mapped[ChangeType] = mapped_column(
+        Enum(ChangeType, native_enum=False, length=10, validate_strings=True,
+             values_callable=lambda e: [m.value for m in e]),
         nullable=False,
-        default=DiffParseStatus.failed,
+    )
+    # 신구법일련번호. 출처 추적 및 재조회용.
+    old_and_new_seq: Mapped[str | None] = mapped_column(String(20))
+    # 신구법 데이터가 없어 폴백한 경우의 개정문 원문. 화면에 그대로 노출한다.
+    raw_clause: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[DiffSource] = mapped_column(
+        Enum(DiffSource, native_enum=False, length=10, validate_strings=True,
+             values_callable=lambda e: [m.value for m in e]),
+        nullable=False,
+        default=DiffSource.api,
+        server_default=DiffSource.api.value,
     )
     ordering: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     __table_args__ = (
-        UniqueConstraint(
-            "law_version_id", "article_no", "article_sub_no", "paragraph_no", name="uq_article_diff"
+        UniqueConstraint("law_version_id", "article_no", name="uq_article_diff"),
+        CheckConstraint("change_type IN ('amend', 'insert', 'delete')", name="chk_change_type"),
+        CheckConstraint("source IN ('api', 'parsed', 'raw')", name="chk_source"),
+        # raw 행은 전/후 본문 없이 개정문 원문만 가진다 → 정합성 검사에서 제외.
+        CheckConstraint(
+            "source = 'raw' OR "
+            "(change_type = 'amend'  AND before_text IS NOT NULL AND after_text IS NOT NULL) OR "
+            "(change_type = 'insert' AND before_text IS NULL     AND after_text IS NOT NULL) OR "
+            "(change_type = 'delete' AND before_text IS NOT NULL AND after_text IS NULL)",
+            name="chk_diff_text",
         ),
-        Index("idx_diffs_version", "law_version_id", "ordering"),
+        Index("idx_article_diffs_version", "law_version_id", "ordering"),
     )

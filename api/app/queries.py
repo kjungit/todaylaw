@@ -12,30 +12,33 @@ from datetime import date
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ingest.jobs import format_article_label
 from app.models import (
     AISummary,
     ArticleDiff,
     Bill,
     BillProposer,
+    BillStatusLog,
     Law,
-    LawArticle,
+    LawHierarchy,
     LawVersion,
     ReactionCount,
 )
-from app.models.enums import DiffParseStatus, ItemType
+from app.models.enums import DiffSource, ItemType
 from app.schemas.items import (
     AIFields,
-    ArticleOut,
     BillDetail,
     BillFact,
     BillItem,
+    BillTimelineEntry,
     DiffRow,
     LawDetail,
     LawFact,
+    LawHistoryEntry,
     LawItem,
     ProposerOut,
     ReactionCounts,
+    RelatedLaw,
+    RelatedLaws,
 )
 
 
@@ -130,33 +133,81 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
         .where(ArticleDiff.law_version_id == version.id)
         .order_by(ArticleDiff.ordering)
     )
-    diff = [
-        DiffRow(
-            article_label=format_article_label(d.article_no, d.article_sub_no, d.paragraph_no),
-            before=d.before_text,
-            after=d.after_text,
-            parse_status=d.parse_status,
+    diff: list[DiffRow] = []
+    raw_clauses: list[str] = []
+    diff_source: DiffSource | None = None
+    for d in diff_rows.scalars():
+        diff_source = d.source  # 한 버전의 비교표는 출처가 하나다(버전 단위 전량 교체)
+        if d.source is DiffSource.raw:
+            # 신구법 데이터가 없다 → 비교표 대신 개정문 원문(폴백은 정상 경로).
+            if d.raw_clause:
+                raw_clauses.append(d.raw_clause)
+            continue
+        diff.append(
+            DiffRow(
+                article_label=d.article_no,
+                article_title=d.article_title,
+                before=d.before_text,
+                after=d.after_text,
+                change_type=d.change_type,
+            )
         )
-        for d in diff_rows.scalars()
-        # 파싱 실패 행은 사용자에게 보여줄 내용이 없다. 비교표 없이 해설만 노출하는 폴백.
-        if d.parse_status != DiffParseStatus.failed
-    ]
 
-    article_rows = await session.execute(
-        select(LawArticle)
-        .where(LawArticle.law_version_id == version.id)
-        .order_by(LawArticle.ordering)
+    history_rows = await session.execute(
+        select(LawVersion)
+        .where(LawVersion.law_id == law_id)
+        .order_by(LawVersion.effective_date.desc())
     )
-    articles = [
-        ArticleOut(
-            article_label=format_article_label(a.article_no, a.article_sub_no, ""),
-            title=a.title,
-            content=a.content,
+    history = [
+        LawHistoryEntry(
+            effective_date=v.effective_date,
+            revision_type=v.revision_type.value if v.revision_type else None,
+            is_current=v.is_current,
         )
-        for a in article_rows.scalars()
+        for v in history_rows.scalars()
     ]
 
-    return LawDetail(**base.model_dump(), diff=diff, articles=articles)
+    return LawDetail(
+        **base.model_dump(),
+        diff=diff,
+        diff_source=diff_source,
+        raw_clauses=raw_clauses,
+        history=history,
+        related=await _related_laws(session, law_id),
+    )
+
+
+async def _related_laws(session: AsyncSession, law_id: str) -> RelatedLaws:
+    """양방향 관련 법령. 각 법령의 최신 버전 시행일을 함께 준다(\"9월 15일 시행 예정\")."""
+    latest = (
+        select(LawVersion.law_id, func.max(LawVersion.effective_date).label("effective_date"))
+        .group_by(LawVersion.law_id)
+        .subquery()
+    )
+
+    async def fetch(own_col, other_col) -> list[RelatedLaw]:
+        rows = await session.execute(
+            select(Law, LawHierarchy.relation, latest.c.effective_date)
+            .join(LawHierarchy, other_col == Law.law_id)
+            .outerjoin(latest, latest.c.law_id == Law.law_id)
+            .where(own_col == law_id)
+            .order_by(latest.c.effective_date, Law.name)
+        )
+        return [
+            RelatedLaw(
+                law_id=law.law_id,
+                name=law.name,
+                law_type=law.law_type,
+                relation=relation,
+                effective_date=effective,
+            )
+            for law, relation, effective in rows
+        ]
+
+    return RelatedLaws(
+        parents=await fetch(LawHierarchy.child_law_id, LawHierarchy.parent_law_id),
+        children=await fetch(LawHierarchy.parent_law_id, LawHierarchy.child_law_id),
+    )
 
 
 async def law_calendar(session: AsyncSession, start: date, end: date) -> list[tuple[date, int]]:
@@ -242,8 +293,20 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
         ProposerOut(member_name=p.member_name, party=p.party, is_primary=p.is_primary)
         for p in proposer_rows.scalars()
     ]
+    log_rows = await session.execute(
+        select(BillStatusLog)
+        .where(BillStatusLog.bill_id == bill_id)
+        .order_by(BillStatusLog.detected_at, BillStatusLog.id)
+    )
+    timeline = [
+        BillTimelineEntry(status=e.status, raw_status=e.raw_status, changed_at=e.changed_at)
+        for e in log_rows.scalars()
+    ]
     return BillDetail(
-        **base.model_dump(), proposers=proposers, proposal_reason=bill.proposal_reason
+        **base.model_dump(),
+        proposers=proposers,
+        proposal_reason=bill.proposal_reason,
+        timeline=timeline,
     )
 
 

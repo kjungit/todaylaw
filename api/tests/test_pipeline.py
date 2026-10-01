@@ -7,13 +7,24 @@ from datetime import date
 import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.ai.stub import PROMPT_VERSION as STUB_VERSION
 from app.ai.stub import StubSummarizer
 from app.ingest.fixture import FixtureAssemblyClient, FixtureLawClient
 from app.ingest.jobs import ai_summary, bill_sync, law_sync
-from app.models import AISummary, ArticleDiff, Bill, BillProposer, LawVersion, SyncRun
-from app.models.enums import DiffParseStatus, ItemType
+from app.models import (
+    AISummary,
+    ArticleDiff,
+    Base,
+    Bill,
+    BillProposer,
+    Law,
+    LawHierarchy,
+    LawVersion,
+    SyncRun,
+)
+from app.models.enums import ChangeType, DiffSource, ItemType, LawRelation
 
 RANGES = ["20240301~20240331", "20260901~20260930"]
 
@@ -24,72 +35,152 @@ async def ingested(session, fixtures_dir):
     assembly_client = FixtureAssemblyClient(fixtures_dir)
     await law_sync(session, law_client, RANGES)
     await bill_sync(session, assembly_client)
-    await ai_summary(
-        session, StubSummarizer(), prompt_version=STUB_VERSION, model="stub"
-    )
+    await ai_summary(session, StubSummarizer(), prompt_version=STUB_VERSION, model="stub")
     return session
+
+
+async def _diffs_of(session, law_id: str, effective: date | None = None) -> list[ArticleDiff]:
+    stmt = (
+        select(ArticleDiff)
+        .join(LawVersion, LawVersion.id == ArticleDiff.law_version_id)
+        .where(LawVersion.law_id == law_id)
+        .order_by(ArticleDiff.ordering)
+    )
+    if effective is not None:
+        stmt = stmt.where(LawVersion.effective_date == effective)
+    return list((await session.execute(stmt)).scalars())
 
 
 async def test_law_ingest_counts(ingested):
     total = await ingested.scalar(select(func.count()).select_from(LawVersion))
-    assert total == 8  # 2026-09 의 7건 + 2024-03 의 1건(자동차관리법 구버전)
+    assert total == 9  # 2026-09 목록 8건(시행령 포함) + 2024-03 의 1건(자동차관리법 구버전)
 
 
-async def test_diff_table_is_built(ingested):
-    """개정 전/후 비교표 — 이 서비스의 시그니처."""
-    rows = await ingested.execute(
-        select(ArticleDiff, LawVersion)
-        .join(LawVersion, LawVersion.id == ArticleDiff.law_version_id)
-        .where(LawVersion.law_id == "001766", LawVersion.effective_date == date(2026, 9, 21))
-        .order_by(ArticleDiff.ordering)
-    )
-    diffs = [d for d, _ in rows]
-    by_article = {(d.article_no, d.article_sub_no, d.paragraph_no): d for d in diffs}
+async def test_diff_table_from_old_and_new_api(ingested):
+    """개정 전/후 비교표 — 법제처 신구법 API 가 준 구조문/신조문을 그대로 옮긴다."""
+    diffs = await _diffs_of(ingested, "001766", date(2026, 9, 21))
+    by_label = {d.article_no: d for d in diffs}
+    assert set(by_label) == {"제43조", "제43조의2", "제44조"}
+    assert all(d.source is DiffSource.api for d in diffs)
+    assert all(d.old_and_new_seq == "900184" for d in diffs)
 
-    changed = by_article[("43", "", "2")]
-    assert changed.parse_status is DiffParseStatus.ok
+    changed = by_label["제43조"]
+    assert changed.change_type is ChangeType.amend
+    assert changed.article_title == "자동차검사"
     assert "2년마다" in changed.before_text
     assert "3년마다" in changed.after_text
+    assert "<span" not in changed.after_text, "강조 태그는 벗겨야 한다"
 
-    inserted = by_article[("43", "2", "")]
-    assert inserted.before_text is None, "신설 조문은 개정 전이 존재하지 않는다"
+    inserted = by_label["제43조의2"]
+    assert inserted.change_type is ChangeType.insert
+    assert inserted.before_text is None, "<신 설> 표식은 개정 전 없음으로 바뀐다"
     assert "검사 유예" in inserted.after_text
 
 
-async def test_missing_previous_version_is_partial_not_failure(ingested):
-    """초기 백필 시점에는 이전 버전이 없다. 그래도 파이프라인은 멈추지 않는다."""
-    rows = await ingested.execute(
-        select(ArticleDiff, LawVersion)
-        .join(LawVersion, LawVersion.id == ArticleDiff.law_version_id)
-        .where(LawVersion.law_id == "001234")  # 주택임대차보호법 — 버전 1개뿐
-    )
-    diffs = [d for d, _ in rows]
-    assert diffs
-    assert all(d.parse_status is DiffParseStatus.partial for d in diffs)
+async def test_full_articles_are_not_stored():
+    """전체 조문 테이블은 없다. 비교표에 쓰는 바뀐 조문만 저장한다."""
+    assert "law_articles" not in Base.metadata.tables
+    assert "law_article_diffs" in Base.metadata.tables
+    assert "raw_payload" not in LawVersion.__table__.columns
+    assert "raw_payload" not in Bill.__table__.columns
 
 
-async def test_unparseable_amendment_is_isolated(ingested):
-    """최저임금법 개정문은 지원하지 않는 표현 → failed 로 격리되고 원문은 보존된다."""
-    rows = await ingested.execute(
-        select(ArticleDiff, LawVersion)
-        .join(LawVersion, LawVersion.id == ArticleDiff.law_version_id)
-        .where(LawVersion.law_id == "001900")
-    )
-    diffs = [d for d, _ in rows]
-    assert diffs
-    assert all(d.parse_status is DiffParseStatus.failed for d in diffs)
-    assert all(d.amendment_clause for d in diffs), "원문 개정문은 보존되어야 한다"
+async def test_previous_version_body_is_never_fetched(session, fixtures_dir):
+    """개정 전 조문은 신구법 API 가 주므로, 수집 범위 밖의 이전 버전 본문을 조회하지 않는다."""
+    client = FixtureLawClient(fixtures_dir)
+    await law_sync(session, client, ["20240301~20240331"])  # 구버전 행 확보
+    calls: list[str] = []
+    original = client.detail
+
+    async def counting_detail(mst: str):
+        calls.append(mst)
+        return await original(mst)
+
+    client.detail = counting_detail  # type: ignore[method-assign]
+    await law_sync(session, client, ["20260901~20260930"])
+    assert "251003" not in calls
+
+
+async def test_missing_old_and_new_falls_back_to_raw(ingested):
+    """신구법 '존재여부 N'(주택임대차) · 목록에 없음(최저임금) → 개정문 원문만 남긴다."""
+    for law_id in ("001234", "001900"):
+        diffs = await _diffs_of(ingested, law_id)
+        assert diffs, law_id
+        assert all(d.source is DiffSource.raw for d in diffs)
+        assert all(d.raw_clause for d in diffs), "원문 개정문은 보존되어야 한다"
+        assert all(d.before_text is None and d.after_text is None for d in diffs)
 
 
 async def test_law_without_amendment_has_no_diff(ingested):
-    """개정문 노드가 없는 법령(소상공인법)은 비교표가 없다 — 정상."""
-    rows = await ingested.execute(
-        select(func.count())
-        .select_from(ArticleDiff)
-        .join(LawVersion, LawVersion.id == ArticleDiff.law_version_id)
-        .where(LawVersion.law_id == "002100")
+    """신구법도 개정문도 없는 법령(소상공인법)은 비교표가 없다 — 정상."""
+    assert await _diffs_of(ingested, "002100") == []
+
+
+async def test_hierarchy_is_linked_by_exact_name_prefix(ingested):
+    rows = (await ingested.execute(select(LawHierarchy))).scalars().all()
+    assert [(h.parent_law_id, h.child_law_id, h.relation) for h in rows] == [
+        ("001766", "004766", LawRelation.enforcement_decree)
+    ]
+
+
+async def test_subordinate_summary_gets_parent_context(ingested):
+    """하위법령 요약에는 모법 맥락이 들어간다 (스텁은 one_liner 에 드러난다)."""
+    summary = await ingested.scalar(
+        select(AISummary).where(
+            AISummary.target_type == ItemType.law, AISummary.target_id == "004766"
+        )
     )
-    assert rows.scalar_one() == 0
+    assert summary is not None
+    assert "자동차관리법 (2026-09-21 시행)" in summary.one_liner
+
+
+async def test_raw_extra_keeps_only_unmapped_fields(ingested):
+    """Supabase 용량 — 전체 응답이 아니라 매핑 안 한 필드만. 인증키 박힌 링크는 절대 보관 안 함."""
+    stored_json_null = await ingested.scalar(
+        select(func.count()).select_from(LawVersion).where(
+            func.jsonb_typeof(LawVersion.raw_extra) == "null"
+        )
+    )
+    assert stored_json_null == 0, "빈 raw_extra 는 JSON null 이 아니라 SQL NULL 이어야 한다"
+    rows = (await ingested.execute(select(LawVersion.raw_extra))).scalars().all()
+    for extra in rows:
+        if extra is None:
+            continue
+        assert "법령상세링크" not in extra
+        assert "법령ID" not in extra and "시행일자" not in extra
+
+
+@pytest.mark.parametrize(
+    ("change_type", "before", "after", "source", "ok"),
+    [
+        (ChangeType.amend, None, "후", DiffSource.api, False),  # 개정인데 전이 없음
+        (ChangeType.insert, "전", "후", DiffSource.api, False),  # 신설인데 전이 있음
+        (ChangeType.delete, "전", "후", DiffSource.api, False),  # 삭제인데 후가 있음
+        (ChangeType.amend, "전", "후", DiffSource.api, True),
+        (ChangeType.amend, None, None, DiffSource.raw, True),  # raw 는 원문만 있어도 된다
+    ],
+)
+async def test_diff_text_check_constraint(session, change_type, before, after, source, ok):
+    session.add(Law(law_id="X", name="테스트법"))
+    version = LawVersion(law_id="X", effective_date=date(2026, 1, 1))
+    session.add(version)
+    await session.flush()
+    session.add(
+        ArticleDiff(
+            law_version_id=version.id,
+            article_no="제1조",
+            change_type=change_type,
+            before_text=before,
+            after_text=after,
+            source=source,
+            raw_clause="제1조를 …",
+        )
+    )
+    if ok:
+        await session.flush()
+    else:
+        with pytest.raises(IntegrityError):
+            await session.flush()
 
 
 async def test_bills_and_proposers(ingested):
@@ -133,10 +224,13 @@ async def test_sync_runs_are_recorded(ingested):
 
 @pytest.mark.parametrize("law_id", ["001766", "001234", "001900"])
 async def test_reingest_is_idempotent(session, fixtures_dir, law_id):
-    """배치를 두 번 돌려도 버전이 중복되지 않는다."""
+    """배치를 두 번 돌려도 버전·비교표·위계가 중복되지 않는다."""
     client = FixtureLawClient(fixtures_dir)
     await law_sync(session, client, RANGES)
     first = await session.scalar(select(func.count()).select_from(LawVersion))
+    first_diffs = len(await _diffs_of(session, law_id))
     await law_sync(session, client, RANGES)
+    assert await session.scalar(select(func.count()).select_from(LawHierarchy)) == 1
     second = await session.scalar(select(func.count()).select_from(LawVersion))
     assert first == second
+    assert len(await _diffs_of(session, law_id)) == first_diffs

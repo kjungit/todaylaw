@@ -13,17 +13,22 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
 from app.ingest import repository as repo
 from app.ingest.client import AssemblyClient, LawClient
-from app.models import AISummary, ArticleDiff, Bill, Law, LawArticle, LawVersion, SyncRun
-from app.models.enums import DiffParseStatus, ItemType
+from app.models import AISummary, ArticleDiff, Bill, Law, LawHierarchy, LawVersion, SyncRun
+from app.models.enums import DiffSource, ItemType
 from app.parsers.assembly import AssemblyApiError, parse_bill_list, parse_proposers
 from app.parsers.law_article import parse_law_body
 from app.parsers.law_list import parse_law_search
+from app.parsers.old_and_new import (
+    OldAndNewEntry,
+    parse_old_and_new_detail,
+    parse_old_and_new_search,
+)
 
 log = logging.getLogger(__name__)
 
@@ -103,12 +108,16 @@ async def law_sync(
     *,
     max_pages: int = 20,
 ) -> JobResult:
+    """법령 동기화 (`docs/09_아키텍처설계.md` 2-1절의 [1]~[9]).
+
+    비교표는 법제처 **신구법 API** 로 만든다. 이전 버전 본문은 조회하지 않는다.
+    """
     async with run_tracked(session, "law_sync") as tracker:
         result = tracker.result
-        touched: list[int] = []
+        touched: dict[int, list[str]] = {}  # version_id → 개정문 줄 (raw 폴백용)
         law_ids: set[str] = set()
 
-        # 1단계: 목록 + 본문 적재. 비교표는 아직 만들지 않는다.
+        # [1][6][7] 시행일 목록 + 본문(개정문만 추출) + 버전 적재
         for ef_yd in ranges:
             for page in range(1, max_pages + 1):
                 payload = await client.search(ef_yd, page=page)
@@ -121,72 +130,124 @@ async def law_sync(
                         await repo.upsert_law(session, row)
                         version = await repo.upsert_law_version(session, row)
                         law_ids.add(row.law_id)
-                        await _ingest_body(session, client, row, version, result)
-                        touched.append(version.id)
+                        touched[version.id] = await _amendment_lines(client, row, result)
                         result.upserted += 1
                     except Exception as exc:  # noqa: BLE001 — 한 건 실패로 배치를 죽이지 않는다
                         result.failed += 1
                         log.warning("법령 적재 실패 %s: %s", row.law_id, exc)
-                        await repo.record_failure(
-                            session,
-                            source="law_api",
-                            source_id=row.law_id,
-                            raw_payload=json.dumps(row.raw, ensure_ascii=False),
-                            error=exc,
-                        )
+                        await _isolate(session, "law_api", row.law_id, row.raw, exc)
                 if len(rows) < 100:
                     break
 
-        # 2단계: expiry 체인 역채움. 적재 순서와 무관하게 멱등이다.
+        # [8] expiry 체인 역채움. 적재 순서와 무관하게 멱등이다.
         for law_id in law_ids:
             await repo.backfill_expiry_dates(session, law_id)
 
-        # 3단계: 비교표. 이전 버전 조문이 모두 들어온 뒤에 만들어야 한다.
-        diff_stats = await _build_all_diffs(session, touched)
+        # [3][4][5] 신구법 → 비교표. 없으면 개정문 원문 폴백.
+        index = await _old_and_new_index(client, ranges, max_pages, result)
+        diff_stats = await _build_all_diffs(session, client, index, touched, result)
         result.notes.append(f"diffs={diff_stats}")
+
+        # [9] 모법-하위법령 매칭
+        linked = await repo.link_hierarchy(session)
+        result.notes.append(f"hierarchy+={linked}")
+
         await session.commit()
         return result
 
 
-async def _ingest_body(
-    session: AsyncSession,
-    client: LawClient,
-    row,
-    version: LawVersion,
-    result: JobResult,
+async def _isolate(
+    session: AsyncSession, source: str, source_id: str | None, raw: object, exc: Exception
 ) -> None:
-    """본문(조문) 수집. 법령 1건당 1회 호출이라 백필 시 가장 비싼 구간이다."""
+    await repo.record_failure(
+        session,
+        source=source,
+        source_id=source_id,
+        raw_payload=json.dumps(raw, ensure_ascii=False, default=str),
+        error=exc,
+    )
+
+
+async def _amendment_lines(client: LawClient, row, result: JobResult) -> list[str]:
+    """[6] 법령 본문 — 신구법 데이터가 없을 때 보여줄 개정문만 뽑는다.
+
+    전체 조문은 저장하지 않는다. 본문 조회는 법령 1건당 1회다.
+    """
     if not row.serial_no:
         result.notes.append(f"{row.law_id}: 법령일련번호 없음 → 본문 생략")
-        return
+        return []
     try:
         payload = await client.detail(row.serial_no)
     except FileNotFoundError:
         # 픽스처 모드에서 본문 파일이 없는 경우 — 목록만으로도 서비스는 동작한다.
         result.notes.append(f"{row.serial_no}: 본문 픽스처 없음")
-        return
-
-    body = parse_law_body(payload)
-    await repo.replace_articles(session, version.id, body.articles)
-    version.raw_payload = {**(version.raw_payload or {}), "개정문": body.amendment_lines}
+        return []
+    return parse_law_body(payload).amendment_lines
 
 
-async def _build_all_diffs(session: AsyncSession, version_ids: list[int]) -> dict[str, int]:
-    """비교표를 시행일 순으로 생성한다."""
-    if not version_ids:
+# 신구법 목록 매칭 키. 신구법은 '공포 단위'라 공포번호로 잇는다.
+_OldAndNewKey = tuple[str, str]
+
+
+async def _old_and_new_index(
+    client: LawClient, ranges: list[str], max_pages: int, result: JobResult
+) -> dict[_OldAndNewKey, OldAndNewEntry]:
+    """[3] 같은 efYd 범위로 신구법 목록을 받아 (법령ID, 공포번호) 로 색인한다.
+
+    실패해도 배치는 계속한다 — 비교표 없이 개정문 원문 폴백으로 간다.
+    """
+    index: dict[_OldAndNewKey, OldAndNewEntry] = {}
+    for ef_yd in ranges:
+        for page in range(1, max_pages + 1):
+            try:
+                entries = parse_old_and_new_search(
+                    await client.old_and_new_search(ef_yd, page=page)
+                )
+            except Exception as exc:  # noqa: BLE001
+                result.notes.append(f"신구법 목록 실패 {ef_yd} p{page}: {exc}")
+                break
+            for entry in entries:
+                if entry.law_id and entry.promulgation_no:
+                    index[(entry.law_id, entry.promulgation_no)] = entry
+            if len(entries) < 100:
+                break
+    return index
+
+
+async def _build_all_diffs(
+    session: AsyncSession,
+    client: LawClient,
+    index: dict[_OldAndNewKey, OldAndNewEntry],
+    touched: dict[int, list[str]],
+    result: JobResult,
+) -> dict[str, int]:
+    """[4][5] 버전마다 비교표를 만든다. 반환값은 출처별 버전 수.
+
+    신구법은 공포 단위라, 공포 1건이 시행일 여러 개로 쪼개진 경우 같은 비교표가
+    여러 버전에 붙을 수 있다(docs/03 2-5절 주의 2).
+    """
+    if not touched:
         return {}
-    rows = await session.execute(
-        select(LawVersion)
-        .where(LawVersion.id.in_(version_ids))
-        .order_by(LawVersion.law_id, LawVersion.effective_date)
-    )
+    rows = await session.execute(select(LawVersion).where(LawVersion.id.in_(touched)))
     stats: dict[str, int] = {}
     for version in rows.scalars():
-        lines = (version.raw_payload or {}).get("개정문") or []
-        diffs = await repo.build_article_diffs(session, version, list(lines))
-        for diff in diffs:
-            key = diff.parse_status.value
-            stats[key] = stats.get(key, 0) + 1
+        entry = index.get((version.law_id, version.promulgation_no or ""))
+        source = "none"
+        try:
+            if entry is not None:
+                detail = parse_old_and_new_detail(await client.old_and_new_detail(entry.seq))
+                if detail.exists:
+                    await repo.replace_diffs_from_api(session, version, entry.seq, detail.articles)
+                    source = DiffSource.api.value
+            if source == "none" and touched[version.id]:
+                await repo.replace_diffs_from_raw(session, version, touched[version.id])
+                source = DiffSource.raw.value
+        except Exception as exc:  # noqa: BLE001 — 해당 건만 격리
+            result.failed += 1
+            log.warning("비교표 실패 %s: %s", version.law_id, exc)
+            await _isolate(session, "law_api", version.law_id, {"seq": entry and entry.seq}, exc)
+            source = "failed"
+        stats[source] = stats.get(source, 0) + 1
     return stats
 
 
@@ -320,55 +381,63 @@ async def _law_contexts(session: AsyncSession, limit: int) -> list[SummaryContex
     )
     contexts: list[SummaryContext] = []
     for version, law in rows:
-        diffs = await _diff_pairs(session, version.id)
-        first_article = await session.execute(
-            select(LawArticle.content)
-            .where(LawArticle.law_version_id == version.id)
-            .order_by(LawArticle.ordering)
-            .limit(1)
-        )
+        diffs, raw_clauses = await _diff_material(session, version.id)
         contexts.append(
             SummaryContext(
                 target_type=ItemType.law,
                 target_id=law.law_id,
                 official_name=law.name,
                 short_name=law.short_name,
+                law_kind=law.law_type,
+                parent_law=await _parent_law_label(session, law.law_id),
                 revision_type=version.revision_type.value if version.revision_type else None,
                 dept_name=law.dept_name,
                 effective_date=version.effective_date,
-                source_text=first_article.scalar_one_or_none(),
                 diffs=diffs,
+                raw_clauses=raw_clauses,
             )
         )
     return contexts
 
 
-async def _diff_pairs(session: AsyncSession, version_id: int) -> list[DiffPair]:
+async def _diff_material(
+    session: AsyncSession, version_id: int
+) -> tuple[list[DiffPair], list[str]]:
+    """비교표(api) 는 전/후 대비로, 폴백(raw) 은 개정문 원문으로 AI 에 넘긴다."""
     rows = await session.execute(
         select(ArticleDiff)
-        .where(
-            ArticleDiff.law_version_id == version_id,
-            ArticleDiff.parse_status != DiffParseStatus.failed,
-        )
+        .where(ArticleDiff.law_version_id == version_id)
         .order_by(ArticleDiff.ordering)
     )
-    return [
-        DiffPair(
-            article_label=format_article_label(d.article_no, d.article_sub_no, d.paragraph_no),
-            before=d.before_text,
-            after=d.after_text,
+    diffs: list[DiffPair] = []
+    raw_clauses: list[str] = []
+    for d in rows.scalars():
+        if d.source is DiffSource.raw:
+            if d.raw_clause:
+                raw_clauses.append(d.raw_clause)
+        else:
+            diffs.append(
+                DiffPair(article_label=d.article_no, before=d.before_text, after=d.after_text)
+            )
+    return diffs, raw_clauses
+
+
+async def _parent_law_label(session: AsyncSession, law_id: str) -> str | None:
+    """하위법령이면 모법 맥락 한 줄 — `자동차관리법 (2026-09-21 시행)`."""
+    row = (
+        await session.execute(
+            select(Law.name, func.max(LawVersion.effective_date))
+            .join(LawHierarchy, LawHierarchy.parent_law_id == Law.law_id)
+            .join(LawVersion, LawVersion.law_id == Law.law_id)
+            .where(LawHierarchy.child_law_id == law_id)
+            .group_by(Law.name)
+            .limit(1)
         )
-        for d in rows.scalars()
-    ]
-
-
-def format_article_label(article_no: str, sub_no: str, paragraph_no: str) -> str:
-    label = f"제{article_no}조"
-    if sub_no:
-        label += f"의{sub_no}"
-    if paragraph_no:
-        label += f"제{paragraph_no}항"
-    return label
+    ).first()
+    if row is None:
+        return None
+    name, effective = row
+    return f"{name} ({effective:%Y-%m-%d} 시행)" if effective else name
 
 
 async def _bill_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:

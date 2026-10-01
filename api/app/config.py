@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # --- 공공 API ---
     law_api_oc: str | None = None
     law_api_base: str = "http://www.law.go.kr/DRF"
+    # 시행일 법령 목록 target. eflaw(시행일 전용) 를 기본으로 두되,
+    # 키 발급 후 같은 efYd 로 law 와 결과를 비교해 확정한다 (docs/03 1절, docs/08 검증 2).
+    law_list_target: Literal["law", "eflaw"] = "eflaw"
     assembly_api_key: str | None = None
     assembly_api_base: str = "https://open.assembly.go.kr/portal/openapi"
 

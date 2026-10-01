@@ -16,7 +16,7 @@ from datetime import date
 from typing import Any
 
 from app.models.enums import BillStatus
-from app.parsers.common import as_int, as_list, clean, parse_date, parse_date_required
+from app.parsers.common import as_int, as_list, clean, extra_fields, parse_date, parse_date_required
 
 SUCCESS_CODE = "INFO-000"
 NO_DATA_CODE = "INFO-200"
@@ -133,7 +133,15 @@ class ParsedBill:
     raw_proc_result: str | None
     bill_url: str | None
     proposal_reason: str | None
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict)  # 실패 격리용 원본
+    raw_extra: dict[str, Any] | None = None  # DB 에는 매핑하지 않은 필드만
+
+
+# parse_bill 이 컬럼으로 옮기는 필드
+_BILL_USED = (
+    "BILL_ID", "BILL_NAME", "BILL_NO", "AGE", "PROPOSE_DT", "COMMITTEE",
+    "COMMITTEE_DT", "PROC_DT", "PROC_RESULT", "DETAIL_LINK", "SUMMARY", "제안이유",
+)
 
 
 def parse_bill(item: dict[str, Any]) -> ParsedBill:
@@ -160,6 +168,7 @@ def parse_bill(item: dict[str, Any]) -> ParsedBill:
         # 제안이유 및 주요내용. 비면 AI 요약을 생성하지 않는다(환각 방지).
         proposal_reason=clean(item.get("SUMMARY")) or clean(item.get("제안이유")),
         raw=item,
+        raw_extra=extra_fields(item, _BILL_USED),
     )
 
 

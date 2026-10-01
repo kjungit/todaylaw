@@ -8,11 +8,19 @@ from typing import Any
 from urllib.parse import quote
 
 from app.models.enums import RevisionType
-from app.parsers.common import as_list, clean, parse_date, parse_date_required
+from app.parsers.common import as_list, clean, extra_fields, parse_date, parse_date_required
 
 LAW_PORTAL = "https://www.law.go.kr"
 
 _REVISION_BY_NAME = {member.value: member for member in RevisionType}
+
+# parse_law_row 가 컬럼으로 옮기는 필드. 나머지만 raw_extra 로 간다.
+_USED = (
+    "법령ID", "법령명한글", "법령약칭명", "법령구분명", "소관부처코드", "소관부처명",
+    "법령일련번호", "시행일자", "공포일자", "공포번호", "제개정구분명", "현행연혁코드",
+)
+# 법령상세링크에는 인증키(OC)가 박혀 나온다 — 어디에도 보관하지 않는다. id 는 응답 내 순번.
+_DROP = ("법령상세링크", "id")
 
 
 @dataclass(slots=True)
@@ -32,7 +40,8 @@ class ParsedLawRow:
     promulgation_no: str | None
     revision_type: RevisionType | None
     is_current: bool
-    raw: dict[str, Any]
+    raw: dict[str, Any]  # 실패 격리(ingest_failures)용 원본. DB 에는 raw_extra 만 들어간다.
+    raw_extra: dict[str, Any] | None = None
 
 
 def build_public_law_url(name: str) -> str:
@@ -85,6 +94,7 @@ def parse_law_row(item: dict[str, Any]) -> ParsedLawRow:
         revision_type=parse_revision_type(item.get("제개정구분명")),
         is_current=clean(item.get("현행연혁코드")) == "현행",
         raw=item,
+        raw_extra=extra_fields(item, _USED, drop=_DROP),
     )
 
 

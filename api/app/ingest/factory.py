@@ -26,3 +26,4 @@ def make_assembly_client(settings: Settings | None = None) -> AssemblyClient:
     from app.ingest.fixture import FixtureAssemblyClient
 
     return FixtureAssemblyClient(settings.fixtures_dir)
+

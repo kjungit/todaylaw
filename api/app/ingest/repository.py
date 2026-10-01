@@ -21,14 +21,14 @@ from app.models import (
     BillStatusLog,
     IngestFailure,
     Law,
-    LawArticle,
+    LawHierarchy,
     LawVersion,
 )
-from app.models.enums import DiffParseStatus
-from app.parsers.amendment import AmendmentTarget, AmendOp, parse_amendment
+from app.models.enums import ChangeType, DiffSource, LawRelation
+from app.parsers.amendment import AmendOp, format_article_label, parse_amendment
 from app.parsers.assembly import ParsedBill, ParsedProposer
-from app.parsers.law_article import ParsedArticle, extract_paragraph
 from app.parsers.law_list import ParsedLawRow
+from app.parsers.old_and_new import OldAndNewArticle
 
 # --- 법령 ------------------------------------------------------------------
 
@@ -75,7 +75,7 @@ async def upsert_law_version(session: AsyncSession, row: ParsedLawRow) -> LawVer
             promulgation_no=row.promulgation_no,
             revision_type=row.revision_type,
             is_current=row.is_current,
-            raw_payload=row.raw,
+            raw_extra=row.raw_extra,
         )
         .on_conflict_do_nothing(constraint="uq_law_version")
     )
@@ -119,135 +119,113 @@ async def backfill_expiry_dates(session: AsyncSession, law_id: str) -> int:
     return changed
 
 
-async def replace_articles(
-    session: AsyncSession, version_id: int, articles: list[ParsedArticle]
-) -> int:
-    """조문은 버전에 종속되므로 해당 버전 것만 교체한다(다른 버전은 건드리지 않음)."""
-    await session.execute(delete(LawArticle).where(LawArticle.law_version_id == version_id))
-    for article in articles:
-        session.add(
-            LawArticle(
-                law_version_id=version_id,
-                article_no=article.article_no,
-                article_sub_no=article.article_sub_no,
-                title=article.title,
-                content=article.content,
-                ordering=article.ordering,
-            )
-        )
-    await session.flush()
-    return len(articles)
-
-
-async def _articles_by_key(
-    session: AsyncSession, version_id: int
-) -> dict[tuple[str, str], LawArticle]:
-    result = await session.execute(
-        select(LawArticle).where(LawArticle.law_version_id == version_id)
-    )
-    return {(a.article_no, a.article_sub_no or ""): a for a in result.scalars()}
-
-
-async def previous_version(session: AsyncSession, version: LawVersion) -> LawVersion | None:
-    result = await session.execute(
-        select(LawVersion)
-        .where(
-            LawVersion.law_id == version.law_id,
-            LawVersion.effective_date < version.effective_date,
-        )
-        .order_by(LawVersion.effective_date.desc())
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
-
-
-async def build_article_diffs(
-    session: AsyncSession, version: LawVersion, amendment_lines: list[str]
+async def replace_diffs_from_api(
+    session: AsyncSession,
+    version: LawVersion,
+    seq: str,
+    articles: list[OldAndNewArticle],
 ) -> list[ArticleDiff]:
-    """개정 전/후 비교표 생성 — 이 서비스의 시그니처.
+    """신구법 API 결과로 비교표를 교체한다 (source='api').
 
-    국가법령정보센터에서는 사용자가 두 버전을 직접 열어 비교해야 한다.
-    우리는 이력 테이블이 있으므로 자동으로 만든다(신구조문대비표를 직접 만드는 셈).
-
-    실패는 정상 경로다:
-      · 개정문 패턴 미매칭        → failed  (비교표 없이 AI 해설만 노출)
-      · 이전 버전이 DB에 없음      → partial (초기 백필 시점에 흔함)
+    개정 전/후 조문을 법제처가 직접 주므로 그대로 옮긴다 — 이 서비스의 시그니처.
+    버전 단위 전량 교체라 재실행해도 결과가 같다(멱등).
     """
     await session.execute(delete(ArticleDiff).where(ArticleDiff.law_version_id == version.id))
-
-    targets = parse_amendment(amendment_lines)
-    if not targets:
-        return []
-
-    after_map = await _articles_by_key(session, version.id)
-    prev = await previous_version(session, version)
-    before_map = await _articles_by_key(session, prev.id) if prev else {}
-
-    diffs: list[ArticleDiff] = []
-    seen: set[tuple[str, str, str]] = set()
-
-    for ordering, target in enumerate(targets):
-        key = (target.article_no, target.article_sub_no, target.paragraph_no)
-        if key in seen:
-            continue
-        seen.add(key)
-
-        diff = ArticleDiff(
+    diffs = [
+        ArticleDiff(
             law_version_id=version.id,
-            article_no=target.article_no,
-            article_sub_no=target.article_sub_no,
-            paragraph_no=target.paragraph_no,
-            amendment_clause=target.clause,
+            article_no=article.label,
+            article_title=article.title,
+            before_text=article.before,
+            after_text=article.after,
+            change_type=article.change_type,
+            old_and_new_seq=seq,
+            source=DiffSource.api,
             ordering=ordering,
-            parse_status=DiffParseStatus.failed,
         )
-
-        if target.matched and target.article_no:
-            before_text, after_text = _resolve_texts(target, before_map, after_map)
-            diff.before_text = before_text
-            diff.after_text = after_text
-            if prev is None:
-                # 조문 위치는 특정했지만 대조할 이전 버전이 없다.
-                diff.parse_status = DiffParseStatus.partial
-            elif before_text or after_text:
-                diff.parse_status = DiffParseStatus.ok
-            else:
-                diff.parse_status = DiffParseStatus.partial
-
-        session.add(diff)
-        diffs.append(diff)
-
+        for ordering, article in enumerate(articles)
+    ]
+    session.add_all(diffs)
     await session.flush()
     return diffs
 
 
-def _resolve_texts(
-    target: AmendmentTarget,
-    before_map: dict[tuple[str, str], LawArticle],
-    after_map: dict[tuple[str, str], LawArticle],
-) -> tuple[str | None, str | None]:
-    key = (target.article_no, target.article_sub_no)
-    before = before_map.get(key)
-    after = after_map.get(key)
+async def replace_diffs_from_raw(
+    session: AsyncSession, version: LawVersion, amendment_lines: list[str]
+) -> list[ArticleDiff]:
+    """신구법 데이터가 없을 때의 폴백 (source='raw').
 
-    before_text = before.content if before else None
-    after_text = after.content if after else None
+    개정문 원문을 그대로 남겨 화면에 노출한다. 개정문 파서는 **위치 라벨과 신설/삭제 구분**
+    에만 쓰고, 전/후 본문은 채우지 않는다(이전 버전 본문을 조회하지 않기로 했으므로).
+    """
+    await session.execute(delete(ArticleDiff).where(ArticleDiff.law_version_id == version.id))
 
-    # 개정문이 항을 지목했으면 조 전체가 아니라 그 항만 보여준다(비교표가 읽히도록).
-    if target.paragraph_no:
-        before_text = (
-            extract_paragraph(before.content, target.paragraph_no) if before else None
-        ) or before_text
-        after_text = (
-            extract_paragraph(after.content, target.paragraph_no) if after else None
-        ) or after_text
+    diffs: list[ArticleDiff] = []
+    seen: set[str] = set()
+    for ordering, target in enumerate(parse_amendment(amendment_lines)):
+        label = (
+            format_article_label(target.article_no, target.article_sub_no, target.paragraph_no)
+            if target.matched and target.article_no
+            else f"개정문 {ordering + 1}"
+        )
+        if label in seen:
+            label = f"개정문 {ordering + 1}"
+        seen.add(label)
+        diffs.append(
+            ArticleDiff(
+                law_version_id=version.id,
+                article_no=label,
+                change_type=_change_type(target.op),
+                raw_clause=target.clause,
+                source=DiffSource.raw,
+                ordering=ordering,
+            )
+        )
+    session.add_all(diffs)
+    await session.flush()
+    return diffs
 
-    if target.op is AmendOp.insert_article:
-        before_text = None  # 신설이므로 개정 전은 존재하지 않는다
-    elif target.op is AmendOp.delete_article:
-        after_text = None
 
-    return before_text, after_text
+def _change_type(op: AmendOp) -> ChangeType:
+    if op is AmendOp.insert_article:
+        return ChangeType.insert
+    if op is AmendOp.delete_article:
+        return ChangeType.delete
+    return ChangeType.amend
+
+
+# 하위법령 접미사 → 관계. "자동차관리법 시행령" 의 모법은 "자동차관리법".
+_CHILD_SUFFIXES = (
+    (" 시행령", LawRelation.enforcement_decree),
+    (" 시행규칙", LawRelation.enforcement_rule),
+)
+
+
+async def link_hierarchy(session: AsyncSession) -> int:
+    """모법-하위법령 매칭 → law_hierarchy. 새로 연결한 건수를 돌려준다.
+
+    법령명 접두사가 laws.name 과 **정확히** 일치할 때만 잇는다. '자동차손해배상 보장법'
+    처럼 비슷한 이름이 섞이므로 부분일치는 쓰지 않는다. 멱등(ON CONFLICT DO NOTHING).
+    """
+    rows = await session.execute(select(Law.law_id, Law.name))
+    by_name = {name: law_id for law_id, name in rows}
+
+    linked = 0
+    for name, child_id in by_name.items():
+        for suffix, relation in _CHILD_SUFFIXES:
+            if not name.endswith(suffix):
+                continue
+            parent_id = by_name.get(name.removesuffix(suffix).strip())
+            if parent_id is None or parent_id == child_id:
+                continue
+            result = await session.execute(
+                pg_insert(LawHierarchy)
+                .values(parent_law_id=parent_id, child_law_id=child_id, relation=relation)
+                .on_conflict_do_nothing(constraint="uq_hierarchy")
+            )
+            linked += result.rowcount or 0
+    await session.flush()
+    return linked
 
 
 # --- 의안 ------------------------------------------------------------------
@@ -272,7 +250,7 @@ async def upsert_bill(session: AsyncSession, parsed: ParsedBill) -> bool:
             raw_proc_result=parsed.raw_proc_result,
             bill_url=parsed.bill_url,
             proposal_reason=parsed.proposal_reason,
-            raw_payload=parsed.raw,
+            raw_extra=parsed.raw_extra,
         )
         .on_conflict_do_update(
             index_elements=[Bill.bill_id],
@@ -285,7 +263,7 @@ async def upsert_bill(session: AsyncSession, parsed: ParsedBill) -> bool:
                 "raw_proc_result": parsed.raw_proc_result,
                 "bill_url": parsed.bill_url,
                 "proposal_reason": parsed.proposal_reason,
-                "raw_payload": parsed.raw,
+                "raw_extra": parsed.raw_extra,
             },
         )
     )

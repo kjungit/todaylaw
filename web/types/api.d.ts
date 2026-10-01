@@ -343,15 +343,6 @@ export interface components {
             /** Prompt Version */
             prompt_version: string;
         };
-        /** ArticleOut */
-        ArticleOut: {
-            /** Article Label */
-            article_label: string;
-            /** Title */
-            title: string | null;
-            /** Content */
-            content: string;
-        };
         /** BillDetail */
         BillDetail: {
             /** @default bill */
@@ -372,6 +363,11 @@ export interface components {
             proposers: components["schemas"]["ProposerOut"][];
             /** Proposal Reason */
             proposal_reason?: string | null;
+            /**
+             * Timeline
+             * @default []
+             */
+            timeline: components["schemas"]["BillTimelineEntry"][];
         };
         /**
          * BillFact
@@ -420,6 +416,17 @@ export interface components {
          * @enum {string}
          */
         BillStatus: "received" | "in_committee" | "in_legislation" | "passed" | "rejected" | "alternative" | "discarded" | "withdrawn" | "promulgated" | "unknown";
+        /**
+         * BillTimelineEntry
+         * @description 진행 경과 한 줄 — 상태가 바뀔 때마다 append 된 기록.
+         */
+        BillTimelineEntry: {
+            status: components["schemas"]["BillStatus"];
+            /** Raw Status */
+            raw_status?: string | null;
+            /** Changed At */
+            changed_at?: string | null;
+        };
         /** CalendarDay */
         CalendarDay: {
             /**
@@ -441,6 +448,12 @@ export interface components {
             /** Days */
             days: components["schemas"]["CalendarDay"][];
         };
+        /**
+         * ChangeType
+         * @description 개정 조문 diff 의 변경 구분. 개정문 표현(…로 한다/신설한다/삭제한다)에서 결정된다.
+         * @enum {string}
+         */
+        ChangeType: "amend" | "insert" | "delete";
         /**
          * DateGroup
          * @description 날짜별 묶음. 시행일은 매월 1일에 몰리므로 날짜 그룹이 주 표현이다.
@@ -469,23 +482,26 @@ export interface components {
             count: number;
         };
         /**
-         * DiffParseStatus
-         * @enum {string}
-         */
-        DiffParseStatus: "ok" | "partial" | "failed";
-        /**
          * DiffRow
          * @description 개정 전/후 비교표 한 줄. **AI 생성이 아니라 원문 발췌**다.
          */
         DiffRow: {
             /** Article Label */
             article_label: string;
+            /** Article Title */
+            article_title?: string | null;
             /** Before */
             before: string | null;
             /** After */
             after: string | null;
-            parse_status: components["schemas"]["DiffParseStatus"];
+            change_type: components["schemas"]["ChangeType"];
         };
+        /**
+         * DiffSource
+         * @description 비교표 출처. 폴백 순서대로 api → parsed → raw (docs/03 2-5절).
+         * @enum {string}
+         */
+        DiffSource: "api" | "parsed" | "raw";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -514,11 +530,24 @@ export interface components {
              * @default []
              */
             diff: components["schemas"]["DiffRow"][];
+            diff_source?: components["schemas"]["DiffSource"] | null;
             /**
-             * Articles
+             * Raw Clauses
              * @default []
              */
-            articles: components["schemas"]["ArticleOut"][];
+            raw_clauses: string[];
+            /**
+             * History
+             * @default []
+             */
+            history: components["schemas"]["LawHistoryEntry"][];
+            /**
+             * @default {
+             *       "parents": [],
+             *       "children": []
+             *     }
+             */
+            related: components["schemas"]["RelatedLaws"];
         };
         /**
          * LawFact
@@ -553,6 +582,21 @@ export interface components {
             /** Source Url */
             source_url?: string | null;
         };
+        /**
+         * LawHistoryEntry
+         * @description 개정 이력 한 줄 — 같은 법령의 버전 목록.
+         */
+        LawHistoryEntry: {
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /** Revision Type */
+            revision_type?: string | null;
+            /** Is Current */
+            is_current: boolean;
+        };
         /** LawItem */
         LawItem: {
             /** @default law */
@@ -567,6 +611,12 @@ export interface components {
              */
             reactions: components["schemas"]["ReactionCounts"];
         };
+        /**
+         * LawRelation
+         * @description 모법 → 하위법령 관계.
+         * @enum {string}
+         */
+        LawRelation: "enforcement_decree" | "enforcement_rule" | "other";
         /** ProposerOut */
         ProposerOut: {
             /** Member Name */
@@ -605,6 +655,37 @@ export interface components {
             /** My Reaction */
             my_reaction: number | null;
             counts: components["schemas"]["ReactionCounts"];
+        };
+        /**
+         * RelatedLaw
+         * @description 관련 법령 한 건 — 모법 또는 하위법령. 시행일은 그 법령의 최신 버전 기준.
+         */
+        RelatedLaw: {
+            /** Law Id */
+            law_id: string;
+            /** Name */
+            name: string;
+            /** Law Type */
+            law_type?: string | null;
+            relation: components["schemas"]["LawRelation"];
+            /** Effective Date */
+            effective_date?: string | null;
+        };
+        /**
+         * RelatedLaws
+         * @description 법률/시행령/시행규칙은 각자 다른 날 시행된다. 상세에서 서로를 가리켜 맥락을 준다.
+         */
+        RelatedLaws: {
+            /**
+             * Parents
+             * @default []
+             */
+            parents: components["schemas"]["RelatedLaw"][];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["RelatedLaw"][];
         };
         /** SyncHealth */
         SyncHealth: {

@@ -7,10 +7,10 @@
 그 자체로는 의미를 알 수 없고, 피개정 법령의 해당 조문과 대비해야만 읽힌다
 (국회 제출 법률안에 신구조문대비표를 첨부하는 이유가 이것이다).
 여기서 하는 일은 **"어느 조문이 바뀌었는지" 위치를 특정**하는 것뿐이고,
-실제 전/후 본문은 law_versions 이력에서 가져온다.
+실제 전/후 본문은 이번 버전과 직전 버전의 본문(원문 아카이브)에서 가져온다.
 
 패턴은 다양해서 100% 자동화가 불가능하다. 매칭 실패는 버리지 않고 `matched=False` 로
-돌려주며, 호출부는 parse_status='failed' 로 격리한 뒤 **비교표 없이 AI 해설만** 노출한다.
+돌려주며, 호출부는 parse_confidence=0 으로 격리한 뒤 **비교표 대신 개정문 원문**을 노출한다.
 폴백은 예외가 아니라 정상 경로다.
 """
 
@@ -135,6 +135,16 @@ def parse_amendment(lines: list[str]) -> list[AmendmentTarget]:
 def _split_sentences(line: str) -> list[str]:
     parts = [p.strip() for p in re.split(r"(?<=한다)\.\s*", line) if p.strip()]
     return parts or [line.strip()]
+
+
+def format_article_label(article_no: str, sub_no: str, paragraph_no: str) -> str:
+    """`("43", "2", "1")` → `"제43조의2제1항"`. `law_article_diffs.article_no` 값이 된다."""
+    label = f"제{article_no}조"
+    if sub_no:
+        label += f"의{sub_no}"
+    if paragraph_no:
+        label += f"제{paragraph_no}항"
+    return label
 
 
 def success_rate(targets: list[AmendmentTarget]) -> float:

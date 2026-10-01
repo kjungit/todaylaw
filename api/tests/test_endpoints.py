@@ -71,14 +71,44 @@ async def test_source_url_has_no_auth_key(client):
         assert "OC=" not in (item["fact"]["source_url"] or "")
 
 
-async def test_diff_excludes_failed_rows(client):
-    """파싱 실패 행은 보여줄 내용이 없으므로 응답에서 빠진다(폴백은 정상 경로)."""
-    failed = await client.get("/api/items/law/001900")  # 최저임금법 — 전부 failed
-    assert failed.json()["diff"] == []
+async def test_diff_from_old_and_new_api(client):
+    """신구법 API 비교표. diff_source='api' 면 프론트가 '법제처 자동생성·참고용' 고지를 붙인다."""
+    body = (await client.get("/api/items/law/001766")).json()
+    assert body["diff_source"] == "api"
+    rows = {d["article_label"]: d for d in body["diff"]}
+    assert rows["제43조"]["change_type"] == "amend"
+    assert rows["제43조의2"]["change_type"] == "insert"
+    assert rows["제43조의2"]["before"] is None
+    assert body["raw_clauses"] == []
+    assert "articles" not in body, "전체 조문은 내려주지 않는다"
 
-    ok = await client.get("/api/items/law/001766")
-    labels = [d["article_label"] for d in ok.json()["diff"]]
-    assert "제43조제2항" in labels
+
+async def test_raw_fallback_without_old_and_new(client):
+    """신구법 데이터가 없으면 비교표 대신 개정문 원문이 내려간다(폴백은 정상 경로)."""
+    body = (await client.get("/api/items/law/001900")).json()  # 최저임금법 — 신구법 목록에 없음
+    assert body["diff_source"] == "raw"
+    assert body["diff"] == []
+    assert body["raw_clauses"]
+
+
+async def test_related_laws_are_bidirectional(client):
+    """법률 ↔ 시행령은 각자 다른 날 시행된다. 상세에서 서로를 가리킨다."""
+    parent = (await client.get("/api/items/law/001766")).json()
+    children = parent["related"]["children"]
+    assert [(c["law_id"], c["relation"], c["effective_date"]) for c in children] == [
+        ("004766", "enforcement_decree", "2026-10-15")
+    ]
+    child = (await client.get("/api/items/law/004766")).json()
+    assert [p["law_id"] for p in child["related"]["parents"]] == ["001766"]
+    assert child["related"]["children"] == []
+
+
+async def test_law_detail_has_history(client):
+    """개정 이력 — 같은 법령의 버전을 최신순으로."""
+    body = (await client.get("/api/items/law/001766")).json()
+    history = body["history"]
+    assert [h["effective_date"] for h in history] == ["2026-09-21", "2024-03-01"]
+    assert [h["is_current"] for h in history] == [True, False]
 
 
 async def test_calendar_counts(client):
@@ -107,6 +137,7 @@ async def test_bill_detail_has_proposers(client):
     assert body["proposers"][0]["is_primary"] is True
     assert body["proposers"][0]["member_name"] == "홍길동"
     assert body["fact"]["status"] == "in_committee"
+    assert [t["status"] for t in body["timeline"]] == ["in_committee"]
 
 
 async def test_alternative_status_is_distinct(client):

@@ -46,7 +46,8 @@ class Bill(Base, TimestampMixin):
     bill_url: Mapped[str | None] = mapped_column(Text)
     # 제안이유 및 주요내용. 비어 있으면 AI 요약을 생성하지 않는다(환각 방지).
     proposal_reason: Mapped[str | None] = mapped_column(Text)
-    raw_payload: Mapped[dict | None] = mapped_column(JSONB)
+    # 매핑하지 않은 나머지 필드만 (전체 응답은 Supabase 용량 때문에 저장하지 않는다)
+    raw_extra: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
