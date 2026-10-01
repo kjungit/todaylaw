@@ -164,7 +164,7 @@ uv run python -m app.tools.summary_review --provider claude --out review.md  # �
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 126개
+cd api && uv run pytest        # 129개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -212,7 +212,6 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 |---|---|
 | 법제처·국회 실호출, 초기 백필 | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
 | **국회 API 필드명 대조** | 〃 — `.fixtures/assembly_*.json` 은 문서상 *추정* 구조입니다 |
-| **신구법 API 응답 대조**, `eflaw` vs `law` 확정 | `LAW_API_OC` — `.fixtures/oldandnew_*.json` 도 *추정* 구조입니다 |
 | Claude 실제 요약 | `ANTHROPIC_API_KEY` |
 | 카카오/구글 로그인, 카카오 공유 | 앱키 + 도메인 등록 (현재는 `X-Dev-User` 헤더 스텁 인증) |
 | Supabase 프로젝트, Cloud Run·Vercel 실배포, Sentry | 각 계정 (CI·이미지는 준비됨) |

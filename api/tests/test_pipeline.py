@@ -60,11 +60,12 @@ async def test_diff_table_from_old_and_new_api(ingested):
     """개정 전/후 비교표 — 법제처 신구법 API 가 준 구조문/신조문을 그대로 옮긴다."""
     diffs = await _diffs_of(ingested, "001766", date(2026, 9, 21))
     by_label = {d.article_no: d for d in diffs}
-    assert set(by_label) == {"제43조", "제43조의2", "제44조"}
+    # ① 은 (생 략) ↔ (현행과 같음) 이라 바뀐 행이 아니다 → 제외
+    assert set(by_label) == {"제43조제2항", "제43조의2", "제44조"}
     assert all(d.source is DiffSource.api for d in diffs)
     assert all(d.old_and_new_seq == "900184" for d in diffs)
 
-    changed = by_label["제43조"]
+    changed = by_label["제43조제2항"]
     assert changed.change_type is ChangeType.amend
     assert changed.article_title == "자동차검사"
     assert "2년마다" in changed.before_text

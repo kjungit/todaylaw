@@ -22,6 +22,9 @@ class Settings(BaseSettings):
         env_file=(REPO_ROOT / ".env", REPO_ROOT / "api" / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        # .env.example 을 복사하면 빈 값(`KEY=`)이 많다. 빈 값은 '설정 안 함'으로 본다
+        # (그렇지 않으면 TELEGRAM_ADMIN_CHAT_ID= 같은 숫자 필드가 기동 시 파싱 오류를 낸다).
+        env_ignore_empty=True,
     )
 
     # --- 동작 모드 ---

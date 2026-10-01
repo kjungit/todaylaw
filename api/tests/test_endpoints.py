@@ -76,7 +76,7 @@ async def test_diff_from_old_and_new_api(client):
     body = (await client.get("/api/items/law/001766")).json()
     assert body["diff_source"] == "api"
     rows = {d["article_label"]: d for d in body["diff"]}
-    assert rows["제43조"]["change_type"] == "amend"
+    assert rows["제43조제2항"]["change_type"] == "amend"
     assert rows["제43조의2"]["change_type"] == "insert"
     assert rows["제43조의2"]["before"] is None
     assert body["raw_clauses"] == []
