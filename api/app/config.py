@@ -64,6 +64,9 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SITE_URL", "NEXT_PUBLIC_SITE_URL"),
     )
 
+    # 배치 완료 후 Next.js On-Demand Revalidation (web/app/api/revalidate). 비우면 호출하지 않는다.
+    revalidate_secret: str | None = None
+
     # --- 경로 ---
     fixtures_dir: Path = Field(default_factory=lambda: REPO_ROOT / ".fixtures")
 

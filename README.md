@@ -93,6 +93,24 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 ---
 
+## 배포 · 운영 (docs/09 5·7절)
+
+| 구성 | 위치 | 비고 |
+|---|---|---|
+| CI | `.github/workflows/ci.yml` | api(ruff · alembic upgrade+check · pytest, postgres 서비스) / web(tsc · build) / API 이미지 빌드 |
+| API 이미지 | `api/Dockerfile` | Cloud Run 서비스(uvicorn)와 Cloud Run Job(배치)이 같은 이미지. 배치는 command 만 덮어씀 |
+| 화면 캐시 무효화 | `web/app/api/revalidate` | 배치가 끝나면 `POST {SITE_URL}/api/revalidate` (헤더 `x-revalidate-secret`). `REVALIDATE_SECRET` 이 비면 건너뜀 |
+
+Cloud Run Job 예시 (Cloud Scheduler 가 트리거):
+
+```bash
+python -m app.ingest.run --job all               # 06:00 법령·의안·요약 → 끝나면 화면 캐시 무효화
+python -m app.ingest.run --job telegram_digest   # 08:00
+alembic upgrade head                             # 배포 전 수동 (자동 실행하지 않음)
+```
+
+---
+
 ## 텔레그램 채널 (docs/07 11절)
 
 정책: **아침 요약 1건 + 관리자가 고른 2~3건**. 하루 수십 건이라 전건 자동 발송은 하지 않습니다.
@@ -146,7 +164,7 @@ uv run python -m app.tools.summary_review --provider claude --out review.md  # �
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 123개
+cd api && uv run pytest        # 126개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -187,7 +205,6 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 | 항목 | 문서 |
 |---|---|
-| 배치 완료 후 On-Demand Revalidation | `09` 5절 |
 
 ### 키 발급 후
 
@@ -198,9 +215,8 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 | **신구법 API 응답 대조**, `eflaw` vs `law` 확정 | `LAW_API_OC` — `.fixtures/oldandnew_*.json` 도 *추정* 구조입니다 |
 | Claude 실제 요약 | `ANTHROPIC_API_KEY` |
 | 카카오/구글 로그인, 카카오 공유 | 앱키 + 도메인 등록 (현재는 `X-Dev-User` 헤더 스텁 인증) |
-| Supabase 프로젝트, Cloud Run 배포, Sentry | 각 계정 |
+| Supabase 프로젝트, Cloud Run·Vercel 실배포, Sentry | 각 계정 (CI·이미지는 준비됨) |
 | 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
-| CI (GitHub Actions) | 아직 구성하지 않음 |
 
 > 키를 받으면 가장 먼저 위 **검증 도구**를 실행하고, `app/ingest/live.py` 의 `# TODO(키발급)` 주석 지점
 > (서비스명, 날짜 형식, 범위 조회 지원 여부)을 실제 응답과 대조하세요.

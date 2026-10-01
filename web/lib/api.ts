@@ -1,5 +1,8 @@
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 
+/** 모든 API fetch 에 붙는 캐시 태그. 배치가 끝나면 /api/revalidate 가 이 태그를 무효화한다. */
+export const API_CACHE_TAG = "api";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -19,7 +22,9 @@ export async function api<T>(path: string, options: FetchOptions = {}): Promise<
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...init.headers },
-    ...(revalidate === false ? { cache: "no-store" } : { next: { revalidate } }),
+    ...(revalidate === false
+      ? { cache: "no-store" }
+      : { next: { revalidate, tags: [API_CACHE_TAG] } }),
   });
 
   if (!res.ok) {

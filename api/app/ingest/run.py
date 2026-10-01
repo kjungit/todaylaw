@@ -98,6 +98,13 @@ async def main(argv: list[str] | None = None) -> int:
                         model=STUB_MODEL if is_stub else settings.anthropic_model,
                     ),
                 )
+            # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.
+            if args.job in ("law_sync", "bill_sync", "ai_summary", "all"):
+                from app.notify.revalidate import trigger_revalidate
+
+                if await trigger_revalidate(settings):
+                    print("  · revalidate: 화면 캐시 무효화 완료")
+
             # 채널 발송은 되돌릴 수 없으므로 'all' 에 넣지 않는다. 스케줄러가 따로 부른다.
             if args.job == "telegram_digest":
                 from app.notify.digest import telegram_digest
