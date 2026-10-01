@@ -1,0 +1,249 @@
+"""텔레그램 채널 포스팅 (docs/07_공유디자인.md 11절).
+
+발송 정책: 아침 요약 1건 + 관리자가 고른 2~3건 개별 발송.
+하루 시행 건수가 수십 건이고 대부분이 시행령·규칙이라 **전건 자동 발송은 하지 않는다.**
+선별은 별도 웹 어드민 없이 봇 DM 의 인라인 버튼으로 끝낸다.
+
+발송 실패는 본 서비스에 영향이 없어야 한다 — 예외를 던지지 않고 로그만 남기고 None 을 돌려준다.
+parse_mode 는 HTML (법령명에 특수문자가 섞여도 escape 만 하면 안전).
+"""
+
+from __future__ import annotations
+
+import html
+import logging
+from dataclasses import dataclass, field
+from datetime import date
+from functools import lru_cache
+from typing import Any, Protocol
+
+import httpx
+
+from app.config import Settings, get_settings
+
+log = logging.getLogger(__name__)
+
+DIGEST_LIMIT = 10  # 아침 요약은 가독성 때문에 10건까지 (상한 4096자에는 한참 못 미친다)
+POST_CALLBACK = "post:"
+
+
+class Telegram(Protocol):
+    async def send_message(
+        self, chat_id: str | int, text: str, reply_markup: dict | None = None
+    ) -> dict | None: ...
+
+    async def send_photo(self, chat_id: str | int, photo_url: str, caption: str) -> dict | None: ...
+
+    async def edit_reply_markup(
+        self, chat_id: str | int, message_id: int, reply_markup: dict
+    ) -> dict | None: ...
+
+    async def answer_callback(self, callback_id: str, text: str) -> dict | None: ...
+
+
+@dataclass
+class StubTelegram:
+    """키 없이 쓰는 기본 구현. 보낸 것을 기록만 한다 (테스트·로컬 확인용)."""
+
+    sent: list[dict[str, Any]] = field(default_factory=list)
+    fail: bool = False  # True 면 발송 실패를 흉내 낸다
+
+    async def _record(self, method: str, **payload: Any) -> dict | None:
+        log.info("[telegram stub] %s %s", method, payload)
+        if self.fail:
+            return None
+        self.sent.append({"method": method, **payload})
+        return {"ok": True}
+
+    async def send_message(self, chat_id, text, reply_markup=None):
+        return await self._record(
+            "sendMessage", chat_id=chat_id, text=text, reply_markup=reply_markup
+        )
+
+    async def send_photo(self, chat_id, photo_url, caption):
+        return await self._record("sendPhoto", chat_id=chat_id, photo=photo_url, caption=caption)
+
+    async def edit_reply_markup(self, chat_id, message_id, reply_markup):
+        return await self._record(
+            "editMessageReplyMarkup",
+            chat_id=chat_id,
+            message_id=message_id,
+            reply_markup=reply_markup,
+        )
+
+    async def answer_callback(self, callback_id, text):
+        return await self._record("answerCallbackQuery", callback_query_id=callback_id, text=text)
+
+
+class LiveTelegram:
+    """Bot API 실호출. 레이트리밋(분당 20건)은 이 정책에선 걸릴 일이 없다."""
+
+    def __init__(self, token: str) -> None:
+        self._client = httpx.AsyncClient(
+            base_url=f"https://api.telegram.org/bot{token}", timeout=httpx.Timeout(15.0)
+        )
+
+    async def _call(self, method: str, payload: dict[str, Any]) -> dict | None:
+        try:
+            response = await self._client.post(f"/{method}", json=payload)
+            body = response.json()
+            if not body.get("ok"):
+                log.warning("telegram %s 실패: %s", method, body.get("description"))
+                return None
+            return body
+        except Exception as exc:  # noqa: BLE001 — 발송 실패가 서비스로 번지지 않게
+            log.warning("telegram %s 예외: %s", method, exc)
+            return None
+
+    async def send_message(self, chat_id, text, reply_markup=None):
+        payload = {
+            "chat_id": chat_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        return await self._call("sendMessage", payload)
+
+    async def send_photo(self, chat_id, photo_url, caption):
+        return await self._call(
+            "sendPhoto",
+            {"chat_id": chat_id, "photo": photo_url, "caption": caption, "parse_mode": "HTML"},
+        )
+
+    async def edit_reply_markup(self, chat_id, message_id, reply_markup):
+        return await self._call(
+            "editMessageReplyMarkup",
+            {"chat_id": chat_id, "message_id": message_id, "reply_markup": reply_markup},
+        )
+
+    async def answer_callback(self, callback_id, text):
+        return await self._call(
+            "answerCallbackQuery", {"callback_query_id": callback_id, "text": text}
+        )
+
+
+@lru_cache
+def _live(token: str) -> LiveTelegram:
+    return LiveTelegram(token)
+
+
+_stub = StubTelegram()
+
+
+def get_telegram(settings: Settings | None = None) -> Telegram:
+    """TELEGRAM_MODE 에 따라 고른다."""
+    settings = settings or get_settings()
+    if settings.telegram_mode == "live":
+        assert settings.telegram_bot_token  # config 검증에서 보장
+        return _live(settings.telegram_bot_token)
+    return _stub
+
+
+def telegram_dependency() -> Telegram:
+    """FastAPI 의존성 (테스트에서 교체).
+
+    get_telegram 처럼 인자가 있으면 FastAPI 가 그 인자를 요청 본문 필드로 오인한다.
+    """
+    return get_telegram()
+
+
+# --- 메시지 ---------------------------------------------------------------
+
+@dataclass(slots=True)
+class PostItem:
+    """발송 후보 한 건."""
+
+    version_id: int
+    law_id: str
+    official_name: str
+    law_type: str | None
+    dept_name: str | None
+    effective_date: date
+    easy_name: str | None = None
+    one_liner: str | None = None
+
+
+def _e(text: str) -> str:
+    return html.escape(text, quote=False)
+
+
+def _day(d: date) -> str:
+    return f"{d.month}월 {d.day}일"
+
+
+def law_url(site_url: str, law_id: str) -> str:
+    return f"{site_url.rstrip('/')}/law/{law_id}"
+
+
+def pick_digest(items: list[PostItem]) -> list[PostItem]:
+    """아침 요약 대상 — 법률 위주로 10건까지. 법률이 모자라면 나머지로 채운다."""
+    laws = [i for i in items if i.law_type == "법률"]
+    rest = [i for i in items if i.law_type != "법률"]
+    return (laws + rest)[:DIGEST_LIMIT]
+
+
+def digest_text(day: date, items: list[PostItem], site_url: str) -> str:
+    """📅 9월 1일 오늘부터 시행 (법률 7건) + 목록 + 전체 보기 링크."""
+    picked = pick_digest(items)
+    law_count = sum(1 for i in items if i.law_type == "법률")
+    lines = [f"📅 {_day(day)} 오늘부터 시행 (법률 {law_count}건)", ""]
+    for n, item in enumerate(picked, 1):
+        lines.append(f"{n}. {_e(item.official_name)}")
+        lines.append(f"   → {law_url(site_url, item.law_id)}")
+    lines += [
+        "",
+        f"시행령·규칙 포함 전체 {len(items)}건 보기",
+        f"→ {site_url.rstrip('/')}/?date={day.isoformat()}",
+    ]
+    return "\n".join(lines)
+
+
+def candidates_message(day: date, items: list[PostItem]) -> tuple[str, dict]:
+    """관리자 DM — 후보 목록과 발송 버튼. 관리자는 타이핑 없이 버튼만 누른다."""
+    lines = [f"📋 {_day(day)} 시행 {len(items)}건. 발송할 것 선택:", ""]
+    keyboard = []
+    for n, item in enumerate(items, 1):
+        dept = f" ({_e(item.dept_name)})" if item.dept_name else ""
+        lines.append(f"{n}. {_e(item.official_name)}{dept}")
+        button = {
+            "text": f"발송 {n}. {item.official_name[:24]}",
+            "callback_data": f"{POST_CALLBACK}{item.version_id}",
+        }
+        keyboard.append([button])
+    return "\n".join(lines), {"inline_keyboard": keyboard}
+
+
+def post_caption(item: PostItem, today: date, site_url: str) -> str:
+    """개별 포스팅 캡션 — 캡처 이미지와 함께 간다."""
+    if item.effective_date == today:
+        head = "💡 오늘부터 시행"
+    else:
+        head = f"💡 {_day(item.effective_date)} 시행"
+    lines = [head, ""]
+    lines.append(f"<b>{_e(item.easy_name or item.official_name)}</b>")
+    if item.one_liner:
+        lines.append(_e(item.one_liner))
+    meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
+    lines += ["", _e(meta), f"→ {law_url(site_url, item.law_id)}"]
+    return "\n".join(lines)
+
+
+def capture_url(site_url: str, law_id: str) -> str:
+    return f"{site_url.rstrip('/')}/api/capture?type=law&id={law_id}"
+
+
+def mark_posted(reply_markup: dict | None, callback_data: str) -> dict:
+    """누른 버튼을 '✅ 발송됨' 으로 바꾼 키보드. 다시 눌러도 아무 일 없게 noop 으로 둔다."""
+    rows = (reply_markup or {}).get("inline_keyboard") or []
+    new_rows = []
+    for row in rows:
+        new_row = []
+        for button in row:
+            if button.get("callback_data") == callback_data:
+                label = button.get("text", "").removeprefix("발송 ")
+                button = {"text": f"✅ 발송됨 {label}", "callback_data": "noop"}
+            new_row.append(button)
+        new_rows.append(new_row)
+    return {"inline_keyboard": new_rows}

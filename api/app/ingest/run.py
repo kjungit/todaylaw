@@ -4,6 +4,7 @@
     uv run python -m app.ingest.run --job bill_sync
     uv run python -m app.ingest.run --job ai_summary
     uv run python -m app.ingest.run --job all
+    uv run python -m app.ingest.run --job telegram_digest   # all 에 포함되지 않음 (08:00 별도 실행)
 """
 
 from __future__ import annotations
@@ -35,7 +36,9 @@ def _report(job: str, result: JobResult) -> None:
 async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="오늘의 법 수집 배치")
     parser.add_argument(
-        "--job", choices=["law_sync", "bill_sync", "ai_summary", "all"], default="all"
+        "--job",
+        choices=["law_sync", "bill_sync", "ai_summary", "all", "telegram_digest"],
+        default="all",
     )
     parser.add_argument(
         "--source",
@@ -94,6 +97,15 @@ async def main(argv: list[str] | None = None) -> int:
                         prompt_version=STUB_VERSION if is_stub else CLAUDE_VERSION,
                         model=STUB_MODEL if is_stub else settings.anthropic_model,
                     ),
+                )
+            # 채널 발송은 되돌릴 수 없으므로 'all' 에 넣지 않는다. 스케줄러가 따로 부른다.
+            if args.job == "telegram_digest":
+                from app.notify.digest import telegram_digest
+                from app.notify.telegram import get_telegram
+
+                _report(
+                    "telegram_digest",
+                    await telegram_digest(session, get_telegram(settings), settings),
                 )
     finally:
         await close_if_needed(law_client)
