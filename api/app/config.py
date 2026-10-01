@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +48,22 @@ class Settings(BaseSettings):
     kakao_js_key: str | None = None
     jwt_secret: str = "dev-only-not-for-production"
 
+    # --- 텔레그램 채널 (docs/07 11절) ---
+    # stub: 실제 발송 없이 로그만 / live: Bot API 호출 (토큰·채널·관리자·시크릿 필요)
+    telegram_mode: Literal["stub", "live"] = "stub"
+    telegram_bot_token: str | None = None
+    telegram_channel_id: str = "@todaylaw"
+    # 선별 버튼을 받는 관리자. 콜백 발신자가 이 사람이 아니면 거부한다.
+    telegram_admin_chat_id: int | None = None
+    # setWebhook 의 secret_token. 요청 헤더로 대조해 위조 콜백을 막는다.
+    telegram_webhook_secret: str | None = None
+
+    # 공개 사이트 주소 — 메시지 링크와 캡처 이미지 URL 에 쓴다(텔레그램이 직접 가져간다).
+    site_url: str = Field(
+        "http://localhost:3000",
+        validation_alias=AliasChoices("SITE_URL", "NEXT_PUBLIC_SITE_URL"),
+    )
+
     # --- 경로 ---
     fixtures_dir: Path = Field(default_factory=lambda: REPO_ROOT / ".fixtures")
 
@@ -72,6 +88,21 @@ class Settings(BaseSettings):
                 "AI_PROVIDER=claude 인데 ANTHROPIC_API_KEY 가 비어 있습니다. "
                 "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
             )
+        if self.telegram_mode == "live":
+            missing = [
+                name
+                for name, value in (
+                    ("TELEGRAM_BOT_TOKEN", self.telegram_bot_token),
+                    ("TELEGRAM_ADMIN_CHAT_ID", self.telegram_admin_chat_id),
+                    ("TELEGRAM_WEBHOOK_SECRET", self.telegram_webhook_secret),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(
+                    f"TELEGRAM_MODE=live 인데 {', '.join(missing)} 가 비어 있습니다. "
+                    "값을 채우거나 TELEGRAM_MODE=stub 으로 두세요."
+                )
         return self
 
 

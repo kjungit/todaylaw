@@ -93,6 +93,25 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 ---
 
+## 텔레그램 채널 (docs/07 11절)
+
+정책: **아침 요약 1건 + 관리자가 고른 2~3건**. 하루 수십 건이라 전건 자동 발송은 하지 않습니다.
+
+```bash
+uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 포함되지 않음
+```
+
+1. 채널에 오늘 시행 요약 (법률 위주 10건 + 전체 보기 링크). 0건이면 보내지 않습니다.
+2. 관리자 DM 에 후보 목록 + 인라인 `발송` 버튼.
+3. 버튼 → `POST /api/telegram/webhook` → 캡처 이미지와 캡션을 채널에 `sendPhoto` → 버튼이 `✅ 발송됨` 으로 바뀜.
+
+- 웹훅은 `X-Telegram-Bot-Api-Secret-Token` 과 **관리자 chat_id** 를 모두 확인합니다. 하나라도 빠지면 누구나 채널에 올릴 수 있습니다.
+- `posted_at IS NULL` 조건부 UPDATE 로 선점 → 재실행·중복 탭에도 한 번만 발송. 발송 실패면 선점을 풀어 다시 누를 수 있습니다.
+- 기본은 `TELEGRAM_MODE=stub` (발송 대신 로그). 봇 토큰을 받으면 `.env` 를 채우고
+  `setWebhook(url=…/api/telegram/webhook, secret_token=TELEGRAM_WEBHOOK_SECRET)` 을 한 번 호출하세요.
+
+---
+
 ## 공유 이미지 (docs/07 2·10절)
 
 | 경로 | 크기 | 용도 |
@@ -127,7 +146,7 @@ uv run python -m app.tools.summary_review --provider claude --out review.md  # �
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 115개
+cd api && uv run pytest        # 123개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -168,7 +187,6 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 | 항목 | 문서 |
 |---|---|
-| 텔레그램 아침 요약 + 관리자 선별 봇 | `07` 11절 |
 | 배치 완료 후 On-Demand Revalidation | `09` 5절 |
 
 ### 키 발급 후
