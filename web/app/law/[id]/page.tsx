@@ -8,6 +8,7 @@ import { ReactionButtons } from "@/components/ReactionButtons";
 import { ShareSheet } from "@/components/ShareSheet";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiSafe } from "@/lib/api";
+import { captureFileName, captureImagePath, ogImagePath } from "@/lib/share-image";
 import { formatDot, formatFull, lawStatusView } from "@/lib/format";
 import type { LawDetail } from "@/lib/types";
 
@@ -38,8 +39,14 @@ export async function generateMetadata({
   return {
     title,
     description,
-    openGraph: { title, description, type: "article" },
-    twitter: { card: "summary_large_image", title, description },
+    // 링크 미리보기 카드 (docs/07 2절). 카카오는 스크랩 방식이라 og:image 를 그대로 쓴다.
+    openGraph: {
+      title,
+      description,
+      type: "article",
+      images: [{ url: ogImagePath("law", id), width: 1200, height: 630 }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [ogImagePath("law", id)] },
   };
 }
 
@@ -125,6 +132,8 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
       <ShareSheet
         title={law.ai?.easy_name ?? law.fact.official_name}
         oneLiner={law.ai?.one_liner}
+        imagePath={captureImagePath("law", law.fact.law_id)}
+        imageFileName={captureFileName(law.fact.official_name, law.fact.effective_date)}
       />
     </article>
   );

@@ -93,6 +93,19 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 ---
 
+## 공유 이미지 (docs/07 2·10절)
+
+| 경로 | 크기 | 용도 |
+|---|---|---|
+| `/api/og?type=law&id=001766` | 1200×630 | `og:image` / `twitter:image` (상세 페이지 메타에 연결됨) |
+| `/api/og?type=law&id=001766&variant=kakao` | 800×400 | 카카오 SDK 공유용 (앱키 발급 후) |
+| `/api/capture?type=law&id=001766` | 1080×1350 | "이미지로 저장" — 비교표 포함, 없으면 해설 앞부분 |
+
+`next/og` 는 woff2 를 못 읽으므로 `web/assets/fonts/` 의 Pretendard OTF(SIL OFL)를 직접 로드합니다.
+하단 도메인 표기는 `NEXT_PUBLIC_SITE_DOMAIN`(기본 `todaylaw.kr`).
+
+---
+
 ## 검증 도구 (docs/08 3절)
 
 키를 받으면 개발 착수 전에 이것부터 돌립니다. 지금은 fixture 로 출력 형식만 확인할 수 있습니다.
@@ -155,7 +168,6 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 | 항목 | 문서 |
 |---|---|
-| OG 이미지 / 카카오 / **캡처 이미지 1080×1350** | `07` 10절 |
 | 텔레그램 아침 요약 + 관리자 선별 봇 | `07` 11절 |
 | 배치 완료 후 On-Demand Revalidation | `09` 5절 |
 

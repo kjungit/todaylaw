@@ -7,6 +7,7 @@ import { ReactionButtons } from "@/components/ReactionButtons";
 import { ShareSheet } from "@/components/ShareSheet";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiSafe } from "@/lib/api";
+import { captureFileName, captureImagePath, ogImagePath } from "@/lib/share-image";
 import { billStatusView, formatDot, formatFull } from "@/lib/format";
 import type { BillDetail } from "@/lib/types";
 
@@ -33,8 +34,14 @@ export async function generateMetadata({
   return {
     title,
     description,
-    openGraph: { title, description, type: "article" },
-    twitter: { card: "summary_large_image", title, description },
+    // 링크 미리보기 카드 (docs/07 2절). 카카오는 스크랩 방식이라 og:image 를 그대로 쓴다.
+    openGraph: {
+      title,
+      description,
+      type: "article",
+      images: [{ url: ogImagePath("bill", id), width: 1200, height: 630 }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [ogImagePath("bill", id)] },
   };
 }
 
@@ -125,6 +132,8 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
       <ShareSheet
         title={bill.ai?.easy_name ?? bill.fact.official_name}
         oneLiner={bill.ai?.one_liner}
+        imagePath={captureImagePath("bill", bill.fact.bill_id)}
+        imageFileName={captureFileName(bill.fact.official_name, bill.fact.propose_date)}
       />
     </article>
   );
