@@ -93,10 +93,28 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 ---
 
+## 검증 도구 (docs/08 3절)
+
+키를 받으면 개발 착수 전에 이것부터 돌립니다. 지금은 fixture 로 출력 형식만 확인할 수 있습니다.
+
+```bash
+cd api
+uv run python -m app.tools.coverage --source live                    # 검증 2 ★ 신구법 커버리지 + 판정
+uv run python -m app.tools.coverage --source live --compare-targets  #        target=law vs eflaw
+uv run python -m app.tools.hierarchy --source live                   # 검증 2-1 모법 매칭 · 같은 날/다른 날
+uv run python -m app.tools.backfill --source live                    # 검증 4 백필 호출량 · 소요일
+uv run python -m app.tools.summary_review --provider claude --out review.md  # 검증 3 요약 검수표
+```
+
+범위는 `--ef-yd 20261001~20270930` 으로 바꿀 수 있습니다(기본: 오늘~1년 후 시행예정).
+`summary_review` 는 DB 를 읽으므로 `--job law_sync` 를 먼저 돌려 두세요.
+
+---
+
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 105개
+cd api && uv run pytest        # 115개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -137,7 +155,6 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 | 항목 | 문서 |
 |---|---|
-| 검증 도구 (신구법 커버리지 · 위계 매칭 · 백필 규모 · 요약 검수표) | `08` 3절 |
 | OG 이미지 / 카카오 / **캡처 이미지 1080×1350** | `07` 10절 |
 | 텔레그램 아침 요약 + 관리자 선별 봇 | `07` 11절 |
 | 배치 완료 후 On-Demand Revalidation | `09` 5절 |
@@ -155,5 +172,5 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 | 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
 | CI (GitHub Actions) | 아직 구성하지 않음 |
 
-> 키를 받으면 가장 먼저 `app/ingest/live.py` 의 `# TODO(키발급)` 주석 지점
+> 키를 받으면 가장 먼저 위 **검증 도구**를 실행하고, `app/ingest/live.py` 의 `# TODO(키발급)` 주석 지점
 > (서비스명, 날짜 형식, 범위 조회 지원 여부)을 실제 응답과 대조하세요.
