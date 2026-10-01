@@ -144,7 +144,7 @@ async def law_sync(
             await repo.backfill_expiry_dates(session, law_id)
 
         # [3][4][5] 신구법 → 비교표. 없으면 개정문 원문 폴백.
-        index = await _old_and_new_index(client, ranges, max_pages, result)
+        index = await old_and_new_index(client, ranges, max_pages, result)
         diff_stats = await _build_all_diffs(session, client, index, touched, result)
         result.notes.append(f"diffs={diff_stats}")
 
@@ -189,7 +189,7 @@ async def _amendment_lines(client: LawClient, row, result: JobResult) -> list[st
 _OldAndNewKey = tuple[str, str]
 
 
-async def _old_and_new_index(
+async def old_and_new_index(
     client: LawClient, ranges: list[str], max_pages: int, result: JobResult
 ) -> dict[_OldAndNewKey, OldAndNewEntry]:
     """[3] 같은 efYd 범위로 신구법 목록을 받아 (법령ID, 공포번호) 로 색인한다.
@@ -324,7 +324,7 @@ async def ai_summary(
             )
         }
 
-        for ctx in await _law_contexts(session, limit):
+        for ctx in await law_contexts(session, limit):
             if (ItemType.law, ctx.target_id) in existing:
                 continue
             result.fetched += 1
@@ -371,7 +371,7 @@ async def _store(
     return True
 
 
-async def _law_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:
+async def law_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:
     rows = await session.execute(
         select(LawVersion, Law)
         .join(Law, Law.law_id == LawVersion.law_id)

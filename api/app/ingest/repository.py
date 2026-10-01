@@ -201,6 +201,17 @@ _CHILD_SUFFIXES = (
 )
 
 
+def parent_name_of(name: str) -> tuple[str, LawRelation] | None:
+    """하위법령 이름 → (모법 이름, 관계). 하위법령 이름이 아니면 None.
+
+    수집(link_hierarchy)과 검증 도구(app.tools.hierarchy)가 같은 규칙을 쓴다.
+    """
+    for suffix, relation in _CHILD_SUFFIXES:
+        if name.endswith(suffix):
+            return name.removesuffix(suffix).strip(), relation
+    return None
+
+
 async def link_hierarchy(session: AsyncSession) -> int:
     """모법-하위법령 매칭 → law_hierarchy. 새로 연결한 건수를 돌려준다.
 
@@ -212,18 +223,19 @@ async def link_hierarchy(session: AsyncSession) -> int:
 
     linked = 0
     for name, child_id in by_name.items():
-        for suffix, relation in _CHILD_SUFFIXES:
-            if not name.endswith(suffix):
-                continue
-            parent_id = by_name.get(name.removesuffix(suffix).strip())
-            if parent_id is None or parent_id == child_id:
-                continue
-            result = await session.execute(
-                pg_insert(LawHierarchy)
-                .values(parent_law_id=parent_id, child_law_id=child_id, relation=relation)
-                .on_conflict_do_nothing(constraint="uq_hierarchy")
-            )
-            linked += result.rowcount or 0
+        found = parent_name_of(name)
+        if found is None:
+            continue
+        parent_name, relation = found
+        parent_id = by_name.get(parent_name)
+        if parent_id is None or parent_id == child_id:
+            continue
+        result = await session.execute(
+            pg_insert(LawHierarchy)
+            .values(parent_law_id=parent_id, child_law_id=child_id, relation=relation)
+            .on_conflict_do_nothing(constraint="uq_hierarchy")
+        )
+        linked += result.rowcount or 0
     await session.flush()
     return linked
 

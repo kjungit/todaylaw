@@ -144,3 +144,11 @@ def parse_old_and_new_detail(payload: dict[str, Any]) -> ParsedOldAndNew:
         )
 
     return ParsedOldAndNew(exists=bool(articles), articles=articles)
+
+
+def old_and_new_total(payload: dict[str, Any]) -> int:
+    root = payload.get("OldAndNewLawSearch") or {}
+    try:
+        return int(str(root.get("totalCnt", "0")).strip() or 0)
+    except ValueError:
+        return 0
