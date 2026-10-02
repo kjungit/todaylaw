@@ -42,6 +42,33 @@ async def test_hierarchy_on_fixtures(fixtures_dir):
     assert len(report.unmatched) == 1 and "직제" in report.unmatched[0]
 
 
+async def test_hierarchy_verify_lsstmd(fixtures_dir):
+    client = FixtureLawClient(fixtures_dir)
+    report = await hierarchy.measure(client, FIXTURE_RANGE)
+    check = await hierarchy.verify_lsstmd(client, report, limit=30)
+    assert check.parents == 1  # 자동차관리법
+    assert (check.correct, check.wrong, check.missed) == (2, [], [])
+    assert "정답: 2/2" in hierarchy.render_check(check)
+
+
+def test_lsstmd_live_sample(fixtures_dir):
+    """실응답: 법률 → 시행령 → 시행규칙. 자치법규·행정규칙은 국가 법령 위계가 아니므로 뺀다."""
+    import json
+
+    from app.parsers.law_structure import descendants
+
+    payload = json.loads((fixtures_dir / "lsstmd_live_sample.json").read_text(encoding="utf-8"))
+    tree = descendants(payload)
+    assert set(tree) == {"000850", "005397", "008606"}
+    assert tree["008606"].endswith("시행규칙")
+
+
+def test_lsstmd_empty_tree():
+    from app.parsers.law_structure import descendants
+
+    assert descendants({"법령체계도": {"기본정보": {}, "관련법령": "", "상하위법": ""}}) == {}
+
+
 async def test_backfill_estimate_on_fixtures(fixtures_dir):
     est = await backfill.estimate(FixtureLawClient(fixtures_dir), FIXTURE_RANGE)
     assert (est.laws, est.old_and_new) == (10, 3)
