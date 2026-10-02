@@ -44,7 +44,7 @@ async def test_effective_range(client):
 
 
 async def test_fact_and_ai_are_separated(client):
-    resp = await client.get("/api/items/law/001766")
+    resp = await client.get("/api/items/law/901766")
     body = resp.json()
     assert set(body) >= {"fact", "ai", "diff", "reactions"}
     # 사실 필드는 fact 에만
@@ -73,7 +73,7 @@ async def test_source_url_has_no_auth_key(client):
 
 async def test_diff_from_old_and_new_api(client):
     """신구법 API 비교표. diff_source='api' 면 프론트가 '법제처 자동생성·참고용' 고지를 붙인다."""
-    body = (await client.get("/api/items/law/001766")).json()
+    body = (await client.get("/api/items/law/901766")).json()
     assert body["diff_source"] == "api"
     rows = {d["article_label"]: d for d in body["diff"]}
     assert rows["제43조제2항"]["change_type"] == "amend"
@@ -85,7 +85,7 @@ async def test_diff_from_old_and_new_api(client):
 
 async def test_raw_fallback_without_old_and_new(client):
     """신구법 데이터가 없으면 비교표 대신 개정문 원문이 내려간다(폴백은 정상 경로)."""
-    body = (await client.get("/api/items/law/001900")).json()  # 최저임금법 — 신구법 목록에 없음
+    body = (await client.get("/api/items/law/901900")).json()  # 최저임금법 — 신구법 목록에 없음
     assert body["diff_source"] == "raw"
     assert body["diff"] == []
     assert body["raw_clauses"]
@@ -93,21 +93,21 @@ async def test_raw_fallback_without_old_and_new(client):
 
 async def test_related_laws_are_bidirectional(client):
     """법률 ↔ 시행령은 각자 다른 날 시행된다. 상세에서 서로를 가리킨다."""
-    parent = (await client.get("/api/items/law/001766")).json()
+    parent = (await client.get("/api/items/law/901766")).json()
     children = parent["related"]["children"]
     # 시행일 순: 같은 날(9/21) 시행규칙 → 2주 뒤(10/15) 시행령
     assert [(c["law_id"], c["relation"], c["effective_date"]) for c in children] == [
-        ("005766", "enforcement_rule", "2026-09-21"),
-        ("004766", "enforcement_decree", "2026-10-15"),
+        ("905766", "enforcement_rule", "2026-09-21"),
+        ("904766", "enforcement_decree", "2026-10-15"),
     ]
-    child = (await client.get("/api/items/law/004766")).json()
-    assert [p["law_id"] for p in child["related"]["parents"]] == ["001766"]
+    child = (await client.get("/api/items/law/904766")).json()
+    assert [p["law_id"] for p in child["related"]["parents"]] == ["901766"]
     assert child["related"]["children"] == []
 
 
 async def test_law_detail_has_history(client):
     """개정 이력 — 같은 법령의 버전을 최신순으로."""
-    body = (await client.get("/api/items/law/001766")).json()
+    body = (await client.get("/api/items/law/901766")).json()
     history = body["history"]
     assert [h["effective_date"] for h in history] == ["2026-09-21", "2024-03-01"]
     assert [h["is_current"] for h in history] == [True, False]
@@ -117,18 +117,18 @@ async def test_day_folds_same_day_subordinates_and_org_rules(client):
     """9/21: 자동차관리법(법률)만 노출, 같은 날 시행규칙과 직제 규정은 접힌다."""
     body = (await client.get("/api/laws/day", params={"date": "2026-09-21"})).json()
     assert body["total"] == 3
-    assert [i["fact"]["law_id"] for i in body["main"]] == ["001766"]
-    assert {i["fact"]["law_id"] for i in body["folded"]} == {"005766", "006100"}
-    folded_rule = next(i for i in body["folded"] if i["fact"]["law_id"] == "005766")
-    assert folded_rule["parent"]["law_id"] == "001766"
+    assert [i["fact"]["law_id"] for i in body["main"]] == ["901766"]
+    assert {i["fact"]["law_id"] for i in body["folded"]} == {"905766", "906100"}
+    folded_rule = next(i for i in body["folded"] if i["fact"]["law_id"] == "905766")
+    assert folded_rule["parent"]["law_id"] == "901766"
 
 
 async def test_day_keeps_subordinate_when_parent_is_another_day(client):
     """시행령(10/15)은 모법(9/21)과 날짜가 달라 접지 않고, 모법 한 줄을 달고 노출된다."""
     body = (await client.get("/api/laws/day", params={"date": "2026-10-15"})).json()
-    assert [i["fact"]["law_id"] for i in body["main"]] == ["004766"]
+    assert [i["fact"]["law_id"] for i in body["main"]] == ["904766"]
     parent = body["main"][0]["parent"]
-    assert (parent["law_id"], parent["effective_date"]) == ("001766", "2026-09-21")
+    assert (parent["law_id"], parent["effective_date"]) == ("901766", "2026-09-21")
     assert body["folded"] == []
 
 
@@ -182,13 +182,13 @@ async def test_alternative_status_is_distinct(client):
 
 async def test_reaction_requires_auth(client):
     resp = await client.post(
-        "/api/reactions", json={"target_type": "law", "target_id": "001766", "reaction": 1}
+        "/api/reactions", json={"target_type": "law", "target_id": "901766", "reaction": 1}
     )
     assert resp.status_code == 401
 
 
 async def test_reaction_one_vote_per_user(client):
-    payload = {"target_type": "law", "target_id": "001766", "reaction": 1}
+    payload = {"target_type": "law", "target_id": "901766", "reaction": 1}
     headers = {"X-Dev-User": "tester"}
     first = await client.post("/api/reactions", json=payload, headers=headers)
     second = await client.post("/api/reactions", json=payload, headers=headers)

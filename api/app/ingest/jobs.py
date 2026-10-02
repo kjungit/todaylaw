@@ -103,6 +103,20 @@ def month_range(year: int, month: int) -> str:
     return f"{first:%Y%m%d}~{date(year, month, last_day):%Y%m%d}"
 
 
+FIXTURE_ID_PREFIX = "9"  # 픽스처 법령 ID 대역. 실제 법령ID(0xxxxx)와 겹치지 않게 둔다.
+
+
+async def live_data_present(session: AsyncSession) -> bool:
+    """실데이터가 이미 들어 있는가 — 픽스처를 섞어 넣지 않기 위한 확인.
+
+    픽스처 법령 ID 는 전부 9 로 시작한다. 그 밖의 ID 가 하나라도 있으면 실데이터다.
+    """
+    found = await session.scalar(
+        select(Law.law_id).where(~Law.law_id.startswith(FIXTURE_ID_PREFIX)).limit(1)
+    )
+    return found is not None
+
+
 BILL_LOOKBACK_DAYS = 14
 
 

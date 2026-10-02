@@ -27,6 +27,7 @@ from app.ingest.jobs import (
     default_bill_since,
     default_law_ranges,
     law_sync,
+    live_data_present,
 )
 
 log = logging.getLogger("ingest")
@@ -76,6 +77,11 @@ async def main(argv: list[str] | None = None) -> int:
         type=date.fromisoformat,
         help="이 발의일 이후 의안만 (예: 2026-09-21). 생략 시 최근 14일. 22대 전체는 2024-05-30",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="실데이터가 있는 DB 에도 픽스처를 적재합니다 (섞이므로 비권장).",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -91,6 +97,14 @@ async def main(argv: list[str] | None = None) -> int:
     law_client = assembly_client = None
     try:
         async with SessionLocal() as session:
+            writes = args.job in ("law_sync", "bill_sync", "all")
+            if writes and settings.data_source == "fixture" and not args.force:
+                if await live_data_present(session):
+                    print(
+                        "중단: 이 DB 에는 실데이터가 있습니다. 픽스처를 넣으면 섞입니다.\n"
+                        "  --source live 로 돌리거나, 정말 섞으려면 --force 를 주세요."
+                    )
+                    return 2
             if args.job in ("law_sync", "all"):
                 law_client = make_law_client(settings)
                 ranges = args.ef_yd or _fixture_ranges(settings) or default_law_ranges()

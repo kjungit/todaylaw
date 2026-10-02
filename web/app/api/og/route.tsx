@@ -14,8 +14,8 @@ export const runtime = "nodejs"; // 폰트 파일을 fs 로 읽는다
 /**
  * OG 카드 — 링크에 자동 첨부되는 미리보기 (docs/07 2절).
  *
- *   GET /api/og?type=law&id=001766                 1200×630 (페이스북 · X · 슬랙 …)
- *   GET /api/og?type=law&id=001766&variant=kakao   800×400  (카카오 SDK 공유용, 한 줄 설명 제거)
+ *   GET /api/og?type=law&id=901766                 1200×630 (페이스북 · X · 슬랙 …)
+ *   GET /api/og?type=law&id=901766&variant=kakao   800×400  (카카오 SDK 공유용, 한 줄 설명 제거)
  *
  * 링크를 안 눌러도 핵심이 전달되어야 한다. 텍스트는 중앙 80% 안전 영역 안에만 둔다.
  */

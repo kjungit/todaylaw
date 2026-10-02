@@ -23,7 +23,7 @@ GOOD = {
 def _ctx(**kw) -> SummaryContext:
     return SummaryContext(
         target_type=ItemType.law,
-        target_id="001766",
+        target_id="901766",
         official_name="자동차관리법",
         diffs=[DiffPair("제43조제1항", "2년마다", "1년마다")],
         **kw,
