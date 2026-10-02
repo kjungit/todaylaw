@@ -301,16 +301,19 @@ async def bill_sync(
     *,
     page_size: int = 1000,
     max_pages: int = 30,
+    with_extras: bool = True,
+    job_name: str = "bill_sync",
 ) -> JobResult:
     """의안 동기화.
 
     목록 API 에 발의일 필터가 없다(파라미터를 넣어도 무시된다). 대신 발의일 내림차순이라
     `since` 보다 오래된 건이 나오는 페이지에서 멈춘다. `since` 가 없으면 끝까지 돈다(백필).
+    `with_extras=False` 면 목록만 반영한다 — 지난 의안의 상태 갱신용 (`bill_refresh`).
 
     제안이유·발의자 명단은 의안마다 따로 부른다 — **아직 없는 의안만** 부르므로
     매일 배치의 추가 호출은 그날 새로 들어온 의안 수 × 2 정도다.
     """
-    async with run_tracked(session, "bill_sync") as tracker:
+    async with run_tracked(session, job_name) as tracker:
         result = tracker.result
         bills = []
         for page in range(1, max_pages + 1):
@@ -342,6 +345,8 @@ async def bill_sync(
                     error=exc,
                 )
                 continue
+            if not with_extras:
+                continue
             try:
                 reasons += await _fill_reason(session, client, parsed)
                 proposers += await _fill_proposers(session, client, parsed)
@@ -349,9 +354,21 @@ async def bill_sync(
                 log.warning("의안 부가정보 실패 %s: %s", parsed.bill_id, exc)
                 result.notes.append(f"부가정보 실패 {parsed.bill_id}: {exc}")
 
-        result.notes.append(f"제안이유+={reasons} 발의자+={proposers}")
+        if with_extras:
+            result.notes.append(f"제안이유+={reasons} 발의자+={proposers}")
         await session.commit()
         return result
+
+
+async def bill_refresh(session: AsyncSession, client: AssemblyClient) -> JobResult:
+    """지난 의안 상태 갱신 (주 1회).
+
+    매일 배치(`bill_sync`)는 최근 2주 발의분만 다시 보므로, 그 전 의안이 가결·폐기돼도 모른다.
+    대수 전체 목록(1,000건씩 약 22회 호출)을 훑어 상태·단계만 반영한다.
+    제안이유·명단은 부르지 않는다 — 처음 보는 의안이면 다음 bill_sync 가 채운다.
+    상태가 바뀐 의안은 upsert_bill 이 bill_status_log 에 남긴다.
+    """
+    return await bill_sync(session, client, None, with_extras=False, job_name="bill_refresh")
 
 
 async def _fill_reason(session: AsyncSession, client: AssemblyClient, parsed: ParsedBill) -> int:

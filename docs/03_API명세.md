@@ -301,6 +301,7 @@ GET https://open.assembly.go.kr/portal/openapi/{서비스코드}?KEY={인증키}
    PROPOSE_DT, CURR_COMMITTEE, COMMITTEE_DT, LINK_URL, CMT_*(소관위), LAW_*(법사위), PROC_RESULT_CD, PROC_DT, PASS_GUBUN`
 
 실측 규모: 22대 21,175건, 최근 2주 287건(의원 248 · 위원장 36 · 정부 3). 첫 적재 2분 45초, 이후 매일은 새 의안 × 2회 추가 호출.
+지난 의안의 상태 변화는 주 1회 `bill_refresh`(전체 목록 22회 호출, 2분 25초)로 반영한다.
 
 ### DB 매핑
 | API 필드 | 컬럼 |
@@ -318,13 +319,13 @@ GET https://open.assembly.go.kr/portal/openapi/{서비스코드}?KEY={인증키}
 | BILLINFOPPSR 행 | `bill_proposers` (없는 의안만 조회) |
 
 ### 처리결과 → status 매핑 (확정)
-실측 값(22대 최근 1,000건): 원안가결 83 · 대안반영폐기 24 · 수정가결 22 · 철회 2 · 빈 값(계류) 869.
+실측 값(22대 전체 21,175건, `bill_refresh`): 계류 14,808 · 대안반영폐기 4,419 · 원안/수정가결 1,734 · 철회 168 · 수정안반영폐기 39 · 임기만료폐기 4 · 부결 3.
 
 | 원본 `PROC_RESULT_CD` | `bill_status` |
 |---|---|
 | 원안가결 / 수정가결 | `passed` |
 | 부결 | `rejected` |
-| 대안반영폐기 | `alternative` |
+| 대안반영폐기 / 수정안반영폐기 | `alternative` |
 | 임기만료폐기 / 폐기 | `discarded` |
 | 철회 | `withdrawn` |
 | 빈 값 + 법사위 회부일(`LAW_SUBMIT_DT`) 있음 | `in_legislation` |
