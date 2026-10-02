@@ -134,9 +134,9 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 
 | 경로 | 크기 | 용도 |
 |---|---|---|
-| `/api/og?type=law&id=001766` | 1200×630 | `og:image` / `twitter:image` (상세 페이지 메타에 연결됨) |
-| `/api/og?type=law&id=001766&variant=kakao` | 800×400 | 카카오 SDK 공유용 (앱키 발급 후) |
-| `/api/capture?type=law&id=001766` | 1080×1350 | "이미지로 저장" — 비교표 포함, 없으면 해설 앞부분 |
+| `/api/og?type=law&id=901766` | 1200×630 | `og:image` / `twitter:image` (상세 페이지 메타에 연결됨) |
+| `/api/og?type=law&id=901766&variant=kakao` | 800×400 | 카카오 SDK 공유용 (앱키 발급 후) |
+| `/api/capture?type=law&id=901766` | 1080×1350 | "이미지로 저장" — 비교표 포함, 없으면 해설 앞부분 |
 
 `next/og` 는 woff2 를 못 읽으므로 `web/assets/fonts/` 의 Pretendard OTF(SIL OFL)를 직접 로드합니다.
 하단 도메인 표기는 `NEXT_PUBLIC_SITE_DOMAIN`(기본 `todaylaw.kr`).

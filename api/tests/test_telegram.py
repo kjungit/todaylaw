@@ -152,7 +152,7 @@ async def webhook(synced, settings):
 
 async def test_webhook_rejects_bad_secret_and_non_admin(webhook):
     press, stub, session = webhook
-    vid = await _version_id(session, "001766")
+    vid = await _version_id(session, "901766")
     assert (await press(vid, secret=None)).status_code == 403
     assert (await press(vid, secret="wrong")).status_code == 403
     assert (await press(vid, sender=9999)).status_code == 403
@@ -162,14 +162,14 @@ async def test_webhook_rejects_bad_secret_and_non_admin(webhook):
 
 async def test_admin_press_posts_once(webhook):
     press, stub, session = webhook
-    vid = await _version_id(session, "001766")
+    vid = await _version_id(session, "901766")
 
     first = await press(vid)
     assert first.json() == {"status": "posted"}
     photos = [s for s in stub.sent if s["method"] == "sendPhoto"]
     assert len(photos) == 1
-    assert photos[0]["photo"] == "https://todaylaw.kr/api/capture?type=law&id=001766"
-    assert "https://todaylaw.kr/law/001766" in photos[0]["caption"]
+    assert photos[0]["photo"] == "https://todaylaw.kr/api/capture?type=law&id=901766"
+    assert "https://todaylaw.kr/law/901766" in photos[0]["caption"]
     edited = next(s for s in stub.sent if s["method"] == "editMessageReplyMarkup")
     assert edited["reply_markup"]["inline_keyboard"][0][0]["text"].startswith("✅ 발송됨")
 
@@ -184,7 +184,7 @@ async def test_admin_press_posts_once(webhook):
 
 async def test_failed_send_releases_claim(webhook):
     press, stub, session = webhook
-    vid = await _version_id(session, "001766")
+    vid = await _version_id(session, "901766")
     stub.fail = True
     assert (await press(vid)).json() == {"status": "failed"}
     version = await session.get(LawVersion, vid)

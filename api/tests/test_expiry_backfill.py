@@ -19,7 +19,7 @@ from app.parsers.law_list import ParsedLawRow
 
 def make_row(effective: date, serial: str) -> ParsedLawRow:
     return ParsedLawRow(
-        law_id="001766",
+        law_id="901766",
         name="자동차관리법",
         short_name=None,
         law_type="법률",
@@ -38,7 +38,7 @@ def make_row(effective: date, serial: str) -> ParsedLawRow:
 
 async def _chain(session) -> list[tuple[date, date | None, bool]]:
     rows = await session.execute(
-        select(LawVersion).where(LawVersion.law_id == "001766").order_by(LawVersion.effective_date)
+        select(LawVersion).where(LawVersion.law_id == "901766").order_by(LawVersion.effective_date)
     )
     return [(v.effective_date, v.expiry_date, v.is_current) for v in rows.scalars()]
 
@@ -57,7 +57,7 @@ async def test_chain_is_order_independent(session, order):
         row = make_row(dates[i], serial=f"S{i}")
         await repo.upsert_law(session, row)
         await repo.upsert_law_version(session, row)
-        await repo.backfill_expiry_dates(session, "001766")
+        await repo.backfill_expiry_dates(session, "901766")
     await session.commit()
 
     assert await _chain(session) == [
@@ -72,8 +72,8 @@ async def test_backfill_is_idempotent(session):
     await repo.upsert_law(session, row)
     await repo.upsert_law_version(session, row)
 
-    first = await repo.backfill_expiry_dates(session, "001766")
-    second = await repo.backfill_expiry_dates(session, "001766")
+    first = await repo.backfill_expiry_dates(session, "901766")
+    second = await repo.backfill_expiry_dates(session, "901766")
     assert first >= 0
     assert second == 0, "두 번째 실행은 아무것도 바꾸지 않아야 한다"
 
@@ -86,7 +86,7 @@ async def test_versions_are_never_overwritten(session):
     await repo.upsert_law_version(session, row)
     await session.commit()
 
-    rows = await session.execute(select(LawVersion).where(LawVersion.law_id == "001766"))
+    rows = await session.execute(select(LawVersion).where(LawVersion.law_id == "901766"))
     assert len(list(rows.scalars())) == 1
 
 
@@ -102,6 +102,6 @@ async def test_law_master_is_updated_but_versions_append(session):
     await repo.upsert_law_version(session, new)
     await session.commit()
 
-    law = await session.get(Law, "001766")
+    law = await session.get(Law, "901766")
     assert law.dept_name == "국토교통부(개편)"
     assert len(await _chain(session)) == 2

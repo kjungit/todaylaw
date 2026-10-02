@@ -100,14 +100,14 @@ def test_search_entries_need_seq():
     payload = {
         "OldAndNewLawSearch": {
             "oldAndNew": [
-                {"신구법일련번호": "1", "신구법ID": "001766", "공포번호": "20702",
+                {"신구법일련번호": "1", "신구법ID": "901766", "공포번호": "20702",
                  "공포일자": "20260114", "시행일자": "20260921"},
                 {"신구법일련번호": "", "신구법ID": "x"},
             ]
         }
     }
     entries = parse_old_and_new_search(payload)
-    assert [(e.seq, e.law_id, e.promulgation_no) for e in entries] == [("1", "001766", "20702")]
+    assert [(e.seq, e.law_id, e.promulgation_no) for e in entries] == [("1", "901766", "20702")]
     assert entries[0].effective_date.isoformat() == "2026-09-21"
 
 

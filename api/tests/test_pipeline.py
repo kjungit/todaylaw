@@ -58,7 +58,7 @@ async def test_law_ingest_counts(ingested):
 
 async def test_diff_table_from_old_and_new_api(ingested):
     """개정 전/후 비교표 — 법제처 신구법 API 가 준 구조문/신조문을 그대로 옮긴다."""
-    diffs = await _diffs_of(ingested, "001766", date(2026, 9, 21))
+    diffs = await _diffs_of(ingested, "901766", date(2026, 9, 21))
     by_label = {d.article_no: d for d in diffs}
     # ① 은 (생 략) ↔ (현행과 같음) 이라 바뀐 행이 아니다 → 제외
     assert set(by_label) == {"제43조제2항", "제43조의2", "제44조"}
@@ -99,12 +99,12 @@ async def test_previous_version_body_is_never_fetched(session, fixtures_dir):
 
     client.detail = counting_detail  # type: ignore[method-assign]
     await law_sync(session, client, ["20260901~20260930"])
-    assert "251003" not in calls
+    assert "951003" not in calls
 
 
 async def test_missing_old_and_new_falls_back_to_raw(ingested):
     """신구법 '존재여부 N'(주택임대차) · 목록에 없음(최저임금) → 개정문 원문만 남긴다."""
-    for law_id in ("001234", "001900"):
+    for law_id in ("901234", "901900"):
         diffs = await _diffs_of(ingested, law_id)
         assert diffs, law_id
         assert all(d.source is DiffSource.raw for d in diffs)
@@ -114,7 +114,7 @@ async def test_missing_old_and_new_falls_back_to_raw(ingested):
 
 async def test_law_without_amendment_has_no_diff(ingested):
     """신구법도 개정문도 없는 법령(소상공인법)은 비교표가 없다 — 정상."""
-    assert await _diffs_of(ingested, "002100") == []
+    assert await _diffs_of(ingested, "902100") == []
 
 
 async def test_hierarchy_is_linked_by_exact_name_prefix(ingested):
@@ -122,8 +122,8 @@ async def test_hierarchy_is_linked_by_exact_name_prefix(ingested):
         await ingested.execute(select(LawHierarchy).order_by(LawHierarchy.child_law_id))
     ).scalars().all()
     assert [(h.parent_law_id, h.child_law_id, h.relation) for h in rows] == [
-        ("001766", "004766", LawRelation.enforcement_decree),
-        ("001766", "005766", LawRelation.enforcement_rule),
+        ("901766", "904766", LawRelation.enforcement_decree),
+        ("901766", "905766", LawRelation.enforcement_rule),
     ], "직제 시행규칙은 모법명('…직제')이 없으므로 연결되지 않는다"
 
 
@@ -131,7 +131,7 @@ async def test_subordinate_summary_gets_parent_context(ingested):
     """하위법령 요약에는 모법 맥락이 들어간다 (스텁은 one_liner 에 드러난다)."""
     summary = await ingested.scalar(
         select(AISummary).where(
-            AISummary.target_type == ItemType.law, AISummary.target_id == "004766"
+            AISummary.target_type == ItemType.law, AISummary.target_id == "904766"
         )
     )
     assert summary is not None
@@ -231,7 +231,7 @@ async def test_sync_runs_are_recorded(ingested):
         assert run.finished_at is not None
 
 
-@pytest.mark.parametrize("law_id", ["001766", "001234", "001900"])
+@pytest.mark.parametrize("law_id", ["901766", "901234", "901900"])
 async def test_reingest_is_idempotent(session, fixtures_dir, law_id):
     """배치를 두 번 돌려도 버전·비교표·위계가 중복되지 않는다."""
     client = FixtureLawClient(fixtures_dir)
@@ -255,7 +255,7 @@ async def test_db_error_on_one_law_does_not_abort_batch(session, fixtures_dir, m
     original = repo.upsert_law
 
     async def flaky(sess, row):
-        if row.law_id == "001766":
+        if row.law_id == "901766":
             await sess.execute(text("SELECT 1/0"))  # 트랜잭션을 abort 시키는 실제 DB 오류
         return await original(sess, row)
 
@@ -265,7 +265,7 @@ async def test_db_error_on_one_law_does_not_abort_batch(session, fixtures_dir, m
     assert result.failed >= 1
     assert await session.scalar(select(func.count()).select_from(LawVersion)) > 0
     failures = (await session.execute(select(IngestFailure.source_id))).scalars().all()
-    assert "001766" in failures
+    assert "901766" in failures
 
 
 async def test_joint_ministry_dept_code_fits(session):
@@ -344,3 +344,17 @@ async def test_live_sample_bills_fit_schema(session, fixtures_dir):
     await repo.upsert_proposers(session, parse_proposers(sample["proposers"]))
     assert await session.scalar(select(func.count()).select_from(Bill)) == 3
     assert await session.scalar(select(func.count()).select_from(BillProposer)) == 11
+
+
+async def test_live_data_guard(session, fixtures_dir):
+    """픽스처 ID 는 9xxxxx 대역 — 실제 법령ID 와 겹치면 로컬 DB 에서 실데이터를 덮어쓴다."""
+    from app.ingest.jobs import live_data_present
+
+    await law_sync(session, FixtureLawClient(fixtures_dir), RANGES)
+    assert not await live_data_present(session)
+    ids = (await session.execute(select(Law.law_id))).scalars().all()
+    assert ids and all(i.startswith("9") for i in ids)
+
+    session.add(Law(law_id="001766", name="산업안전보건법"))  # 실제 001766
+    await session.flush()
+    assert await live_data_present(session)
