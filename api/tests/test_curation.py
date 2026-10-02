@@ -114,3 +114,49 @@ def test_diff_fragment_starts_at_word_boundary():
     b, a = diff_fragment(before, after)
     assert b.startswith("…") and b[1] != "밀"  # '…밀의 보호)' 처럼 단어 중간에서 시작하지 않는다
     assert a.split()[0].lstrip("…") in before
+
+
+# --- AI 요약 순서 -------------------------------------------------------------
+
+from app.curation import summary_rank  # noqa: E402
+
+TODAY = date(2026, 10, 2)
+
+
+def _rank(name, kind="법률", revision="일부개정", days=0, changes=0, folded=False):
+    return summary_rank(
+        effective=date.fromordinal(TODAY.toordinal() + days),
+        today=TODAY,
+        name=name,
+        law_type=kind,
+        revision_type=revision,
+        change_count=changes,
+        folded_under_parent=folded,
+    )
+
+
+def test_summary_order_follows_feed():
+    candidates = {
+        "오늘 법률 46곳": _rank("통신비밀보호법", changes=46),
+        "오늘 법률 3곳": _rank("검사징계법", changes=3),
+        "오늘 제정": _rank("새 법", revision="제정"),
+        "오늘 시행령": _rank("어떤 시행령", kind="대통령령", changes=50),
+        "3일 후 법률": _rank("다른 법", days=3, changes=99),
+        "내년 법률": _rank("먼 법", days=300, changes=99),
+        "어제 법률": _rank("지난 법", days=-1, changes=99),
+        "오늘 타법개정": _rank("검찰청법", revision="타법개정", changes=99),
+        "오늘 직제": _rank("법제처 직제", kind="대통령령"),
+        "오늘 답글 하위법령": _rank("통신비밀보호법 시행령", kind="대통령령", folded=True),
+    }
+    order = [k for k, _ in sorted(candidates.items(), key=lambda kv: kv[1])]
+    assert order[:7] == [
+        "오늘 제정",
+        "오늘 법률 46곳",
+        "오늘 법률 3곳",
+        "오늘 시행령",
+        "3일 후 법률",
+        "내년 법률",
+        "어제 법률",
+    ]
+    # 피드에서 묶음·답글로 접히는 것은 날짜와 상관없이 맨 뒤
+    assert set(order[7:]) == {"오늘 타법개정", "오늘 직제", "오늘 답글 하위법령"}

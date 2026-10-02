@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from app.schemas.items import LawBundle, LawItem, LawPost
 
 
@@ -162,3 +164,47 @@ def _clip(text: str | None) -> str | None:
         return None
     text = text.strip()
     return text if len(text) <= FRAGMENT_MAX else text[:FRAGMENT_MAX].rstrip() + "…"
+
+
+# --- AI 요약 순서 -------------------------------------------------------------
+
+_LAW_TYPE_RANK = {"법률": 0, "대통령령": 1}
+UPCOMING_DAYS = 7
+
+
+def summary_rank(
+    *,
+    effective: date,
+    today: date,
+    name: str,
+    law_type: str | None,
+    revision_type: str | None,
+    change_count: int,
+    folded_under_parent: bool,
+) -> tuple:
+    """요약할 순서 — 작을수록 먼저. 무료 한도(하루 20건)를 사람들이 실제로 보는 화면부터 쓴다.
+
+    1. 피드에서 묶음·답글로 접히는 것(타법개정·직제·같은 날 모법이 있는 하위법령)은 맨 뒤
+    2. 날짜: 오늘 → 7일 안(가까운 순) → 그 뒤(가까운 순) → 이미 지난 것(최근 순)
+    3. 같은 날 안에서는 피드 순서: 법률 → 제정·전부개정 → 바뀐 곳이 많은 순
+    """
+    demoted = (
+        revision_type == OTHER_AMENDMENT or "직제" in name or folded_under_parent
+    )
+    days = (effective - today).days
+    if days == 0:
+        bucket, distance = 0, 0
+    elif 0 < days <= UPCOMING_DAYS:
+        bucket, distance = 1, days
+    elif days > UPCOMING_DAYS:
+        bucket, distance = 2, days
+    else:
+        bucket, distance = 3, -days
+    return (
+        demoted,
+        bucket,
+        distance,
+        _LAW_TYPE_RANK.get(law_type or "", 2),
+        _REVISION_RANK.get(revision_type or "", 3),
+        -change_count,
+    )

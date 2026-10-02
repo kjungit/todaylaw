@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
+from app.curation import summary_rank
 from app.ingest import repository as repo
 from app.ingest.client import AssemblyClient, LawClient
 from app.models import (
@@ -412,9 +413,17 @@ async def ai_summary(
     *,
     prompt_version: str,
     model: str,
-    limit: int = 500,
+    law_budget: int | None = None,
+    bill_budget: int | None = None,
+    bill_since: date | None = None,
+    today: date | None = None,
 ) -> JobResult:
-    """신규 항목만 요약하고 캐싱한다. 사용자 요청 시에는 절대 호출되지 않는다."""
+    """신규 항목만 요약하고 캐싱한다. 사용자 요청 시에는 절대 호출되지 않는다.
+
+    순서는 `curation.summary_rank` — 오늘 피드 위쪽부터. 예산(budget)은 AI 를 실제로 부른 횟수로,
+    무료 한도(Gemini 하루 20건)를 법령 15 + 법안 5 처럼 나눠 쓰기 위한 것이다(None = 제한 없음).
+    공급자가 일일 한도 소진을 알리면(`exhausted`) 그 자리에서 멈춘다.
+    """
     async with run_tracked(session, "ai_summary") as tracker:
         result = tracker.result
         existing = {
@@ -428,26 +437,43 @@ async def ai_summary(
             )
         }
 
-        for ctx in await law_contexts(session, limit):
-            if (ItemType.law, ctx.target_id) in existing:
+        calls = 0
+        for version, law in await prioritized_laws(session, today or date.today()):
+            if law_budget is not None and calls >= law_budget:
+                break
+            if (ItemType.law, law.law_id) in existing:
                 continue
+            ctx = await _law_context(session, version, law)
+            if not ctx.has_material:
+                continue  # 재료가 없으면 AI 를 부르지 않는다 (예산도 쓰지 않음)
+            calls += 1
             result.fetched += 1
             if await _store(session, summarizer, ctx, model, prompt_version):
                 result.upserted += 1
-            else:
-                result.notes.append(f"law:{ctx.target_id} 재료 없음 → 요약 생략")
+            if _exhausted(summarizer):
+                break
+        result.notes.append(f"법령 요약 시도 {calls}건")
 
-        for ctx in await _bill_contexts(session, limit):
-            if (ItemType.bill, ctx.target_id) in existing:
+        calls = 0
+        for ctx in await _bill_contexts(session, bill_since):
+            if _exhausted(summarizer) or (bill_budget is not None and calls >= bill_budget):
+                break
+            if (ItemType.bill, ctx.target_id) in existing or not ctx.has_material:
                 continue
+            calls += 1
             result.fetched += 1
             if await _store(session, summarizer, ctx, model, prompt_version):
                 result.upserted += 1
-            else:
-                result.notes.append(f"bill:{ctx.target_id} 제안이유 없음 → 요약 생략")
+        result.notes.append(f"법안 요약 시도 {calls}건")
+        if _exhausted(summarizer):
+            result.notes.append("AI 일일 한도 소진 — 나머지는 다음 배치에서")
 
         await session.commit()
         return result
+
+
+def _exhausted(summarizer: Summarizer) -> bool:
+    return bool(getattr(summarizer, "exhausted", False))
 
 
 async def _store(
@@ -475,33 +501,72 @@ async def _store(
     return True
 
 
-async def law_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:
-    rows = await session.execute(
-        select(LawVersion, Law)
-        .join(Law, Law.law_id == LawVersion.law_id)
-        .where(LawVersion.is_current.is_(True))
-        .order_by(LawVersion.effective_date.desc())
-        .limit(limit)
-    )
-    contexts: list[SummaryContext] = []
-    for version, law in rows:
-        diffs, raw_clauses = await _diff_material(session, version.id)
-        contexts.append(
-            SummaryContext(
-                target_type=ItemType.law,
-                target_id=law.law_id,
-                official_name=law.name,
-                short_name=law.short_name,
-                law_kind=law.law_type,
-                parent_law=await _parent_law_label(session, law.law_id),
-                revision_type=version.revision_type.value if version.revision_type else None,
-                dept_name=law.dept_name,
-                effective_date=version.effective_date,
-                diffs=diffs,
-                raw_clauses=raw_clauses,
-            )
+async def prioritized_laws(
+    session: AsyncSession, today: date
+) -> list[tuple[LawVersion, Law]]:
+    """현행 버전을 요약 순서대로 (`curation.summary_rank`). 쿼리 3회, 정렬은 파이썬에서."""
+    rows = (
+        await session.execute(
+            select(LawVersion, Law)
+            .join(Law, Law.law_id == LawVersion.law_id)
+            .where(LawVersion.is_current.is_(True))
         )
-    return contexts
+    ).all()
+    counts = dict(
+        (
+            await session.execute(
+                select(ArticleDiff.law_version_id, func.count()).group_by(
+                    ArticleDiff.law_version_id
+                )
+            )
+        ).all()
+    )
+    effective_by_law = {law.law_id: version.effective_date for version, law in rows}
+    parents = (
+        await session.execute(select(LawHierarchy.child_law_id, LawHierarchy.parent_law_id))
+    ).all()
+    folded = {
+        child
+        for child, parent in parents
+        if parent in effective_by_law and effective_by_law[parent] == effective_by_law.get(child)
+    }
+
+    def rank(row: tuple[LawVersion, Law]) -> tuple:
+        version, law = row
+        return summary_rank(
+            effective=version.effective_date,
+            today=today,
+            name=law.name,
+            law_type=law.law_type,
+            revision_type=version.revision_type.value if version.revision_type else None,
+            change_count=counts.get(version.id, 0),
+            folded_under_parent=law.law_id in folded,
+        )
+
+    return sorted(rows, key=rank)
+
+
+async def law_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:
+    """요약 재료 목록 (검수 도구용) — 요약 배치와 같은 순서."""
+    rows = (await prioritized_laws(session, date.today()))[:limit]
+    return [await _law_context(session, version, law) for version, law in rows]
+
+
+async def _law_context(session: AsyncSession, version: LawVersion, law: Law) -> SummaryContext:
+    diffs, raw_clauses = await _diff_material(session, version.id)
+    return SummaryContext(
+        target_type=ItemType.law,
+        target_id=law.law_id,
+        official_name=law.name,
+        short_name=law.short_name,
+        law_kind=law.law_type,
+        parent_law=await _parent_law_label(session, law.law_id),
+        revision_type=version.revision_type.value if version.revision_type else None,
+        dept_name=law.dept_name,
+        effective_date=version.effective_date,
+        diffs=diffs,
+        raw_clauses=raw_clauses,
+    )
 
 
 async def _diff_material(
@@ -544,10 +609,15 @@ async def _parent_law_label(session: AsyncSession, law_id: str) -> str | None:
     return f"{name} ({effective:%Y-%m-%d} 시행)" if effective else name
 
 
-async def _bill_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:
-    rows = await session.execute(
-        select(Bill).order_by(Bill.propose_date.desc()).limit(limit)
-    )
+async def _bill_contexts(session: AsyncSession, since: date | None) -> list[SummaryContext]:
+    """최신 발의순. 제안이유가 있는 것만 (없으면 요약할 근거가 없다).
+
+    `since` 이전 의안은 요약하지 않는다 — 22대 전체(2만 건)를 다 요약할 이유가 없다.
+    """
+    stmt = select(Bill).where(Bill.proposal_reason.is_not(None))
+    if since is not None:
+        stmt = stmt.where(Bill.propose_date >= since)
+    rows = await session.execute(stmt.order_by(Bill.propose_date.desc(), Bill.bill_no.desc()))
     return [
         SummaryContext(
             target_type=ItemType.bill,

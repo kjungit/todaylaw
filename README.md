@@ -154,6 +154,8 @@ uv run python -m app.tools.coverage --source live --compare-targets  #        ta
 uv run python -m app.tools.hierarchy --source live                   # 검증 2-1 모법 매칭 · 같은 날/다른 날
 uv run python -m app.tools.backfill --source live                    # 검증 4 백필 호출량 · 소요일
 uv run python -m app.tools.summary_review --provider gemini --out review.md  # 검증 3 요약 검수표
+uv run python -m app.ingest.run --job ai_summary --provider gemini \
+  --law-budget 15 --bill-budget 5                                    # 무료 티어: 중요한 것부터
 ```
 
 범위는 `--ef-yd 20261001~20270930` 으로 바꿀 수 있습니다(기본: 오늘~1년 후 시행예정).

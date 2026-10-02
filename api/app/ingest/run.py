@@ -14,7 +14,7 @@ import argparse
 import asyncio
 import logging
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 from app.ai.factory import make_summarizer, summarizer_meta
 from app.config import get_settings
@@ -33,6 +33,9 @@ from app.ingest.jobs import (
 )
 
 log = logging.getLogger("ingest")
+
+
+BILL_SUMMARY_DAYS = 30  # 이보다 오래된 법안은 요약하지 않는다
 
 
 def _bill_since(since: date | None, settings) -> date | None:
@@ -79,6 +82,8 @@ async def main(argv: list[str] | None = None) -> int:
         type=date.fromisoformat,
         help="이 발의일 이후 의안만 (예: 2026-09-21). 생략 시 최근 14일. 22대 전체는 2024-05-30",
     )
+    parser.add_argument("--law-budget", type=int, help="AI 요약 법령 최대 건수 (AI_LAW_BUDGET)")
+    parser.add_argument("--bill-budget", type=int, help="AI 요약 법안 최대 건수 (AI_BILL_BUDGET)")
     parser.add_argument(
         "--force",
         action="store_true",
@@ -126,12 +131,28 @@ async def main(argv: list[str] | None = None) -> int:
             if args.job in ("ai_summary", "all"):
                 summarizer = make_summarizer(settings)
                 prompt_version, model = summarizer_meta(settings)
+                law_budget = (
+                    args.law_budget if args.law_budget is not None else settings.ai_law_budget
+                )
+                bill_budget = (
+                    args.bill_budget if args.bill_budget is not None else settings.ai_bill_budget
+                )
+                print(f"  budget: 법령 {law_budget or '무제한'} / 법안 {bill_budget or '무제한'}")
                 _report(
                     "ai_summary",
                     await ai_summary(
-                        session, summarizer, prompt_version=prompt_version, model=model
+                        session,
+                        summarizer,
+                        prompt_version=prompt_version,
+                        model=model,
+                        law_budget=law_budget,
+                        bill_budget=bill_budget,
+                        bill_since=None
+                        if settings.data_source == "fixture"
+                        else date.today() - timedelta(days=BILL_SUMMARY_DAYS),
                     ),
                 )
+
             # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.
             if args.job in ("law_sync", "bill_sync", "bill_refresh", "ai_summary", "all"):
                 from app.notify.revalidate import trigger_revalidate

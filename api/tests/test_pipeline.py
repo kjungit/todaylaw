@@ -387,3 +387,47 @@ async def test_bill_refresh_updates_status_only(session, fixtures_dir):
     assert bill.status == BillStatus.passed
     logs_after = await session.scalar(select(func.count()).select_from(BillStatusLog))
     assert logs_after == logs_before + 1
+
+
+class _CountingSummarizer(StubSummarizer):
+    """호출 순서를 기록한다. quota 를 주면 그만큼 부른 뒤 '일일 한도 소진' 상태가 된다."""
+
+    def __init__(self, quota=None):
+        super().__init__()
+        self.seen: list[str] = []
+        self.quota = quota
+        self.exhausted = False
+
+    def summarize(self, ctx):
+        self.seen.append(ctx.target_id)
+        if self.quota is not None and len(self.seen) >= self.quota:
+            self.exhausted = True
+        return super().summarize(ctx)
+
+
+async def test_ai_summary_budget_and_order(session, fixtures_dir):
+    await law_sync(session, FixtureLawClient(fixtures_dir), RANGES)
+    await bill_sync(session, FixtureAssemblyClient(fixtures_dir))
+    summarizer = _CountingSummarizer()
+    result = await ai_summary(
+        session,
+        summarizer,
+        prompt_version=STUB_VERSION,
+        model="stub",
+        law_budget=2,
+        bill_budget=1,
+        today=date(2026, 9, 21),
+    )
+    laws, bills = summarizer.seen[:2], summarizer.seen[2:]
+    assert laws[0] == "901766"  # 9/21 시행 법률 중 바뀐 곳이 가장 많은 자동차관리법이 먼저
+    assert len(bills) == 1 and bills[0].startswith("PRC_")
+    assert result.upserted == 3
+
+
+async def test_ai_summary_stops_when_quota_exhausted(session, fixtures_dir):
+    await law_sync(session, FixtureLawClient(fixtures_dir), RANGES)
+    await bill_sync(session, FixtureAssemblyClient(fixtures_dir))
+    summarizer = _CountingSummarizer(quota=2)
+    result = await ai_summary(session, summarizer, prompt_version=STUB_VERSION, model="stub")
+    assert len(summarizer.seen) == 2  # 법령 2건 뒤 한도 소진 → 법안도 부르지 않는다
+    assert any("한도 소진" in n for n in result.notes)
