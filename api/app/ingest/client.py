@@ -31,6 +31,10 @@ class LawClient(Protocol):
         """신구법 비교 본문 — 구조문목록/신조문목록. `seq` 는 신구법일련번호."""
         ...
 
+    async def structure(self, law_id: str) -> dict[str, Any]:
+        """법령 체계도(lsStmd) — 상위·하위 법령 트리. 위계 매칭 검증용."""
+        ...
+
 
 @runtime_checkable
 class AssemblyClient(Protocol):

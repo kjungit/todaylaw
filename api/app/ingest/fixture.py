@@ -51,6 +51,13 @@ class FixtureLawClient:
     async def old_and_new_detail(self, seq: str) -> dict[str, Any]:
         return self._load(f"oldandnew_service_{seq}.json")
 
+    async def structure(self, law_id: str) -> dict[str, Any]:
+        path = self.base_dir / f"lsstmd_{law_id}.json"
+        if not path.exists():
+            # 체계도가 없는 법령 — 실응답도 상하위법이 빈 문자열로 온다.
+            return {"법령체계도": {"기본정보": {"법령ID": law_id}, "관련법령": "", "상하위법": ""}}
+        return self._load(path.name)
+
 
 class FixtureAssemblyClient:
     def __init__(self, base_dir: Path | None = None) -> None:

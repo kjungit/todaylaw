@@ -87,6 +87,20 @@ class LiveLawClient:
         response.raise_for_status()
         return response.json()
 
+    async def structure(self, law_id: str) -> dict[str, Any]:
+        # 실응답 확인: 루트 법령체계도 / 기본정보 · 관련법령 · 상하위법. 키는 법령ID.
+        response = await self._client.get(
+            "/lawService.do",
+            params={
+                "OC": self.settings.law_api_oc,
+                "target": "lsStmd",
+                "ID": law_id,
+                "type": "JSON",
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
     async def aclose(self) -> None:
         await self._client.aclose()
 
