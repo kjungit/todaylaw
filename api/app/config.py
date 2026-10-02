@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # 무료 티어로 쓸 수 있는 공급자 (aistudio.google.com)
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"
+    # 배치 1회에 AI 를 부를 최대 횟수. 비우면 제한 없음(유료). 무료 티어(하루 20건)는 15 + 5.
+    ai_law_budget: int | None = None
+    ai_bill_budget: int | None = None
 
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None
