@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     # --- 동작 모드 ---
     data_source: Literal["fixture", "live"] = "fixture"
-    ai_provider: Literal["stub", "claude"] = "stub"
+    ai_provider: Literal["stub", "claude", "gemini"] = "stub"
 
     # --- DB ---
     database_url: str = "postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw"
@@ -45,7 +45,10 @@ class Settings(BaseSettings):
 
     # --- AI ---
     anthropic_api_key: str | None = None
-    anthropic_model: str = "claude-sonnet-5"
+    anthropic_model: str = "claude-sonnet-5-5"
+    # 무료 티어로 쓸 수 있는 공급자 (aistudio.google.com)
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
 
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None
@@ -92,6 +95,11 @@ class Settings(BaseSettings):
         if self.ai_provider == "claude" and not self.anthropic_api_key:
             raise ValueError(
                 "AI_PROVIDER=claude 인데 ANTHROPIC_API_KEY 가 비어 있습니다. "
+                "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
+            )
+        if self.ai_provider == "gemini" and not self.gemini_api_key:
+            raise ValueError(
+                "AI_PROVIDER=gemini 인데 GEMINI_API_KEY 가 비어 있습니다. "
                 "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
             )
         if self.telegram_mode == "live":
