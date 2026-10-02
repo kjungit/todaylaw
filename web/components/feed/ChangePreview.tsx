@@ -1,6 +1,6 @@
-import { diffWordsWithSpace } from "diff";
 import { ArrowDown } from "lucide-react";
 
+import { wordDiff } from "@/lib/word-diff";
 import type { ChangeInfo } from "@/lib/types";
 
 /**
@@ -22,7 +22,7 @@ export function ChangePreview({ change }: { change: ChangeInfo }) {
   }
 
   const parts =
-    preview.before && preview.after ? diffWordsWithSpace(preview.before, preview.after) : null;
+    preview.before && preview.after ? wordDiff(preview.before, preview.after) : null;
 
   return (
     <div className="mt-2 overflow-hidden rounded-xl border border-border text-body">

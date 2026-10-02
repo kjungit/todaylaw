@@ -1,6 +1,6 @@
-import { diffWordsWithSpace } from "diff";
 import { Info } from "lucide-react";
 
+import { wordDiff } from "@/lib/word-diff";
 import type { DiffRow } from "@/lib/types";
 
 /**
@@ -51,7 +51,7 @@ function Pair({ before, after }: { before: string | null; after: string | null }
     );
   }
 
-  const parts = diffWordsWithSpace(before, after);
+  const parts = wordDiff(before, after);
   const changed = parts.filter((p) => p.added || p.removed).reduce((n, p) => n + p.value.length, 0);
   // 절반 넘게 바뀌면 단어별로 칠해도 읽기만 어려워진다 — 원문 그대로 + '전면 개정' 표시.
   const heavy = changed > (before.length + after.length) * 0.45;
