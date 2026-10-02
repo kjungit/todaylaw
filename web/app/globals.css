@@ -3,70 +3,82 @@
 @tailwind utilities;
 
 /* ===================================================================
-   컬러 토큰 — docs/06_디자인.md 2절
-   콘셉트: "관보를 오늘의 언어로". 브라운은 구조에만 쓰고,
-   상태 표시(발의/시행/예정/폐기)는 별도 색으로 분리한다.
+   컬러 토큰 — 피드 시안 (docs/06 "피드 시안" 절)
+   밝은 뉴트럴 + 포인트 1색. 브라운은 로고·강조에만 남긴다.
+   값은 "R G B" 채널로 둔다 → Tailwind 에서 bg-primary/90 같은 투명도가 동작한다.
+   기존 이름(bg/surface/text/muted/brand…)과 shadcn 이름(background/primary…)을 같은 값에 묶는다.
    =================================================================== */
 
 :root {
   color-scheme: light;
 
-  --bg: #fbf9f6;
-  --surface: #ffffff;
-  --surface-sunken: #f2ede6;
-  --border: #e3dace;
-  --text: #2a211b;
-  --text-muted: #6b5d52;
-  --brand: #6b4423;
-  --brand-soft: #efe4d7;
+  --bg: 255 255 255;
+  --surface: 255 255 255;
+  --surface-sunken: 245 245 244;
+  --border: 231 229 228;
+  --text: 17 17 17;
+  --text-muted: 107 107 107;
+  --brand: 139 90 43;
+  --brand-soft: 250 243 235;
+  --point: 37 99 235;
 
-  --status-proposed: #2f6f4e;
-  --status-effective: #1f5f8b;
-  --status-upcoming: #8a6d1f;
-  --status-discarded: #8b3a3a;
+  --status-proposed: 22 128 61;
+  --status-effective: 37 99 235;
+  --status-upcoming: 180 120 0;
+  --status-discarded: 185 28 28;
+
+  --diff-del-bg: 254 226 226;
+  --diff-del-fg: 153 27 27;
+  --diff-ins-bg: 220 252 231;
+  --diff-ins-fg: 22 101 52;
+
+  --radius: 0.75rem;
 }
 
 /* 시스템이 다크이고, 사용자가 라이트를 명시적으로 고르지 않았을 때 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-
-    --bg: #191512;
-    --surface: #231d18;
-    --surface-sunken: #141110;
-    --border: #3a302a;
-    --text: #ede6de;
-    --text-muted: #a2938a;
-    /* ★ 브라운(#6B4423)을 어두운 배경에 그대로 쓰면 진흙색이 된다.
-       브라운 팔레트의 가장 흔한 실패 지점. 다크에서는 앰버로 전환한다. */
-    --brand: #c9a227;
-    --brand-soft: #2e2519;
-
-    /* 다크에서는 채도를 낮추고 명도를 올려야 눈이 편하다 */
-    --status-proposed: #5fa37d;
-    --status-effective: #6ba8d4;
-    --status-upcoming: #d4b85f;
-    --status-discarded: #d48585;
+    --bg: 0 0 0;
+    --surface: 10 10 10;
+    --surface-sunken: 23 23 23;
+    --border: 38 38 38;
+    --text: 245 245 245;
+    --text-muted: 163 163 163;
+    --brand: 212 163 115;
+    --brand-soft: 41 31 22;
+    --point: 96 165 250;
+    --status-proposed: 74 222 128;
+    --status-effective: 96 165 250;
+    --status-upcoming: 250 204 21;
+    --status-discarded: 248 113 113;
+    --diff-del-bg: 69 10 10;
+    --diff-del-fg: 252 165 165;
+    --diff-ins-bg: 5 46 22;
+    --diff-ins-fg: 134 239 172;
   }
 }
 
 /* 사용자가 다크를 명시적으로 고른 경우 */
 :root[data-theme="dark"] {
   color-scheme: dark;
-
-  --bg: #191512;
-  --surface: #231d18;
-  --surface-sunken: #141110;
-  --border: #3a302a;
-  --text: #ede6de;
-  --text-muted: #a2938a;
-  --brand: #c9a227;
-  --brand-soft: #2e2519;
-
-  --status-proposed: #5fa37d;
-  --status-effective: #6ba8d4;
-  --status-upcoming: #d4b85f;
-  --status-discarded: #d48585;
+  --bg: 0 0 0;
+  --surface: 10 10 10;
+  --surface-sunken: 23 23 23;
+  --border: 38 38 38;
+  --text: 245 245 245;
+  --text-muted: 163 163 163;
+  --brand: 212 163 115;
+  --brand-soft: 41 31 22;
+  --point: 96 165 250;
+  --status-proposed: 74 222 128;
+  --status-effective: 96 165 250;
+  --status-upcoming: 250 204 21;
+  --status-discarded: 248 113 113;
+  --diff-del-bg: 69 10 10;
+  --diff-del-fg: 252 165 165;
+  --diff-ins-bg: 5 46 22;
+  --diff-ins-fg: 134 239 172;
 }
 
 @layer base {
@@ -75,12 +87,12 @@
   }
 
   body {
-    background-color: var(--bg);
-    color: var(--text);
+    background-color: rgb(var(--bg));
+    color: rgb(var(--text));
     font-family:
       "Pretendard Variable", Pretendard, system-ui, -apple-system, sans-serif;
     /* 한글은 라틴보다 행간 여유가 필요하다 */
-    line-height: 1.7;
+    line-height: 1.6;
   }
 
   /* 법령명은 한자어가 길어서 단어 중간에서 잘리면 읽기 어렵다 */
@@ -95,30 +107,43 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--brand);
+    outline: 2px solid rgb(var(--point));
     outline-offset: 2px;
   }
 }
 
 @layer components {
-  /* AI 생성 영역: 함몰 배경 + 좌측 보더.
-     뱃지·아이콘으로 강조하지 않는다 — 매 카드마다 반복되면 시각적 소음이 된다. */
+  /* AI 생성 영역: 함몰 배경 + 좌측 보더 */
   .ai-block {
-    background-color: var(--surface-sunken);
-    border-left: 2px solid var(--brand);
+    background-color: rgb(var(--surface-sunken));
+    border-left: 2px solid rgb(var(--brand));
     padding: 0.75rem 0.875rem;
     border-radius: 0 0.375rem 0.375rem 0;
   }
 
-  /* 카드는 그림자 대신 1px 보더. 목록이 길어서 그림자를 쓰면 화면이 지저분해진다. */
   .card {
-    background-color: var(--surface);
-    border: 1px solid var(--border);
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--border));
     border-radius: 0.75rem;
+  }
+
+  /* 비교표 글자 단위 하이라이트 */
+  .diff-del {
+    background-color: rgb(var(--diff-del-bg));
+    color: rgb(var(--diff-del-fg));
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+    border-radius: 0.2rem;
+  }
+  .diff-ins {
+    background-color: rgb(var(--diff-ins-bg));
+    color: rgb(var(--diff-ins-fg));
+    border-radius: 0.2rem;
+    font-weight: 600;
   }
 }
 
-/* 모션은 사용자 동작에 대한 응답에만. 카드 등장 애니메이션은 넣지 않는다. */
+/* 모션은 사용자 동작에 대한 응답에만 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

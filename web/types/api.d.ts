@@ -395,6 +395,9 @@ export interface components {
              *     }
              */
             reactions: components["schemas"]["ReactionCounts"];
+            lead?: components["schemas"]["BillLead"] | null;
+            /** Reason Preview */
+            reason_preview?: string | null;
             /**
              * Proposers
              * @default []
@@ -453,6 +456,21 @@ export interface components {
              *     }
              */
             reactions: components["schemas"]["ReactionCounts"];
+            lead?: components["schemas"]["BillLead"] | null;
+            /** Reason Preview */
+            reason_preview?: string | null;
+        };
+        /**
+         * BillLead
+         * @description 피드 게시물 머리 — 대표발의자와 정당 (발의자 명단에서).
+         */
+        BillLead: {
+            /** Name */
+            name: string;
+            /** Party */
+            party?: string | null;
+            /** Count */
+            count: number;
         };
         /**
          * BillStatus
@@ -490,6 +508,26 @@ export interface components {
             total: number;
             /** Days */
             days: components["schemas"]["CalendarDay"][];
+        };
+        /**
+         * ChangeInfo
+         * @description 이 버전에서 바뀐 곳 — 피드 게시물 본문. AI 요약이 없어도 무엇이 바뀌는지 보여준다.
+         */
+        ChangeInfo: {
+            /** Count */
+            count: number;
+            source?: components["schemas"]["DiffSource"] | null;
+            preview?: components["schemas"]["ChangePreview"] | null;
+        };
+        /**
+         * ChangePreview
+         * @description 바뀐 구간만 잘라낸 발췌 (피드 본문). 원문 그대로이므로 사실 데이터다.
+         */
+        ChangePreview: {
+            /** Before */
+            before?: string | null;
+            /** After */
+            after?: string | null;
         };
         /**
          * ChangeType
@@ -556,6 +594,21 @@ export interface components {
          */
         ItemType: "bill" | "law";
         /**
+         * LawBundle
+         * @description 한 게시물로 묶는 정비성 개정 — 하루 수백 건이 쏟아지는 날 피드가 묻히지 않게.
+         */
+        LawBundle: {
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["LawItem"][];
+        };
+        /**
          * LawDay
          * @description 하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령·직제는 접는다 (docs/06 4절).
          */
@@ -577,6 +630,16 @@ export interface components {
              * @default []
              */
             folded: components["schemas"]["LawItem"][];
+            /**
+             * Posts
+             * @default []
+             */
+            posts: components["schemas"]["LawPost"][];
+            /**
+             * Bundles
+             * @default []
+             */
+            bundles: components["schemas"]["LawBundle"][];
         };
         /** LawDetail */
         LawDetail: {
@@ -592,6 +655,7 @@ export interface components {
              */
             reactions: components["schemas"]["ReactionCounts"];
             parent?: components["schemas"]["ParentRef"] | null;
+            change?: components["schemas"]["ChangeInfo"] | null;
             /**
              * Diff
              * @default []
@@ -678,6 +742,19 @@ export interface components {
              */
             reactions: components["schemas"]["ReactionCounts"];
             parent?: components["schemas"]["ParentRef"] | null;
+            change?: components["schemas"]["ChangeInfo"] | null;
+        };
+        /**
+         * LawPost
+         * @description 피드 게시물 1개 — 법령 + 같은 날 시행되는 하위법령(스레드 답글).
+         */
+        LawPost: {
+            item: components["schemas"]["LawItem"];
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["LawItem"][];
         };
         /**
          * LawRelation

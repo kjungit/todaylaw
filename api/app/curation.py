@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from app.schemas.items import LawItem
+from app.schemas.items import LawBundle, LawItem, LawPost
 
 
 def is_organization_rule(item: LawItem) -> bool:
@@ -35,3 +35,130 @@ def split_day(items: list[LawItem]) -> tuple[list[LawItem], list[LawItem]]:
     # 법률을 위로. 같은 그룹 안에서는 입력 순서를 유지한다(stable sort).
     main.sort(key=lambda item: item.fact.law_type != "법률")
     return main, folded
+
+
+# --- 피드 ---------------------------------------------------------------------
+
+OTHER_AMENDMENT = "타법개정"
+_REVISION_RANK = {"제정": 0, "전부개정": 1, "일부개정": 2}
+
+
+def build_feed(items: list[LawItem]) -> tuple[list[LawPost], list[LawBundle]]:
+    """하루치 목록 → 피드 게시물 + 묶음.
+
+    · 하위법령은 같은 날 모법 게시물의 답글(children)로 붙인다.
+    · 타법개정(다른 법이 바뀌며 명칭 등만 정비)은 게시물 하나로 묶는다. 하루 178건이 몰리기도 한다.
+    · 직제 규정도 묶는다.
+    · 게시물 순서: 법률 → 제정·전부개정 → 바뀐 곳이 많은 순.
+    """
+    main, folded = split_day(items)
+    by_id: dict[str, LawPost] = {}
+    posts: list[LawPost] = []
+    amendments: list[LawItem] = []
+    organization: list[LawItem] = []
+
+    for item in main:
+        if item.fact.revision_type == OTHER_AMENDMENT:
+            amendments.append(item)
+            continue
+        post = LawPost(item=item)
+        posts.append(post)
+        by_id[item.fact.law_id] = post
+
+    bundled = {i.fact.law_id: amendments for i in amendments}
+    for item in folded:
+        if is_organization_rule(item):
+            organization.append(item)
+            continue
+        parent_id = item.parent.law_id if item.parent else None
+        if parent_id in by_id:
+            by_id[parent_id].children.append(item)
+        elif parent_id in bundled:
+            bundled[parent_id].append(item)  # 모법이 타법개정이면 하위법령도 같은 묶음
+        else:
+            post = LawPost(item=item)
+            posts.append(post)
+            by_id[item.fact.law_id] = post
+
+    posts.sort(key=_post_rank)
+    bundles: list[LawBundle] = []
+    if amendments:
+        bundles.append(
+            LawBundle(
+                kind="other_amendment",
+                title=f"다른 법 개정에 따른 정비 {len(amendments)}건",
+                items=amendments,
+            )
+        )
+    if organization:
+        bundles.append(
+            LawBundle(
+                kind="organization",
+                title=f"직제·조직 개편 {len(organization)}건",
+                items=organization,
+            )
+        )
+    return posts, bundles
+
+
+def _post_rank(post: LawPost) -> tuple[int, int, int]:
+    fact = post.item.fact
+    change = post.item.change.count if post.item.change else 0
+    return (
+        fact.law_type != "법률",
+        _REVISION_RANK.get(fact.revision_type or "", 3),
+        -change,
+    )
+
+
+FRAGMENT_CONTEXT = 18  # 바뀐 구간 앞뒤로 남길 글자 수
+FRAGMENT_MAX = 90
+
+
+def diff_fragment(before: str | None, after: str | None) -> tuple[str | None, str | None]:
+    """바뀐 구간만 남긴다 — '제3조(…) ①누구든지 …「형사소송법」…' 에서 공통 앞뒤를 걷어낸다.
+
+    앞뒤로 FRAGMENT_CONTEXT 글자를 남기고, 잘린 쪽에는 '…' 를 붙인다.
+    신설(before 없음)·삭제(after 없음)는 있는 쪽 앞부분만.
+    """
+    if not before or not after:
+        return _clip(before), _clip(after)
+    start = 0
+    limit = min(len(before), len(after))
+    while start < limit and before[start] == after[start]:
+        start += 1
+    end = 0
+    while (
+        end < limit - start
+        and before[len(before) - 1 - end] == after[len(after) - 1 - end]
+    ):
+        end += 1
+    lo = _word_start(before, max(0, start - FRAGMENT_CONTEXT), start)
+    return (
+        _window(before, lo, len(before) - end + FRAGMENT_CONTEXT),
+        _window(after, lo, len(after) - end + FRAGMENT_CONTEXT),
+    )
+
+
+def _word_start(text: str, lo: int, limit: int) -> int:
+    """단어 중간에서 시작하지 않도록 lo 를 다음 공백 뒤로 민다 (바뀐 지점 limit 은 넘지 않는다)."""
+    if lo == 0 or text[lo - 1].isspace():
+        return lo
+    space = text.find(" ", lo, limit)
+    return space + 1 if space != -1 else lo
+
+
+def _window(text: str, lo: int, hi: int) -> str:
+    hi = min(len(text), hi)
+    piece = text[lo:hi].strip()
+    if len(piece) > FRAGMENT_MAX:
+        piece = piece[:FRAGMENT_MAX].rstrip()
+        hi = len(text) + 1  # 뒤를 잘랐다
+    return ("…" if lo > 0 else "") + piece + ("…" if hi < len(text) else "")
+
+
+def _clip(text: str | None) -> str | None:
+    if not text:
+        return None
+    text = text.strip()
+    return text if len(text) <= FRAGMENT_MAX else text[:FRAGMENT_MAX].rstrip() + "…"

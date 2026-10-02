@@ -263,3 +263,23 @@ async def test_range_is_bounded(client):
     params = {"from": "2026-01-01", "to": "2026-12-31"}
     resp = await client.get("/api/laws/effective", params=params)
     assert resp.status_code == 400
+
+
+async def test_day_feed_shape(client):
+    body = (await client.get("/api/laws/day", params={"date": "2026-09-21"})).json()
+    posts = {p["item"]["fact"]["law_id"]: p for p in body["posts"]}
+    parent = posts["901766"]
+    assert [c["fact"]["law_id"] for c in parent["children"]] == ["905766"]
+    change = parent["item"]["change"]
+    assert change["count"] >= 1 and change["source"] == "api"
+    assert change["preview"]["after"]
+    assert any(b["kind"] == "organization" for b in body["bundles"])
+
+
+async def test_bill_feed_lead(client):
+    bills = (await client.get("/api/bills/grouped", params={"period": "month"})).json()
+    items = [i for g in bills for i in g["items"]]
+    by_id = {i["fact"]["bill_id"]: i for i in items}
+    if "PRC_A2B6C0D1E2F3" in by_id:  # 픽스처 날짜가 이번 달일 때만
+        lead = by_id["PRC_A2B6C0D1E2F3"]["lead"]
+        assert lead == {"name": "홍길동", "party": "가나당", "count": 3}

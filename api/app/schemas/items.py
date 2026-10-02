@@ -128,6 +128,21 @@ class ParentRef(BaseModel):
     effective_date: date | None = None
 
 
+class ChangePreview(BaseModel):
+    """바뀐 구간만 잘라낸 발췌 (피드 본문). 원문 그대로이므로 사실 데이터다."""
+
+    before: str | None = None  # 신설이면 null
+    after: str | None = None  # 삭제면 null
+
+
+class ChangeInfo(BaseModel):
+    """이 버전에서 바뀐 곳 — 피드 게시물 본문. AI 요약이 없어도 무엇이 바뀌는지 보여준다."""
+
+    count: int  # 비교표 행 수 (조·항·호 단위)
+    source: DiffSource | None = None  # api: 신구법 비교 / raw: 개정문 원문
+    preview: ChangePreview | None = None
+
+
 class LawItem(BaseModel):
     type: ItemType = ItemType.law
     fact: LawFact
@@ -135,6 +150,22 @@ class LawItem(BaseModel):
     reactions: ReactionCounts = ReactionCounts()
     # 하위법령이면 모법. 법률이거나 매칭 실패면 null.
     parent: ParentRef | None = None
+    change: ChangeInfo | None = None
+
+
+class LawPost(BaseModel):
+    """피드 게시물 1개 — 법령 + 같은 날 시행되는 하위법령(스레드 답글)."""
+
+    item: LawItem
+    children: list[LawItem] = []
+
+
+class LawBundle(BaseModel):
+    """한 게시물로 묶는 정비성 개정 — 하루 수백 건이 쏟아지는 날 피드가 묻히지 않게."""
+
+    kind: str  # other_amendment(타법개정) | organization(직제)
+    title: str
+    items: list[LawItem] = []
 
 
 class LawDay(BaseModel):
@@ -144,6 +175,9 @@ class LawDay(BaseModel):
     total: int
     main: list[LawItem] = []
     folded: list[LawItem] = []
+    # 피드형 화면용 — main/folded 와 같은 항목을 게시물·묶음 단위로 다시 짠 것
+    posts: list[LawPost] = []
+    bundles: list[LawBundle] = []
 
 
 class Shortcut(BaseModel):
@@ -154,11 +188,21 @@ class Shortcut(BaseModel):
     count: int
 
 
+class BillLead(BaseModel):
+    """피드 게시물 머리 — 대표발의자와 정당 (발의자 명단에서)."""
+
+    name: str
+    party: str | None = None
+    count: int  # 대표 + 공동 발의자 수
+
+
 class BillItem(BaseModel):
     type: ItemType = ItemType.bill
     fact: BillFact
     ai: AIFields | None = None
     reactions: ReactionCounts = ReactionCounts()
+    lead: BillLead | None = None  # 의원 발의만. 정부·위원장 제출은 fact.proposer 로 표시
+    reason_preview: str | None = None  # 제안이유 앞부분 (원문 발췌)
 
 
 class LawDetail(LawItem):

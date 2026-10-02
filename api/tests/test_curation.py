@@ -57,3 +57,60 @@ def test_laws_come_first_and_order_is_stable():
         ]
     )
     assert _ids(main) == ["L1", "L2", "R1", "R2"]
+
+
+# --- 피드 ---------------------------------------------------------------------
+
+from app.curation import build_feed, diff_fragment  # noqa: E402
+from app.schemas.items import ChangeInfo  # noqa: E402
+
+
+def _rev(item: LawItem, revision: str, changes: int = 0) -> LawItem:
+    item.fact.revision_type = revision
+    item.change = ChangeInfo(count=changes) if changes else None
+    return item
+
+
+def test_feed_threads_bundles_and_order():
+    items = [
+        _rev(_item("A", "검사징계법", "법률"), "일부개정", 3),
+        _rev(_item("B", "검찰청법", "법률"), "타법개정"),
+        _rev(_item("C", "통신비밀보호법", "법률"), "일부개정", 46),
+        _rev(_item("D", "통신비밀보호법 시행령", "대통령령", "C"), "일부개정"),
+        _rev(_item("E", "검찰청법 시행령", "대통령령", "B"), "타법개정"),
+        _rev(_item("F", "법제처 직제", "대통령령"), "일부개정"),
+        _rev(_item("G", "새 법", "법률"), "제정"),
+    ]
+    posts, bundles = build_feed(items)
+    # 법률 → 제정 먼저 → 바뀐 곳 많은 순
+    assert [p.item.fact.law_id for p in posts] == ["G", "C", "A"]
+    assert [c.fact.law_id for c in posts[1].children] == ["D"]  # 하위법령은 답글
+    kinds = {b.kind: _ids(b.items) for b in bundles}
+    assert kinds["other_amendment"] == ["B", "E"]  # 모법이 타법개정이면 하위법령도 묶음
+    assert kinds["organization"] == ["F"]
+
+
+def test_diff_fragment_keeps_only_changed_span():
+    head = "제18조(압수물건의 인계) ① 지방국세청장은 압수목록을 첨부하여 "
+    before = head + "검사에게 인계하여야 한다."
+    after = head + "사법경찰관에게 인계하여야 한다."
+    b, a = diff_fragment(before, after)
+    assert "검사에게" in b and "사법경찰관에게" in a
+    assert b.startswith("…") and not b.startswith("…제18조")
+    assert len(a) < len(after)
+
+
+def test_diff_fragment_insert_and_delete():
+    assert diff_fragment(None, "② 신설 조항") == (None, "② 신설 조항")
+    assert diff_fragment("삭제될 조항", None) == ("삭제될 조항", None)
+    long = "가" * 200
+    assert diff_fragment(None, long)[1].endswith("…")
+
+
+def test_diff_fragment_starts_at_word_boundary():
+    head = "제3조(통신 및 대화비밀의 보호) ①누구든지 이 법과 "
+    before = head + "형사소송법 또는 군사법원법의 규정에 의하지"
+    after = head + "「형사소송법」, 「군사법원법」에 따르지"
+    b, a = diff_fragment(before, after)
+    assert b.startswith("…") and b[1] != "밀"  # '…밀의 보호)' 처럼 단어 중간에서 시작하지 않는다
+    assert a.split()[0].lstrip("…") in before

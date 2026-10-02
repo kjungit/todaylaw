@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
-from app.curation import split_day
+from app.curation import build_feed, split_day
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
 from app.schemas.items import DateGroup, DeptOut, LawDay, LawDetail, LawItem, Shortcut
@@ -33,7 +33,10 @@ async def day(
     target = date_ or date.today()
     items = await queries.laws_effective_between(session, target, target, dept_code=dept)
     main, folded = split_day(items)
-    return LawDay(date=target, total=len(items), main=main, folded=folded)
+    posts, bundles = build_feed(items)
+    return LawDay(
+        date=target, total=len(items), main=main, folded=folded, posts=posts, bundles=bundles
+    )
 
 
 # 홈 바로가기: 오늘 / 3일 후 / 일주일 후 (docs/06 4절)

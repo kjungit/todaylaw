@@ -7,11 +7,13 @@ AI 요약은 `ai_summaries` 에서 **LEFT JOIN** 으로 붙인다. 없으면 `ai
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.curation import diff_fragment
 from app.models import (
     AISummary,
     ArticleDiff,
@@ -29,7 +31,10 @@ from app.schemas.items import (
     BillDetail,
     BillFact,
     BillItem,
+    BillLead,
     BillTimelineEntry,
+    ChangeInfo,
+    ChangePreview,
     DiffRow,
     LawDetail,
     LawFact,
@@ -117,10 +122,48 @@ async def laws_effective_between(
     if dept_code:
         # 공동 소관은 "1290000,1451000" 처럼 이어져 온다 — 그중 하나만 맞아도 포함.
         stmt = stmt.where(func.concat(",", Law.dept_code, ",").contains(f",{dept_code},"))
-    rows = await session.execute(stmt)
+    rows = (await session.execute(stmt)).all()
     items = [_to_law_item(*row) for row in rows]
     await _attach_parents(session, items)
+    await _attach_changes(session, items, [row[0].id for row in rows])
     return items
+
+
+async def _attach_changes(
+    session: AsyncSession, items: list[LawItem], version_ids: list[int]
+) -> None:
+    """피드 본문 — 버전별 비교표 행 수와 첫 행의 바뀐 구간 (쿼리 2회)."""
+    if not version_ids:
+        return
+    counts = dict(
+        (
+            await session.execute(
+                select(ArticleDiff.law_version_id, func.count())
+                .where(ArticleDiff.law_version_id.in_(version_ids))
+                .group_by(ArticleDiff.law_version_id)
+            )
+        ).all()
+    )
+    firsts = (
+        await session.execute(
+            select(ArticleDiff)
+            .where(ArticleDiff.law_version_id.in_(version_ids))
+            .distinct(ArticleDiff.law_version_id)
+            .order_by(ArticleDiff.law_version_id, ArticleDiff.ordering)
+        )
+    ).scalars()
+    first_by_version = {d.law_version_id: d for d in firsts}
+    for item, version_id in zip(items, version_ids, strict=True):
+        count = counts.get(version_id, 0)
+        if not count:
+            continue
+        first = first_by_version[version_id]
+        if first.source == DiffSource.raw:
+            preview = ChangePreview(after=diff_fragment(None, first.raw_clause)[1])
+        else:
+            before, after = diff_fragment(first.before_text, first.after_text)
+            preview = ChangePreview(before=before, after=after)
+        item.change = ChangeInfo(count=count, source=first.source, preview=preview)
 
 
 def _latest_effective():
@@ -298,7 +341,15 @@ def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
         ),
         ai=_ai_fields(summary),
         reactions=_counts(counts),
+        reason_preview=_reason_preview(bill.proposal_reason),
     )
+
+
+def _reason_preview(text: str | None) -> str | None:
+    if not text:
+        return None
+    flat = _REASON_HEAD.sub("", " ".join(text.split()))
+    return flat if len(flat) <= REASON_PREVIEW else flat[:REASON_PREVIEW].rstrip() + "…"
 
 
 async def bills_proposed_between(
@@ -310,7 +361,33 @@ async def bills_proposed_between(
         .where(Bill.propose_date.between(start, end))
         .order_by(Bill.propose_date.desc(), Bill.bill_no.desc())
     )
-    return [_to_bill_item(*row) for row in rows]
+    items = [_to_bill_item(*row) for row in rows]
+    await _attach_leads(session, items)
+    return items
+
+
+REASON_PREVIEW = 160
+# 본문 앞의 "제안이유 및 주요내용" / "제안이유" 제목은 미리보기에서 뗀다
+_REASON_HEAD = re.compile(r"^\s*제안\s*이유(\s*및\s*주요\s*내용)?\s*")
+
+
+async def _attach_leads(session: AsyncSession, items: list[BillItem]) -> None:
+    """피드 머리 — 대표발의자·정당·발의자 수 (쿼리 1회)."""
+    ids = [item.fact.bill_id for item in items]
+    if not ids:
+        return
+    rows = await session.execute(
+        select(BillProposer).where(BillProposer.bill_id.in_(ids)).order_by(BillProposer.id)
+    )
+    groups: dict[str, list[BillProposer]] = {}
+    for proposer in rows.scalars():
+        groups.setdefault(proposer.bill_id, []).append(proposer)
+    for item in items:
+        group = groups.get(item.fact.bill_id)
+        if not group:
+            continue
+        lead = next((p for p in group if p.is_primary), group[0])
+        item.lead = BillLead(name=lead.member_name, party=lead.party, count=len(group))
 
 
 async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
