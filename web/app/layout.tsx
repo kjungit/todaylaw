@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
-import { THEME_INIT_SCRIPT, ThemeToggle } from "@/components/ThemeToggle";
+import { MobileTabBar, MobileTopBar, SideRail } from "@/components/feed/SideRail";
+import { THEME_INIT_SCRIPT } from "@/components/ThemeToggle";
 
 import "./globals.css";
 
@@ -33,29 +33,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="min-h-dvh bg-bg text-text antialiased">
-        <header className="sticky top-0 z-10 border-b border-border bg-bg/90 backdrop-blur">
-          <div className="mx-auto flex max-w-content items-center gap-3 px-4 py-2">
-            <Link href="/" className="text-title text-brand">
-              오늘의 법
-            </Link>
-            <nav className="ml-4 flex gap-4 text-caption text-muted">
-              <Link href="/" className="hover:text-text">
-                홈
-              </Link>
-              <Link href="/calendar" className="hover:text-text">
-                캘린더
-              </Link>
-              <Link href="/bills" className="hover:text-text">
-                발의 법안
-              </Link>
-            </nav>
-            <div className="ml-auto">
-              <ThemeToggle />
-            </div>
+        {/* X 스타일 3단: 왼쪽 레일 · 가운데 피드 · 오른쪽 사이드바(페이지가 그린다) */}
+        <div className="mx-auto flex max-w-[1280px] justify-center">
+          <SideRail />
+          <div className="min-w-0 flex-1 pb-20 sm:pb-0">
+            <MobileTopBar />
+            {children}
           </div>
-        </header>
-
-        <main className="mx-auto max-w-content px-4 pb-12 pt-6">{children}</main>
+        </div>
+        <MobileTabBar />
       </body>
     </html>
   );

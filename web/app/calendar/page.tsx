@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { Columns } from "@/components/feed/Columns";
+import { DetailHeader } from "@/components/feed/DetailHeader";
 import { ItemCard } from "@/components/ItemCard";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader } from "@/lib/format";
@@ -31,7 +33,9 @@ export default async function CalendarPage({
   const next = shift(year, month, 1);
 
   return (
-    <>
+    <Columns>
+      <DetailHeader title="캘린더" backHref="/" />
+      <div className="px-4 py-4">
       <header className="flex items-baseline gap-3">
         <h1 className="text-display sm:text-display-lg">
           {year}년 {month}월 시행
@@ -84,7 +88,8 @@ export default async function CalendarPage({
           ))}
         </div>
       )}
-    </>
+      </div>
+    </Columns>
   );
 }
 

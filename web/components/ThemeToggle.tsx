@@ -1,5 +1,6 @@
 "use client";
 
+import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type Theme = "light" | "dark";
@@ -38,11 +39,11 @@ export function ThemeToggle() {
       type="button"
       onClick={toggle}
       // 터치 타겟 최소 44×44px
-      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-text"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-text"
       aria-label={theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
       title={theme === "dark" ? "라이트 모드" : "다크 모드"}
     >
-      {theme === "dark" ? "☀" : "☾"}
+      {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
     </button>
   );
 }

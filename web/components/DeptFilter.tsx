@@ -6,7 +6,15 @@ import { usePathname, useSearchParams } from "next/navigation";
 import type { DeptOut } from "@/lib/types";
 
 /** 부처별 필터. 검색이 없는 대신 탐색 동선을 제공한다. */
-export function DeptFilter({ depts, selected }: { depts: DeptOut[]; selected?: string }) {
+export function DeptFilter({
+  depts,
+  selected,
+  showTitle = true,
+}: {
+  depts: DeptOut[];
+  selected?: string;
+  showTitle?: boolean;
+}) {
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -19,7 +27,7 @@ export function DeptFilter({ depts, selected }: { depts: DeptOut[]; selected?: s
 
   return (
     <nav aria-label="소관부처">
-      <h2 className="text-caption text-muted">부처별</h2>
+      {showTitle && <h2 className="text-caption text-muted">부처별</h2>}
       <ul className="mt-2 space-y-0.5">
         <li>
           <Link href={href(null)} className={linkClass(!selected)}>

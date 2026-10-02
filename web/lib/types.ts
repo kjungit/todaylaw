@@ -30,6 +30,10 @@ export type DeptOut = S["DeptOut"];
 export type ReactionOut = S["ReactionOut"];
 export type SyncHealth = S["SyncHealth"];
 export type BillStatus = S["BillStatus"];
+export type LawPostData = S["LawPost"];
+export type LawBundle = S["LawBundle"];
+export type ChangeInfo = S["ChangeInfo"];
+export type BillLead = S["BillLead"];
 
 export type AnyItem = LawItem | BillItem;
 

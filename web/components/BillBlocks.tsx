@@ -1,4 +1,7 @@
+import { Circle, CircleCheck, CircleSlash } from "lucide-react";
+
 import { billStatusView, formatDot } from "@/lib/format";
+import { partyColor } from "@/lib/party";
 import type { BillFact, BillStatus, BillTimelineEntry, ProposerOut } from "@/lib/types";
 
 const CO_PREVIEW = 5;
@@ -45,7 +48,14 @@ export function ProposerBlock({
         {primary.map((p) => (
           <div key={p.member_name} className="card flex items-baseline gap-3 px-4 py-3">
             <span className="text-body font-bold">{p.member_name}</span>
-            {p.party && <span className="text-micro text-muted">{p.party}</span>}
+            {p.party && (
+              <span
+                className="rounded px-1.5 text-[11px] font-semibold text-white"
+                style={{ backgroundColor: partyColor(p.party) }}
+              >
+                {p.party}
+              </span>
+            )}
             <span className="ml-auto rounded-full border border-border px-2 py-0.5 text-micro text-muted">
               대표발의
             </span>
@@ -72,7 +82,13 @@ export function ProposerBlock({
             {co.map((p) => (
               <li key={p.member_name} className="text-body">
                 {p.member_name}
-                {p.party && <span className="ml-1 text-micro text-muted">{p.party}</span>}
+                {p.party && (
+                  <span
+                    className="ml-1 inline-block h-2 w-2 rounded-full align-middle"
+                    style={{ backgroundColor: partyColor(p.party) }}
+                    title={p.party}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -117,9 +133,11 @@ export function BillTimeline({
       <ol className="mt-3 space-y-2">
         {steps.map((step) => (
           <li key={step.label} className="flex items-baseline gap-3 text-body">
-            <span aria-hidden className={step.reached ? "text-brand" : "text-muted"}>
-              {step.reached ? "●" : "○"}
-            </span>
+            {step.reached ? (
+              <CircleCheck aria-hidden className="h-4 w-4 shrink-0 translate-y-0.5 text-point" />
+            ) : (
+              <Circle aria-hidden className="h-4 w-4 shrink-0 translate-y-0.5 text-muted" />
+            )}
             {step.date && (
               <time className="tnum w-24 text-caption text-muted" dateTime={step.date}>
                 {formatDot(step.date)}
@@ -130,9 +148,7 @@ export function BillTimeline({
         ))}
         {ENDED.includes(fact.status) && (
           <li className="flex items-baseline gap-3 text-body">
-            <span aria-hidden className="text-muted">
-              ■
-            </span>
+            <CircleSlash aria-hidden className="h-4 w-4 shrink-0 translate-y-0.5 text-muted" />
             {fact.proc_date && (
               <time className="tnum w-24 text-caption text-muted" dateTime={fact.proc_date}>
                 {formatDot(fact.proc_date)}
