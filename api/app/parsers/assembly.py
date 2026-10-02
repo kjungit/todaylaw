@@ -98,7 +98,8 @@ def _find_container(payload: dict[str, Any]) -> list | None:
 
 # --- 처리결과 → 내부 상태 매핑 ---------------------------------------------
 # 원본 문자열은 bills.raw_proc_result 에 **그대로 보존**한다. 매핑이 틀려도 사후 재매핑이 가능하다.
-# 실응답 값(22대 최근 1,000건): 원안가결 · 수정가결 · 대안반영폐기 · 철회. 나머지는 이전 대수 값.
+# 실응답 값(22대 전체 21,175건): 대안반영폐기 4,419 · 원안/수정가결 1,734 · 철회 168 ·
+# 수정안반영폐기 39 · 임기만료폐기 4 · 부결 3. 나머지(공포 등)는 대비용.
 _STATUS_MAP: dict[str, BillStatus] = {
     "원안가결": BillStatus.passed,
     "수정가결": BillStatus.passed,
@@ -106,6 +107,7 @@ _STATUS_MAP: dict[str, BillStatus] = {
     "부결": BillStatus.rejected,
     # 다른 법안에 흡수된 것이므로 '실패'가 아니다. UI 문구도 따로 쓴다.
     "대안반영폐기": BillStatus.alternative,
+    "수정안반영폐기": BillStatus.alternative,  # 수정안에 흡수 — 대안반영폐기와 같은 성격
     "임기만료폐기": BillStatus.discarded,
     "폐기": BillStatus.discarded,
     "철회": BillStatus.withdrawn,

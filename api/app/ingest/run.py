@@ -2,6 +2,7 @@
 
     uv run python -m app.ingest.run --job law_sync
     uv run python -m app.ingest.run --job bill_sync
+    uv run python -m app.ingest.run --job bill_refresh      # 주 1회 — 지난 의안 상태 갱신
     uv run python -m app.ingest.run --job ai_summary
     uv run python -m app.ingest.run --job all
     uv run python -m app.ingest.run --job telegram_digest   # all 에 포함되지 않음 (08:00 별도 실행)
@@ -23,6 +24,7 @@ from app.ingest.factory import make_assembly_client, make_law_client
 from app.ingest.jobs import (
     JobResult,
     ai_summary,
+    bill_refresh,
     bill_sync,
     default_bill_since,
     default_law_ranges,
@@ -53,7 +55,7 @@ async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="오늘의 법 수집 배치")
     parser.add_argument(
         "--job",
-        choices=["law_sync", "bill_sync", "ai_summary", "all", "telegram_digest"],
+        choices=["law_sync", "bill_sync", "bill_refresh", "ai_summary", "all", "telegram_digest"],
         default="all",
     )
     parser.add_argument(
@@ -97,7 +99,7 @@ async def main(argv: list[str] | None = None) -> int:
     law_client = assembly_client = None
     try:
         async with SessionLocal() as session:
-            writes = args.job in ("law_sync", "bill_sync", "all")
+            writes = args.job in ("law_sync", "bill_sync", "bill_refresh", "all")
             if writes and settings.data_source == "fixture" and not args.force:
                 if await live_data_present(session):
                     print(
@@ -116,6 +118,11 @@ async def main(argv: list[str] | None = None) -> int:
                 since = _bill_since(args.since, settings)
                 _report("bill_sync", await bill_sync(session, assembly_client, since))
 
+            # 주 1회 — 지난 의안의 가결·폐기 반영. 'all' 에는 넣지 않는다(호출 22회).
+            if args.job == "bill_refresh":
+                assembly_client = make_assembly_client(settings)
+                _report("bill_refresh", await bill_refresh(session, assembly_client))
+
             if args.job in ("ai_summary", "all"):
                 summarizer = make_summarizer(settings)
                 prompt_version, model = summarizer_meta(settings)
@@ -126,7 +133,7 @@ async def main(argv: list[str] | None = None) -> int:
                     ),
                 )
             # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.
-            if args.job in ("law_sync", "bill_sync", "ai_summary", "all"):
+            if args.job in ("law_sync", "bill_sync", "bill_refresh", "ai_summary", "all"):
                 from app.notify.revalidate import trigger_revalidate
 
                 if await trigger_revalidate(settings):

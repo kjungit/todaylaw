@@ -61,6 +61,7 @@ def test_service_name_is_not_hardcoded():
         ("부결", BillStatus.rejected),
         # 다른 법안에 흡수된 것 — '실패'가 아니므로 discarded 와 구분해야 한다
         ("대안반영폐기", BillStatus.alternative),
+        ("수정안반영폐기", BillStatus.alternative),
         ("임기만료폐기", BillStatus.discarded),
         ("철회", BillStatus.withdrawn),
         ("공포", BillStatus.promulgated),

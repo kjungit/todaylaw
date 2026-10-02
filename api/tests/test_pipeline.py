@@ -358,3 +358,32 @@ async def test_live_data_guard(session, fixtures_dir):
     session.add(Law(law_id="001766", name="산업안전보건법"))  # 실제 001766
     await session.flush()
     assert await live_data_present(session)
+
+
+async def test_bill_refresh_updates_status_only(session, fixtures_dir):
+    """지난 의안이 가결되면 주간 갱신이 상태만 반영하고, 제안이유·명단은 다시 부르지 않는다."""
+    from app.ingest.jobs import bill_refresh
+    from app.models import BillStatusLog
+    from app.models.enums import BillStatus
+
+    await bill_sync(session, _CountingAssembly(fixtures_dir))
+    logs_before = await session.scalar(select(func.count()).select_from(BillStatusLog))
+
+    class _Passed(_CountingAssembly):
+        async def bills(self, p_index=1, p_size=100):
+            payload = await super().bills(p_index, p_size)
+            for block in next(iter(payload.values())):
+                for row in block.get("row", []):
+                    if row["BILL_ID"] == "PRC_A2B6C0D1E2F3":
+                        row.update(PROC_RESULT_CD="수정가결", PROC_DT="2026-10-01")
+            return payload
+
+    client = _Passed(fixtures_dir)
+    result = await bill_refresh(session, client)
+    assert result.upserted == 6
+    assert set(client.calls) == {"bills"}  # 목록만
+    bill = await session.get(Bill, "PRC_A2B6C0D1E2F3")
+    await session.refresh(bill)
+    assert bill.status == BillStatus.passed
+    logs_after = await session.scalar(select(func.count()).select_from(BillStatusLog))
+    assert logs_after == logs_before + 1
