@@ -45,7 +45,7 @@ def _summarizer(handler) -> tuple[GeminiSummarizer, list[dict]]:
 
     settings = Settings(_env_file=None, gemini_api_key="k", gemini_model="gemini-test")
     client = httpx.Client(transport=httpx.MockTransport(wrapped))
-    return GeminiSummarizer(settings, client=client), seen
+    return GeminiSummarizer(settings, client=client, wait=0), seen
 
 
 def _reply(text: str) -> httpx.Response:
@@ -68,7 +68,7 @@ def test_summarize_parses_json_and_sends_prompt():
 def test_retries_broken_json_then_gives_up():
     summarizer, seen = _summarizer(lambda n: _reply("not json"))
     assert summarizer.summarize(_ctx()) is None
-    assert len(seen) == 3  # 최초 1 + 재시도 2
+    assert len(seen) == 4  # 최초 1 + 재시도 3
 
 
 def test_blocked_response_then_success():
@@ -80,6 +80,27 @@ def test_blocked_response_then_success():
     summarizer, seen = _summarizer(handler)
     assert summarizer.summarize(_ctx()) is not None
     assert len(seen) == 2
+
+
+def test_transient_errors_are_retried():
+    def handler(n):
+        if n == 1:
+            return httpx.Response(503, json={"error": {"message": "high demand"}})
+        if n == 2:
+            return httpx.Response(404)
+        return _reply(json.dumps(GOOD))
+
+    summarizer, seen = _summarizer(handler)
+    assert summarizer.summarize(_ctx()) is not None
+    assert len(seen) == 3
+
+
+def test_daily_quota_stops_further_calls():
+    quota = {"error": {"code": 429, "message": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}}
+    summarizer, seen = _summarizer(lambda n: httpx.Response(429, json=quota))
+    assert summarizer.summarize(_ctx()) is None
+    assert summarizer.summarize(_ctx()) is None
+    assert len(seen) == 1  # 한도 소진을 알면 재시도도, 다음 건 호출도 하지 않는다
 
 
 def test_no_material_skips_call():

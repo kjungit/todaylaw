@@ -34,8 +34,9 @@ class Law(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     short_name: Mapped[str | None] = mapped_column(Text)
     law_type: Mapped[str | None] = mapped_column(String(50))
-    dept_code: Mapped[str | None] = mapped_column(String(20))
-    dept_name: Mapped[str | None] = mapped_column(String(100))
+    # 공동 소관이면 쉼표로 이어져 온다. 정비 대통령령은 14개 부처가 넘기도 해서 길이 제한 없음.
+    dept_code: Mapped[str | None] = mapped_column(Text)
+    dept_name: Mapped[str | None] = mapped_column(Text)
     # 인증키(OC)를 제거하고 한글주소로 재구성한 공개용 링크만 저장한다.
     detail_url: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(

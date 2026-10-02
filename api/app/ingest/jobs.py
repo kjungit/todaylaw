@@ -127,8 +127,10 @@ async def law_sync(
                 result.fetched += len(rows)
                 for row in rows:
                     try:
-                        await repo.upsert_law(session, row)
-                        version = await repo.upsert_law_version(session, row)
+                        # 세이브포인트: 한 건의 DB 오류가 트랜잭션 전체를 망가뜨리지 않게
+                        async with session.begin_nested():
+                            await repo.upsert_law(session, row)
+                            version = await repo.upsert_law_version(session, row)
                         law_ids.add(row.law_id)
                         touched[version.id] = await _amendment_lines(client, row, result)
                         result.upserted += 1
@@ -234,14 +236,16 @@ async def _build_all_diffs(
         entry = index.get((version.law_id, version.promulgation_no or ""))
         source = "none"
         try:
+            detail = None
             if entry is not None:
                 detail = parse_old_and_new_detail(await client.old_and_new_detail(entry.seq))
-                if detail.exists:
+            async with session.begin_nested():
+                if detail is not None and detail.exists:
                     await repo.replace_diffs_from_api(session, version, entry.seq, detail.articles)
                     source = DiffSource.api.value
-            if source == "none" and touched[version.id]:
-                await repo.replace_diffs_from_raw(session, version, touched[version.id])
-                source = DiffSource.raw.value
+                if source == "none" and touched[version.id]:
+                    await repo.replace_diffs_from_raw(session, version, touched[version.id])
+                    source = DiffSource.raw.value
         except Exception as exc:  # noqa: BLE001 — 해당 건만 격리
             result.failed += 1
             log.warning("비교표 실패 %s: %s", version.law_id, exc)
@@ -274,7 +278,8 @@ async def bill_sync(
         result.fetched = len(bills)
         for parsed in bills:
             try:
-                await repo.upsert_bill(session, parsed)
+                async with session.begin_nested():
+                    await repo.upsert_bill(session, parsed)
                 result.upserted += 1
             except Exception as exc:  # noqa: BLE001
                 result.failed += 1
