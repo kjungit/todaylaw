@@ -14,7 +14,7 @@ import asyncio
 import logging
 import sys
 
-from app.ai.factory import make_summarizer
+from app.ai.factory import make_summarizer, summarizer_meta
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.ingest.client import close_if_needed
@@ -47,7 +47,7 @@ async def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--provider",
-        choices=["stub", "claude"],
+        choices=["stub", "claude", "gemini"],
         help="AI_PROVIDER 환경변수를 덮어씁니다.",
     )
     parser.add_argument(
@@ -84,18 +84,11 @@ async def main(argv: list[str] | None = None) -> int:
 
             if args.job in ("ai_summary", "all"):
                 summarizer = make_summarizer(settings)
-                from app.ai.claude import PROMPT_VERSION as CLAUDE_VERSION
-                from app.ai.stub import MODEL as STUB_MODEL
-                from app.ai.stub import PROMPT_VERSION as STUB_VERSION
-
-                is_stub = settings.ai_provider == "stub"
+                prompt_version, model = summarizer_meta(settings)
                 _report(
                     "ai_summary",
                     await ai_summary(
-                        session,
-                        summarizer,
-                        prompt_version=STUB_VERSION if is_stub else CLAUDE_VERSION,
-                        model=STUB_MODEL if is_stub else settings.anthropic_model,
+                        session, summarizer, prompt_version=prompt_version, model=model
                     ),
                 )
             # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.

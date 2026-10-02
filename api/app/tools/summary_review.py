@@ -1,7 +1,7 @@
 """검증 3 — AI 요약 품질 검수표 (docs/08 3절).
 
     uv run python -m app.ingest.run --job law_sync          # 먼저 데이터 적재
-    uv run python -m app.tools.summary_review [--provider claude] [--out review.md]
+    uv run python -m app.tools.summary_review [--provider gemini|claude] [--out review.md]
 
 비교표(신구법)가 있는 법률 5건 + 하위법령 5건을 **새로** 요약해(저장하지 않음)
 사람이 판정할 markdown 표로 낸다. 합격선: 10건 중 사실 오류 0건.
@@ -66,7 +66,9 @@ async def build(session: AsyncSession, summarizer: Summarizer, laws: int = 5, su
 
 async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="검증 3 — AI 요약 검수표")
-    parser.add_argument("--provider", choices=["stub", "claude"], help="AI_PROVIDER 덮어쓰기")
+    parser.add_argument(
+        "--provider", choices=["stub", "claude", "gemini"], help="AI_PROVIDER 덮어쓰기"
+    )
     parser.add_argument("--laws", type=int, default=5)
     parser.add_argument("--subs", type=int, default=5)
     parser.add_argument("--out", type=Path, help="markdown 파일로 저장")
