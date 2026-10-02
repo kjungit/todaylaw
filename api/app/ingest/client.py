@@ -34,16 +34,19 @@ class LawClient(Protocol):
 
 @runtime_checkable
 class AssemblyClient(Protocol):
-    """열린국회정보 OPEN API."""
+    """열린국회정보 OPEN API.
 
-    async def bills(
-        self, propose_dt: str | None = None, p_index: int = 1, p_size: int = 100
-    ) -> dict[str, Any]:
+    발의일 필터가 없다(넣어도 무시된다). 목록은 발의일 내림차순이므로 페이지를 넘기다
+    기준일보다 오래된 건이 나오면 멈춘다.
+    """
+
+    async def bills(self, p_index: int = 1, p_size: int = 100) -> dict[str, Any]:
         ...
 
-    async def proposers(
-        self, bill_id: str | None = None, p_index: int = 1, p_size: int = 100
-    ) -> dict[str, Any]:
+    async def summary(self, bill_no: str) -> dict[str, Any]:
+        ...
+
+    async def proposers(self, bill_id: str) -> dict[str, Any]:
         ...
 
 

@@ -11,8 +11,24 @@ const CO_PREVIEW = 5;
  * · 정당은 **회색 작은 글씨**. 정당색을 쓰지 않는다 — 법안을 진영으로 판단하게 되고
  *   좋아요/싫어요가 정당 호오로 변질된다.
  */
-export function ProposerBlock({ proposers }: { proposers: ProposerOut[] }) {
-  if (proposers.length === 0) return null; // 명단을 못 받은 경우 — 블록 자체를 생략
+export function ProposerBlock({
+  proposers,
+  fallback,
+}: {
+  proposers: ProposerOut[];
+  /** 목록 표기("정부", "국토교통위원장", "홍길동의원 등 12인") — 명단이 없을 때만 쓴다 */
+  fallback?: string | null;
+}) {
+  if (proposers.length === 0) {
+    // 정부·위원장 제출이거나 명단을 아직 못 받은 경우
+    if (!fallback) return null;
+    return (
+      <section className="mt-8">
+        <h2 className="text-title">발의자</h2>
+        <p className="mt-2 text-body">{fallback}</p>
+      </section>
+    );
+  }
   const primary = proposers.filter((p) => p.is_primary);
   const co = proposers.filter((p) => !p.is_primary);
   const lead = primary[0]?.member_name ?? proposers[0].member_name;

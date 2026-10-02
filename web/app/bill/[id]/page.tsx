@@ -72,7 +72,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         </dl>
       </section>
 
-      <ProposerBlock proposers={bill.proposers} />
+      <ProposerBlock proposers={bill.proposers} fallback={bill.fact.proposer} />
 
       {/* '대안반영폐기'는 실패가 아니라 다른 법안에 흡수된 것이다. 문구를 따로 쓴다. */}
       {bill.fact.status === "alternative" && (

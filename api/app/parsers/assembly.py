@@ -1,16 +1,19 @@
 """열린국회정보 API 파서.
 
-⚠️ 이 모듈이 다루는 응답 구조는 `docs/03_API명세.md` 가 **"구조 추정"이라고 명시**한
-부분이다. 인증키 발급 직후 실제 응답과 필드명을 대조하고, 어긋나면 여기와
-`.fixtures/assembly_*.json` 만 고치면 된다(그러라고 어댑터로 분리해 뒀다).
+2026-10-02 실응답으로 대조했다 (docs/03 2절). 쓰는 서비스 3개:
+  · TVBPMBILL11     의안정보 통합 — 목록. 의원·위원장·정부 발의를 모두 담는다.
+  · BPMBILLSUMMARY  제안이유 및 주요내용 (BILL_NO 로 1건씩)
+  · BILLINFOPPSR    발의자 명단 + 정당 + 대표발의 구분 (BILL_ID 로 1건씩)
 
-특이사항 2가지:
+특이사항 3가지:
   · 함정 3 — 최상위가 배열이다. `[0]` 이 head, `[1]` 이 row. `{data: [...]}` 가 아니다.
   · 함정 4 — **에러도 HTTP 200 으로 온다.** `RESULT.CODE` 가 `INFO-000` 이 아니면 실패다.
+  · 에러·'데이터 없음'은 배열 껍데기 없이 `{"RESULT": {...}}` 만 온다 (실응답 확인).
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -48,6 +51,12 @@ def unwrap(payload: dict[str, Any]) -> Envelope:
     서비스명(최상위 키)은 API마다 다르고 변경될 수 있으므로 이름으로 찾지 않고
     '값이 리스트인 유일한 최상위 키'를 집는다.
     """
+    bare = payload.get("RESULT")
+    if isinstance(bare, dict):
+        # 에러·'데이터 없음'은 껍데기 없이 RESULT 만 온다.
+        code = clean(bare.get("CODE")) or "PARSE-000"
+        if code != SUCCESS_CODE:
+            raise AssemblyApiError(code, clean(bare.get("MESSAGE")) or "")
     container = _find_container(payload)
     if container is None:
         raise AssemblyApiError("PARSE-000", f"알 수 없는 응답 구조: {list(payload)[:5]}")
@@ -88,8 +97,8 @@ def _find_container(payload: dict[str, Any]) -> list | None:
 
 
 # --- 처리결과 → 내부 상태 매핑 ---------------------------------------------
-# 원본 문자열은 bills.raw_proc_result 에 **그대로 보존**한다. 실제 값 목록을 아직
-# 확정하지 못했으므로(키 발급 후 확인), 매핑이 틀려도 사후 재매핑이 가능해야 한다.
+# 원본 문자열은 bills.raw_proc_result 에 **그대로 보존**한다. 매핑이 틀려도 사후 재매핑이 가능하다.
+# 실응답 값(22대 최근 1,000건): 원안가결 · 수정가결 · 대안반영폐기 · 철회. 나머지는 이전 대수 값.
 _STATUS_MAP: dict[str, BillStatus] = {
     "원안가결": BillStatus.passed,
     "수정가결": BillStatus.passed,
@@ -101,16 +110,17 @@ _STATUS_MAP: dict[str, BillStatus] = {
     "폐기": BillStatus.discarded,
     "철회": BillStatus.withdrawn,
     "공포": BillStatus.promulgated,
-    "접수": BillStatus.received,
-    "위원회심사": BillStatus.in_committee,
-    "체계자구심사": BillStatus.in_legislation,
 }
 
 
-def map_status(raw: object, *, has_committee: bool = False) -> BillStatus:
+def map_status(
+    raw: object, *, has_committee: bool = False, in_legislation: bool = False
+) -> BillStatus:
+    """본회의 처리결과가 없으면 계류 중 — 어디까지 갔는지는 단계 날짜로 판단한다."""
     text = clean(raw)
     if text is None:
-        # 처리결과가 비어 있으면 계류 중이다.
+        if in_legislation:
+            return BillStatus.in_legislation  # 법제사법위원회 체계자구심사
         return BillStatus.in_committee if has_committee else BillStatus.received
     mapped = _STATUS_MAP.get(text.replace(" ", ""))
     if mapped is not None:
@@ -132,15 +142,23 @@ class ParsedBill:
     status: BillStatus
     raw_proc_result: str | None
     bill_url: str | None
-    proposal_reason: str | None
+    # "홍길동의원 등 12인" / "정부" / "국토교통위원장" — 명단을 못 받았을 때의 표시용
+    proposer: str | None = None
+    proposer_kind: str | None = None  # 의원 | 위원장 | 정부
+    proposal_reason: str | None = None  # 목록에는 없다. BPMBILLSUMMARY 로 따로 채운다.
     raw: dict[str, Any] = field(default_factory=dict)  # 실패 격리용 원본
     raw_extra: dict[str, Any] | None = None  # DB 에는 매핑하지 않은 필드만
+
+    @property
+    def by_members(self) -> bool:
+        """의원 발의만 발의자 명단 API 대상이다."""
+        return self.proposer_kind in (None, "의원")
 
 
 # parse_bill 이 컬럼으로 옮기는 필드
 _BILL_USED = (
-    "BILL_ID", "BILL_NAME", "BILL_NO", "AGE", "PROPOSE_DT", "COMMITTEE",
-    "COMMITTEE_DT", "PROC_DT", "PROC_RESULT", "DETAIL_LINK", "SUMMARY", "제안이유",
+    "BILL_ID", "BILL_NAME", "BILL_NO", "AGE", "PROPOSE_DT", "CURR_COMMITTEE",
+    "COMMITTEE_DT", "PROC_DT", "PROC_RESULT_CD", "LINK_URL", "PROPOSER", "PROPOSER_KIND",
 )
 
 
@@ -150,8 +168,9 @@ def parse_bill(item: dict[str, Any]) -> ParsedBill:
     if not bill_id or not name:
         raise ValueError(f"BILL_ID/BILL_NAME 누락: {item!r}")
 
-    committee = clean(item.get("COMMITTEE"))
-    raw_result = clean(item.get("PROC_RESULT"))
+    committee = clean(item.get("CURR_COMMITTEE"))
+    raw_result = clean(item.get("PROC_RESULT_CD"))
+    in_legislation = bool(clean(item.get("LAW_SUBMIT_DT")) or clean(item.get("LAW_PRESENT_DT")))
 
     return ParsedBill(
         bill_id=bill_id,
@@ -162,11 +181,13 @@ def parse_bill(item: dict[str, Any]) -> ParsedBill:
         committee=committee,
         committee_date=parse_date(item.get("COMMITTEE_DT")),
         proc_date=parse_date(item.get("PROC_DT")),
-        status=map_status(raw_result, has_committee=committee is not None),
+        status=map_status(
+            raw_result, has_committee=committee is not None, in_legislation=in_legislation
+        ),
         raw_proc_result=raw_result,
-        bill_url=clean(item.get("DETAIL_LINK")),
-        # 제안이유 및 주요내용. 비면 AI 요약을 생성하지 않는다(환각 방지).
-        proposal_reason=clean(item.get("SUMMARY")) or clean(item.get("제안이유")),
+        bill_url=clean(item.get("LINK_URL")),
+        proposer=clean(item.get("PROPOSER")),
+        proposer_kind=clean(item.get("PROPOSER_KIND")),
         raw=item,
         raw_extra=extra_fields(item, _BILL_USED),
     )
@@ -174,6 +195,22 @@ def parse_bill(item: dict[str, Any]) -> ParsedBill:
 
 def parse_bill_list(payload: dict[str, Any]) -> list[ParsedBill]:
     return [parse_bill(row) for row in unwrap(payload).rows]
+
+
+_SUMMARY_HEAD = re.compile(r"^\s*제안이유\s*및\s*주요내용\s*")
+
+
+def parse_summary(payload: dict[str, Any]) -> str | None:
+    """BPMBILLSUMMARY → 제안이유 및 주요내용 본문.
+
+    본문 맨 앞의 '제안이유 및 주요내용' 제목은 화면에 이미 있으므로 뗀다.
+    정부안은 '제안이유' / '주요내용' 이 나뉘어 오므로 그대로 둔다.
+    """
+    for row in unwrap(payload).rows:
+        text = clean(row.get("SUMMARY"))
+        if text:
+            return _SUMMARY_HEAD.sub("", text).strip() or None
+    return None
 
 
 @dataclass(slots=True)
@@ -186,24 +223,24 @@ class ParsedProposer:
 
 
 def parse_proposers(payload: dict[str, Any]) -> list[ParsedProposer]:
-    """대표/공동 발의자 구분.
+    """BILLINFOPPSR — 대표/공동 발의자와 정당.
 
-    통합 API의 `PROPOSER`("홍길동의원 등 12인")는 합산값이라 구분이 불가능하다.
-    구분은 '국회의원 발의법률안 API' 에서만 얻을 수 있다.
+    목록의 `PROPOSER`("홍길동의원 등 12인")는 합산값이라 구분이 불가능하다.
+    `REP_DIV` 가 '대표발의' 인 행이 대표발의자, 나머지는 공동발의자다.
     """
     result: list[ParsedProposer] = []
     for row in unwrap(payload).rows:
         bill_id = clean(row.get("BILL_ID"))
-        member_name = clean(row.get("MEMBER_NAME"))
+        member_name = clean(row.get("PPSR_NM"))
         if not bill_id or not member_name:
             continue
         result.append(
             ParsedProposer(
                 bill_id=bill_id,
                 member_name=member_name,
-                member_id=clean(row.get("MEMBER_ID")),
-                party=clean(row.get("POLY_NM")),
-                is_primary=(clean(row.get("RST_PROPOSER")) or "").upper() == "Y",
+                member_id=clean(row.get("NASS_CD")),
+                party=clean(row.get("PPSR_POLY_NM")),
+                is_primary=clean(row.get("REP_DIV")) == "대표발의",
             )
         )
     return result

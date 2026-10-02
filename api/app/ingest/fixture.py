@@ -62,25 +62,19 @@ class FixtureAssemblyClient:
             raise FixtureNotFound(f"픽스처가 없습니다: {path}")
         return json.loads(path.read_text(encoding="utf-8"))
 
-    async def bills(
-        self, propose_dt: str | None = None, p_index: int = 1, p_size: int = 100
-    ) -> dict[str, Any]:
+    async def bills(self, p_index: int = 1, p_size: int = 100) -> dict[str, Any]:
         payload = self._load("assembly_bill_list.json")
         if p_index > 1:
             return self._empty(payload)
-        if propose_dt:
-            payload = _filter_rows(payload, lambda row: row.get("PROPOSE_DT") == propose_dt)
         return payload
 
-    async def proposers(
-        self, bill_id: str | None = None, p_index: int = 1, p_size: int = 100
-    ) -> dict[str, Any]:
+    async def summary(self, bill_no: str) -> dict[str, Any]:
+        payload = self._load("assembly_bill_summary.json")
+        return _filter_rows(payload, lambda row: row.get("BILL_NO") == bill_no)
+
+    async def proposers(self, bill_id: str) -> dict[str, Any]:
         payload = self._load("assembly_proposers.json")
-        if p_index > 1:
-            return self._empty(payload)
-        if bill_id:
-            payload = _filter_rows(payload, lambda row: row.get("BILL_ID") == bill_id)
-        return payload
+        return _filter_rows(payload, lambda row: row.get("BILL_ID") == bill_id)
 
     @staticmethod
     def _empty(payload: dict[str, Any]) -> dict[str, Any]:

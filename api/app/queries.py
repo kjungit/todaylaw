@@ -289,6 +289,8 @@ def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
             status=bill.status,
             raw_proc_result=bill.raw_proc_result,
             source_url=bill.bill_url,
+            proposer=bill.proposer,
+            proposer_kind=bill.proposer_kind,
         ),
         ai=_ai_fields(summary),
         reactions=_counts(counts),

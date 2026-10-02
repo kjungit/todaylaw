@@ -276,64 +276,63 @@ OldAndNewService
 
 ---
 
-## 3. 국회 — 의안 목록 (구조 추정, 발급 후 검증 필요)
+## 3. 국회 — 의안 (2026-10-02 실호출로 확정)
 
 ```
-GET https://open.assembly.go.kr/portal/openapi/{서비스명}
-  ?KEY={인증키}&Type=json&pIndex=1&pSize=100
-  &PROPOSE_DT=2026-08-30
+GET https://open.assembly.go.kr/portal/openapi/{서비스코드}?KEY={인증키}&Type=json&...
 ```
 
-열린국회정보 API의 공통 응답 껍데기:
-```json
-{
-  "서비스명": [
-    { "head": [
-        { "list_total_count": 1234 },
-        { "RESULT": { "CODE": "INFO-000", "MESSAGE": "정상 처리되었습니다." } }
-    ]},
-    { "row": [
-        {
-          "BILL_ID": "PRC_A2B...",
-          "BILL_NO": "2201234",
-          "BILL_NAME": "주택임대차보호법 일부개정법률안",
-          "PROPOSER": "홍길동의원 등 10인",
-          "PROPOSE_DT": "2026-08-30",
-          "COMMITTEE": "법제사법위원회",
-          "PROC_RESULT": "원안가결",
-          "PROC_DT": "2026-09-15",
-          "DETAIL_LINK": "https://likms.assembly.go.kr/bill/billDetail.do?billId=..."
-        }
-    ]}
-  ]
-}
-```
+| 용도 | 서비스코드 | 필수 인자 | 비고 |
+|---|---|---|---|
+| **목록** | `TVBPMBILL11` (의안정보 통합) | `AGE`(대수) | 의원·위원장·정부 발의 전부. 발의일 **내림차순**, `pSize` 최대 1,000 |
+| 제안이유 | `BPMBILLSUMMARY` | `BILL_NO` | `SUMMARY` 한 필드. 맨 앞 "제안이유 및 주요내용" 제목은 뗀다 |
+| 발의자 명단 | `BILLINFOPPSR` | `BILL_ID` | 의원 발의만. `REP_DIV="대표발의"`, 정당 `PPSR_POLY_NM`, 의원코드 `NASS_CD` |
+| (참고) 의원 발의만 | `nzmimeepazxkubdpn` | `AGE` | `RST_PROPOSER`·`PUBL_PROPOSER`(이름 쉼표) 포함. 정부안이 빠져서 목록으로 쓰지 않음 |
+| (참고) 상세 | `BILLINFODETAIL` | `BILL_ID` | 위원회·법사위·본회의·정부이송·공포 날짜 |
 
-> **응답 껍데기가 특이합니다**: 최상위가 배열이고 `[0]`이 head, `[1]`이 row입니다. 일반적인 `{data: [...]}` 구조가 아니라 파서를 따로 짜야 합니다.
-> **에러도 200으로 옵니다**: `RESULT.CODE`가 `INFO-000`이 아니면 실패입니다. HTTP 상태코드만 보면 안 됩니다. (예: `INFO-200` 해당 데이터 없음)
+### 실제로 확인한 것 (추정과 달랐던 부분 ⚠️)
+1. ⚠️ **발의일 필터가 없다.** `PROPOSE_DT=2026-09-15` · `20260915` 둘 다 무시되고 전체가 온다.
+   → 내림차순 목록을 넘기다 기준일보다 오래된 건이 나오는 페이지에서 멈춘다 (기본 최근 14일 = 1페이지).
+2. ⚠️ **에러·데이터 없음은 껍데기 없이** `{"RESULT": {"CODE": "INFO-200", ...}}` 만 온다. HTTP 200 은 동일.
+3. ⚠️ `BILL_ID` 는 34자(`PRC_N2M6K0K9S1T7R1S4Q4O4P3X3Y2W2W8`). 컬럼을 50자로.
+4. ⚠️ curl 기본 User-Agent 는 `Bad Request.` 로 막힌다 (httpx 기본값은 통과).
+5. `AGE` 없이 부르면 `ERROR-300 필수 값 누락`.
+6. 목록 필드: `BILL_ID, BILL_NO, AGE, BILL_NAME, PROPOSER("홍길동의원 등 11인"/"정부"/"○○위원장"), PROPOSER_KIND,
+   PROPOSE_DT, CURR_COMMITTEE, COMMITTEE_DT, LINK_URL, CMT_*(소관위), LAW_*(법사위), PROC_RESULT_CD, PROC_DT, PASS_GUBUN`
 
-### 반드시 확인해야 할 것 (인증키 발급 직후)
-1. 정확한 서비스명(엔드포인트 경로) — API마다 다름
-2. `PROPOSE_DT` 날짜 형식이 `2026-08-30`인지 `20260830`인지
-3. 발의일 **범위** 조회가 되는지, 단일 날짜만 되는지 (법제처 `efYd`처럼 범위가 되면 백필이 쉬워짐)
-4. `PROC_RESULT` 실제 값 목록 전체
-5. 대표/공동 발의자 구분을 위한 별도 API의 필드명
+실측 규모: 22대 21,175건, 최근 2주 287건(의원 248 · 위원장 36 · 정부 3). 첫 적재 2분 45초, 이후 매일은 새 의안 × 2회 추가 호출.
 
 ### DB 매핑
 | API 필드 | 컬럼 |
 |---|---|
-| BILL_ID | `bills.bill_id` |
+| BILL_ID | `bills.bill_id` (varchar 50) |
 | BILL_NO | `bills.bill_no` |
 | BILL_NAME | `bills.name` |
 | PROPOSE_DT | `bills.propose_date` (DATE) |
-| COMMITTEE | `bills.committee` |
-| PROC_RESULT | `bills.raw_proc_result` + 매핑 → `bills.status` |
+| CURR_COMMITTEE / COMMITTEE_DT | `bills.committee` / `committee_date` |
+| PROC_RESULT_CD | `bills.raw_proc_result` + 매핑 → `bills.status` |
 | PROC_DT | `bills.proc_date` |
-| DETAIL_LINK | `bills.bill_url` |
+| LINK_URL | `bills.bill_url` |
+| PROPOSER / PROPOSER_KIND | `bills.proposer` / `proposer_kind` (명단이 없을 때 표시) |
+| BPMBILLSUMMARY.SUMMARY | `bills.proposal_reason` (없는 의안만 조회) |
+| BILLINFOPPSR 행 | `bill_proposers` (없는 의안만 조회) |
 
-### 처리결과 → status 매핑 (초안, 실제 값 확인 후 확정)
-| 원본 문자열(추정) | `bill_status` |
+### 처리결과 → status 매핑 (확정)
+실측 값(22대 최근 1,000건): 원안가결 83 · 대안반영폐기 24 · 수정가결 22 · 철회 2 · 빈 값(계류) 869.
+
+| 원본 `PROC_RESULT_CD` | `bill_status` |
 |---|---|
+| 원안가결 / 수정가결 | `passed` |
+| 부결 | `rejected` |
+| 대안반영폐기 | `alternative` |
+| 임기만료폐기 / 폐기 | `discarded` |
+| 철회 | `withdrawn` |
+| 빈 값 + 법사위 회부일(`LAW_SUBMIT_DT`) 있음 | `in_legislation` |
+| 빈 값 + 소관위 있음 | `in_committee` |
+| 빈 값 + 소관위 없음 | `received` |
+| 그 외 | `unknown` + raw 보존 |
+
+---|---|
 | 원안가결 / 수정가결 | `passed` |
 | 부결 | `rejected` |
 | 대안반영폐기 | `alternative` |

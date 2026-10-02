@@ -167,8 +167,10 @@ async def test_bill_detail_has_proposers(client):
     body = resp.json()
     assert body["proposers"][0]["is_primary"] is True
     assert body["proposers"][0]["member_name"] == "홍길동"
-    assert body["fact"]["status"] == "in_committee"
-    assert [t["status"] for t in body["timeline"]] == ["in_committee"]
+    assert body["fact"]["status"] == "in_legislation"  # 법사위 회부됨
+    assert [t["status"] for t in body["timeline"]] == ["in_legislation"]
+    assert body["fact"]["proposer"] == "홍길동의원 등 12인"
+    assert body["proposal_reason"].startswith("현행법은")  # 제목 '제안이유 및 주요내용' 은 뗀다
 
 
 async def test_alternative_status_is_distinct(client):
