@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     law_list_target: Literal["law", "eflaw"] = "eflaw"
     assembly_api_key: str | None = None
     assembly_api_base: str = "https://open.assembly.go.kr/portal/openapi"
+    assembly_age: int = 22  # 국회 대수. 목록 API 필수값
 
     # --- AI ---
     anthropic_api_key: str | None = None

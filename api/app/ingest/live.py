@@ -1,8 +1,6 @@
-"""실호출 어댑터.
+"""실호출 어댑터 (`DATA_SOURCE=live`).
 
-⚠️ **Round 1에서는 실행되지 않는다.** 인증키가 없기 때문이다.
-코드를 미리 써 두는 이유는, 키를 받은 날 `DATA_SOURCE=live` 한 줄만 바꾸면
-되도록 하기 위함이다. 키 발급 후 가장 먼저 검증할 것은 아래 `# TODO(키발급)` 지점들이다.
+법제처·국회 모두 2026-10-02 실호출로 서비스명·파라미터·응답 모양을 확인했다 (docs/03).
 """
 
 from __future__ import annotations
@@ -94,9 +92,10 @@ class LiveLawClient:
 
 
 class LiveAssemblyClient:
-    # TODO(키발급): 정확한 서비스명(엔드포인트 경로)은 API마다 다르다. 개발가이드 대조 필요.
-    BILL_SERVICE = "nzmimeepazxkubdpn"      # 의안정보 통합
-    PROPOSER_SERVICE = "nawvrbsdasfasfasf"  # 국회의원 발의법률안
+    # 2026-10-02 실호출로 확인한 서비스 코드 (docs/03 2절)
+    BILL_SERVICE = "TVBPMBILL11"  # 의안정보 통합 — 의원·위원장·정부 발의 전부
+    SUMMARY_SERVICE = "BPMBILLSUMMARY"  # 제안이유 및 주요내용 (BILL_NO 필수)
+    PROPOSER_SERVICE = "BILLINFOPPSR"  # 발의자 명단 + 정당 + 대표발의 (BILL_ID)
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -104,44 +103,36 @@ class LiveAssemblyClient:
             raise RuntimeError(
                 "ASSEMBLY_API_KEY 가 필요합니다. open.assembly.go.kr 에서 발급하세요."
             )
+        # 주의: curl 기본 User-Agent 는 'Bad Request.' 로 막힌다. httpx 기본값은 통과한다.
         self._client = httpx.AsyncClient(
             base_url=self.settings.assembly_api_base,
             timeout=httpx.Timeout(30.0, connect=10.0),
         )
 
-    async def bills(
-        self, propose_dt: str | None = None, p_index: int = 1, p_size: int = 100
-    ) -> dict[str, Any]:
-        params: dict[str, Any] = {
-            "KEY": self.settings.assembly_api_key,
-            "Type": "json",
-            "pIndex": p_index,
-            "pSize": min(p_size, 100),  # 1회 최대 100건
-        }
-        if propose_dt:
-            # TODO(키발급): 날짜 형식이 2026-08-30 인지 20260830 인지 확인.
-            #              범위 조회(법제처 efYd 같은)가 되는지도 함께 확인할 것.
-            params["PROPOSE_DT"] = propose_dt
-        response = await self._client.get(f"/{self.BILL_SERVICE}", params=params)
+    async def _get(self, service: str, **params: Any) -> dict[str, Any]:
+        response = await self._client.get(
+            f"/{service}",
+            params={"KEY": self.settings.assembly_api_key, "Type": "json", **params},
+        )
         # 주의: 에러도 HTTP 200 으로 온다. 상태코드는 전송 실패만 잡는다.
         # 실제 성공 여부는 parsers.assembly.unwrap() 의 RESULT.CODE 검사에서 판별한다.
         response.raise_for_status()
         return response.json()
 
-    async def proposers(
-        self, bill_id: str | None = None, p_index: int = 1, p_size: int = 100
-    ) -> dict[str, Any]:
-        params: dict[str, Any] = {
-            "KEY": self.settings.assembly_api_key,
-            "Type": "json",
-            "pIndex": p_index,
-            "pSize": min(p_size, 100),
-        }
-        if bill_id:
-            params["BILL_ID"] = bill_id
-        response = await self._client.get(f"/{self.PROPOSER_SERVICE}", params=params)
-        response.raise_for_status()
-        return response.json()
+    async def bills(self, p_index: int = 1, p_size: int = 100) -> dict[str, Any]:
+        # AGE(대수)는 필수. 1회 최대 1,000건.
+        return await self._get(
+            self.BILL_SERVICE,
+            AGE=self.settings.assembly_age,
+            pIndex=p_index,
+            pSize=min(p_size, 1000),
+        )
+
+    async def summary(self, bill_no: str) -> dict[str, Any]:
+        return await self._get(self.SUMMARY_SERVICE, BILL_NO=bill_no)
+
+    async def proposers(self, bill_id: str) -> dict[str, Any]:
+        return await self._get(self.PROPOSER_SERVICE, BILL_ID=bill_id, pSize=1000)
 
     async def aclose(self) -> None:
         await self._client.aclose()

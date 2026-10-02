@@ -435,6 +435,10 @@ export interface components {
             raw_proc_result?: string | null;
             /** Source Url */
             source_url?: string | null;
+            /** Proposer */
+            proposer?: string | null;
+            /** Proposer Kind */
+            proposer_kind?: string | null;
         };
         /** BillItem */
         BillItem: {

@@ -38,7 +38,7 @@ class AISummary(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     target_type: Mapped[ItemType] = mapped_column(_item_type, nullable=False)
-    target_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(50), nullable=False)
     easy_name: Mapped[str] = mapped_column(Text, nullable=False)
     one_liner: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
@@ -68,7 +68,7 @@ class Reaction(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     target_type: Mapped[ItemType] = mapped_column(_item_type, nullable=False)
-    target_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(50), nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -91,7 +91,7 @@ class ReactionCount(Base):
     __tablename__ = "reaction_counts"
 
     target_type: Mapped[ItemType] = mapped_column(_item_type, primary_key=True)
-    target_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    target_id: Mapped[str] = mapped_column(String(50), primary_key=True)
     likes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dislikes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at: Mapped[datetime] = mapped_column(

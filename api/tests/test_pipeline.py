@@ -188,8 +188,13 @@ async def test_diff_text_check_constraint(session, change_type, before, after, s
 
 
 async def test_bills_and_proposers(ingested):
-    assert await ingested.scalar(select(func.count()).select_from(Bill)) == 5
+    assert await ingested.scalar(select(func.count()).select_from(Bill)) == 6
     assert await ingested.scalar(select(func.count()).select_from(BillProposer)) == 9
+
+    # 정부 제출 — 명단 API 대상이 아니다. 목록 표기를 그대로 둔다.
+    gov = await ingested.get(Bill, "PRC_G8H2I6J7K9L0")
+    assert gov.proposer == "정부" and gov.proposer_kind == "정부"
+    assert gov.proposal_reason.startswith("제안이유")  # 정부안은 제안이유/주요내용이 나뉘어 온다
 
     primary = await ingested.execute(
         select(BillProposer).where(
@@ -274,3 +279,68 @@ async def test_joint_ministry_dept_code_fits(session):
         )
     )
     await session.flush()
+
+
+class _CountingAssembly(FixtureAssemblyClient):
+    """호출 횟수를 센다. 2페이지 이상을 흉내 내려면 page_rows 를 준다."""
+
+    def __init__(self, fixtures_dir, page_rows=None):
+        super().__init__(fixtures_dir)
+        self.calls: dict[str, int] = {}
+        self.page_rows = page_rows
+
+    def _hit(self, name):
+        self.calls[name] = self.calls.get(name, 0) + 1
+
+    async def bills(self, p_index=1, p_size=100):
+        self._hit("bills")
+        payload = await super().bills(1, p_size)
+        if self.page_rows is None:
+            return payload if p_index == 1 else self._empty(payload)
+        key = next(iter(payload))
+        rows = payload[key][1]["row"]
+        chunk = rows[(p_index - 1) * self.page_rows : p_index * self.page_rows]
+        return {key: [payload[key][0], {"row": chunk}]}
+
+    async def summary(self, bill_no):
+        self._hit("summary")
+        return await super().summary(bill_no)
+
+    async def proposers(self, bill_id):
+        self._hit("proposers")
+        return await super().proposers(bill_id)
+
+
+async def test_bill_sync_stops_paging_at_since(session, fixtures_dir):
+    """발의일 필터가 없으므로 내림차순 목록을 넘기다 기준일보다 오래된 페이지에서 멈춘다."""
+    client = _CountingAssembly(fixtures_dir, page_rows=2)
+    result = await bill_sync(session, client, date(2026, 9, 21), page_size=2)
+    assert result.fetched == 4  # 9/21 발의 4건
+    assert client.calls["bills"] == 3  # 3페이지째에서 2025년 건을 보고 멈춘다 (6건 전부 보지 않음)
+
+
+async def test_bill_sync_fetches_extras_once(session, fixtures_dir):
+    """제안이유·명단은 아직 없는 의안만 부른다 — 매일 배치가 같은 의안을 다시 부르지 않게."""
+    client = _CountingAssembly(fixtures_dir)
+    await bill_sync(session, client)
+    first = dict(client.calls)
+    assert first["proposers"] == 5  # 의원 발의 5건만 (정부 제출 1건 제외)
+    await bill_sync(session, client)
+    assert client.calls["proposers"] == first["proposers"]
+    # 제안이유가 빈 의안(아동복지법)만 다시 확인한다
+    assert client.calls["summary"] == first["summary"] + 1
+
+
+async def test_live_sample_bills_fit_schema(session, fixtures_dir):
+    """실응답 BILL_ID 는 34자다 — 추정 픽스처(16자)로는 컬럼 길이 문제가 드러나지 않았다."""
+    import json
+
+    from app.ingest import repository as repo
+    from app.parsers.assembly import parse_bill_list, parse_proposers
+
+    sample = json.loads((fixtures_dir / "assembly_live_sample.json").read_text(encoding="utf-8"))
+    for bill in parse_bill_list(sample["bills"]):
+        await repo.upsert_bill(session, bill)
+    await repo.upsert_proposers(session, parse_proposers(sample["proposers"]))
+    assert await session.scalar(select(func.count()).select_from(Bill)) == 3
+    assert await session.scalar(select(func.count()).select_from(BillProposer)) == 11

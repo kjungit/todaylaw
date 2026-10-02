@@ -11,7 +11,7 @@ import calendar
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,9 +19,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
 from app.ingest import repository as repo
 from app.ingest.client import AssemblyClient, LawClient
-from app.models import AISummary, ArticleDiff, Bill, Law, LawHierarchy, LawVersion, SyncRun
+from app.models import (
+    AISummary,
+    ArticleDiff,
+    Bill,
+    BillProposer,
+    Law,
+    LawHierarchy,
+    LawVersion,
+    SyncRun,
+)
 from app.models.enums import DiffSource, ItemType
-from app.parsers.assembly import AssemblyApiError, parse_bill_list, parse_proposers
+from app.parsers.assembly import (
+    AssemblyApiError,
+    ParsedBill,
+    parse_bill_list,
+    parse_proposers,
+    parse_summary,
+)
 from app.parsers.law_article import parse_law_body
 from app.parsers.law_list import parse_law_search
 from app.parsers.old_and_new import (
@@ -86,6 +101,14 @@ def month_range(year: int, month: int) -> str:
     first = date(year, month, 1)
     last_day = calendar.monthrange(year, month)[1]
     return f"{first:%Y%m%d}~{date(year, month, last_day):%Y%m%d}"
+
+
+BILL_LOOKBACK_DAYS = 14
+
+
+def default_bill_since(today: date | None = None) -> date:
+    """기본 의안 수집 범위: 최근 2주 발의분 (그사이 접수·회부된 단계 변화도 반영된다)."""
+    return (today or date.today()) - timedelta(days=BILL_LOOKBACK_DAYS)
 
 
 def default_law_ranges(today: date | None = None) -> list[str]:
@@ -260,22 +283,35 @@ async def _build_all_diffs(
 async def bill_sync(
     session: AsyncSession,
     client: AssemblyClient,
-    propose_dt: str | None = None,
+    since: date | None = None,
+    *,
+    page_size: int = 1000,
+    max_pages: int = 30,
 ) -> JobResult:
+    """의안 동기화.
+
+    목록 API 에 발의일 필터가 없다(파라미터를 넣어도 무시된다). 대신 발의일 내림차순이라
+    `since` 보다 오래된 건이 나오는 페이지에서 멈춘다. `since` 가 없으면 끝까지 돈다(백필).
+
+    제안이유·발의자 명단은 의안마다 따로 부른다 — **아직 없는 의안만** 부르므로
+    매일 배치의 추가 호출은 그날 새로 들어온 의안 수 × 2 정도다.
+    """
     async with run_tracked(session, "bill_sync") as tracker:
         result = tracker.result
-        try:
-            payload = await client.bills(propose_dt=propose_dt)
-            bills = parse_bill_list(payload)
-        except AssemblyApiError as exc:
-            if not exc.is_no_data:
-                raise
-            # '해당 데이터 없음'은 장애가 아니다.
-            result.notes.append(str(exc))
-            await session.commit()
-            return result
+        bills = []
+        for page in range(1, max_pages + 1):
+            try:
+                rows = parse_bill_list(await client.bills(p_index=page, p_size=page_size))
+            except AssemblyApiError as exc:
+                if not exc.is_no_data:
+                    raise
+                break  # '해당 데이터 없음'은 장애가 아니다 — 마지막 페이지를 넘겼다.
+            bills.extend(b for b in rows if since is None or b.propose_date >= since)
+            if len(rows) < page_size or (since and rows and rows[-1].propose_date < since):
+                break
 
         result.fetched = len(bills)
+        reasons = proposers = 0
         for parsed in bills:
             try:
                 async with session.begin_nested():
@@ -291,18 +327,50 @@ async def bill_sync(
                     raw_payload=json.dumps(parsed.raw, ensure_ascii=False),
                     error=exc,
                 )
+                continue
+            try:
+                reasons += await _fill_reason(session, client, parsed)
+                proposers += await _fill_proposers(session, client, parsed)
+            except Exception as exc:  # noqa: BLE001 — 부가 정보 실패로 의안 자체를 버리지 않는다
+                log.warning("의안 부가정보 실패 %s: %s", parsed.bill_id, exc)
+                result.notes.append(f"부가정보 실패 {parsed.bill_id}: {exc}")
 
-        try:
-            proposers = parse_proposers(await client.proposers())
-            count = await repo.upsert_proposers(session, proposers)
-            result.notes.append(f"proposers={count}")
-        except AssemblyApiError as exc:
-            if not exc.is_no_data:
-                raise
-            result.notes.append(f"proposers: {exc}")
-
+        result.notes.append(f"제안이유+={reasons} 발의자+={proposers}")
         await session.commit()
         return result
+
+
+async def _fill_reason(session: AsyncSession, client: AssemblyClient, parsed: ParsedBill) -> int:
+    bill = await session.get(Bill, parsed.bill_id)
+    if bill is None or bill.proposal_reason or not parsed.bill_no:
+        return 0
+    try:
+        text = parse_summary(await client.summary(parsed.bill_no))
+    except AssemblyApiError as exc:
+        if exc.is_no_data:
+            return 0  # 막 접수된 의안은 아직 제안이유가 없다 — 다음 배치에서 다시 본다.
+        raise
+    await repo.set_proposal_reason(session, parsed.bill_id, text)
+    return 1 if text else 0
+
+
+async def _fill_proposers(
+    session: AsyncSession, client: AssemblyClient, parsed: ParsedBill
+) -> int:
+    if not parsed.by_members:
+        return 0  # 정부·위원장 제출은 명단이 없다. 목록의 PROPOSER 표기로 보여준다.
+    exists = await session.scalar(
+        select(func.count()).select_from(BillProposer).where(BillProposer.bill_id == parsed.bill_id)
+    )
+    if exists:
+        return 0
+    try:
+        rows = parse_proposers(await client.proposers(parsed.bill_id))
+    except AssemblyApiError as exc:
+        if exc.is_no_data:
+            return 0
+        raise
+    return await repo.upsert_proposers(session, rows)
 
 
 # --- AI 요약 ---------------------------------------------------------------

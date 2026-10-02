@@ -79,7 +79,7 @@ API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Su
 
 ```bash
 uv run python -m app.ingest.run --job law_sync     # 시행일 목록 · 신구법 비교표 · 법령 위계
-uv run python -m app.ingest.run --job bill_sync    # 의안·발의자
+uv run python -m app.ingest.run --job bill_sync    # 의안·제안이유·발의자 (live 기본: 최근 14일, --since 로 조정)
 uv run python -m app.ingest.run --job ai_summary   # 요약 생성 (신규만)
 uv run python -m app.ingest.run --job all          # 전부
 
@@ -218,5 +218,4 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 | Supabase 프로젝트, Cloud Run·Vercel 실배포, Sentry | 각 계정 (CI·이미지는 준비됨) |
 | 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
 
-> 키를 받으면 가장 먼저 위 **검증 도구**를 실행하고, `app/ingest/live.py` 의 `# TODO(키발급)` 주석 지점
-> (서비스명, 날짜 형식, 범위 조회 지원 여부)을 실제 응답과 대조하세요.
+> 법제처·국회 API 는 실호출로 스펙을 확정했습니다 (docs/03, 결과는 docs/08 6절).

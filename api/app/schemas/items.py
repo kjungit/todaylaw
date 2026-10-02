@@ -64,6 +64,9 @@ class BillFact(BaseModel):
     # 매핑 실패 시 사후 재매핑이 가능하도록 원본 문자열도 함께 내려준다.
     raw_proc_result: str | None = None
     source_url: str | None = None
+    # 목록 표기 그대로("홍길동의원 등 12인" / "정부"). 발의자 명단이 없을 때 이 값을 보여준다.
+    proposer: str | None = None
+    proposer_kind: str | None = None
 
 
 class ProposerOut(BaseModel):

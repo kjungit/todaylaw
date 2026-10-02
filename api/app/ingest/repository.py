@@ -261,7 +261,8 @@ async def upsert_bill(session: AsyncSession, parsed: ParsedBill) -> bool:
             status=parsed.status,
             raw_proc_result=parsed.raw_proc_result,
             bill_url=parsed.bill_url,
-            proposal_reason=parsed.proposal_reason,
+            proposer=parsed.proposer,
+            proposer_kind=parsed.proposer_kind,
             raw_extra=parsed.raw_extra,
         )
         .on_conflict_do_update(
@@ -274,7 +275,8 @@ async def upsert_bill(session: AsyncSession, parsed: ParsedBill) -> bool:
                 "status": parsed.status,
                 "raw_proc_result": parsed.raw_proc_result,
                 "bill_url": parsed.bill_url,
-                "proposal_reason": parsed.proposal_reason,
+                "proposer": parsed.proposer,
+                "proposer_kind": parsed.proposer_kind,
                 "raw_extra": parsed.raw_extra,
             },
         )
@@ -292,6 +294,14 @@ async def upsert_bill(session: AsyncSession, parsed: ParsedBill) -> bool:
         )
     await session.flush()
     return status_changed
+
+
+async def set_proposal_reason(session: AsyncSession, bill_id: str, text: str | None) -> None:
+    """제안이유는 목록과 다른 API 에서 온다. 목록 upsert 가 이 값을 지우지 않도록 따로 쓴다."""
+    bill = await session.get(Bill, bill_id)
+    if bill is not None and text:
+        bill.proposal_reason = text
+        await session.flush()
 
 
 async def upsert_proposers(session: AsyncSession, rows: list[ParsedProposer]) -> int:

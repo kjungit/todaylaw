@@ -28,7 +28,7 @@ from app.models.enums import BillStatus
 class Bill(Base, TimestampMixin):
     __tablename__ = "bills"
 
-    bill_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    bill_id: Mapped[str] = mapped_column(String(50), primary_key=True)  # 실응답 34자
     bill_no: Mapped[str | None] = mapped_column(String(30))
     name: Mapped[str] = mapped_column(Text, nullable=False)
     assembly_term: Mapped[int | None] = mapped_column(Integer)
@@ -44,6 +44,9 @@ class Bill(Base, TimestampMixin):
     # 매핑에 실패해도 원본 문자열은 반드시 보존한다 → 사후 재매핑 가능
     raw_proc_result: Mapped[str | None] = mapped_column(Text)
     bill_url: Mapped[str | None] = mapped_column(Text)
+    # 목록의 발의자 표기("홍길동의원 등 12인" / "정부" / "국토교통위원장"). 명단이 없을 때 표시용.
+    proposer: Mapped[str | None] = mapped_column(Text)
+    proposer_kind: Mapped[str | None] = mapped_column(String(20))  # 의원 | 위원장 | 정부
     # 제안이유 및 주요내용. 비어 있으면 AI 요약을 생성하지 않는다(환각 방지).
     proposal_reason: Mapped[str | None] = mapped_column(Text)
     # 매핑하지 않은 나머지 필드만 (전체 응답은 Supabase 용량 때문에 저장하지 않는다)
@@ -74,7 +77,7 @@ class BillProposer(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     bill_id: Mapped[str] = mapped_column(
-        String(30), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
+        String(50), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
     )
     member_name: Mapped[str] = mapped_column(String(100), nullable=False)
     member_id: Mapped[str | None] = mapped_column(String(30))
@@ -110,7 +113,7 @@ class BillStatusLog(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     bill_id: Mapped[str] = mapped_column(
-        String(30), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
+        String(50), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
     )
     status: Mapped[BillStatus] = mapped_column(
         Enum(BillStatus, name="bill_status", values_callable=lambda e: [m.value for m in e]),
@@ -132,7 +135,7 @@ class BillLawLink(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     bill_id: Mapped[str] = mapped_column(
-        String(30), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
+        String(50), ForeignKey("bills.bill_id", ondelete="CASCADE"), nullable=False
     )
     law_id: Mapped[str] = mapped_column(
         String(20), ForeignKey("laws.law_id", ondelete="CASCADE"), nullable=False

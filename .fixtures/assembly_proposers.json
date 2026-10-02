@@ -1,22 +1,155 @@
 {
-  "nawvrbsdasfasfasf": [
+  "BILLINFOPPSR": [
     {
       "head": [
-        { "list_total_count": 9 },
-        { "RESULT": { "CODE": "INFO-000", "MESSAGE": "정상 처리되었습니다." } }
+        {
+          "list_total_count": 9
+        },
+        {
+          "RESULT": {
+            "CODE": "INFO-000",
+            "MESSAGE": "정상 처리되었습니다."
+          }
+        }
       ]
     },
     {
       "row": [
-        { "BILL_ID": "PRC_A2B6C0D1E2F3", "MEMBER_NAME": "홍길동", "MEMBER_ID": "MP0001", "POLY_NM": "가나당", "RST_PROPOSER": "Y" },
-        { "BILL_ID": "PRC_A2B6C0D1E2F3", "MEMBER_NAME": "김철수", "MEMBER_ID": "MP0002", "POLY_NM": "가나당", "RST_PROPOSER": "N" },
-        { "BILL_ID": "PRC_A2B6C0D1E2F3", "MEMBER_NAME": "이영희", "MEMBER_ID": "MP0003", "POLY_NM": "다라당", "RST_PROPOSER": "N" },
-        { "BILL_ID": "PRC_B3C7D1E2F4G5", "MEMBER_NAME": "이순신", "MEMBER_ID": "MP0010", "POLY_NM": "다라당", "RST_PROPOSER": "Y" },
-        { "BILL_ID": "PRC_B3C7D1E2F4G5", "MEMBER_NAME": "정약용", "MEMBER_ID": "MP0011", "POLY_NM": "다라당", "RST_PROPOSER": "N" },
-        { "BILL_ID": "PRC_C4D8E2F3G5H6", "MEMBER_NAME": "세종", "MEMBER_ID": "MP0020", "POLY_NM": "가나당", "RST_PROPOSER": "Y" },
-        { "BILL_ID": "PRC_C4D8E2F3G5H6", "MEMBER_NAME": "신사임당", "MEMBER_ID": "MP0021", "POLY_NM": "가나당", "RST_PROPOSER": "N" },
-        { "BILL_ID": "PRC_D5E9F3G4H6I7", "MEMBER_NAME": "강감찬", "MEMBER_ID": "MP0030", "POLY_NM": "마바당", "RST_PROPOSER": "Y" },
-        { "BILL_ID": "PRC_E6F0G4H5I7J8", "MEMBER_NAME": "을지문덕", "MEMBER_ID": "MP0040", "POLY_NM": "마바당", "RST_PROPOSER": "Y" }
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_A2B6C0D1E2F3",
+          "BILL_NO": "2204871",
+          "BILL_NM": "주택임대차보호법 일부개정법률안",
+          "PPSL_DT": "2026-09-21",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "홍길동의원 등 12인",
+          "PPSR_POLY_NM": "가나당",
+          "PPSR_NM": "홍길동",
+          "PPSR_CH_NM": null,
+          "REP_DIV": "대표발의",
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0001"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_A2B6C0D1E2F3",
+          "BILL_NO": "2204871",
+          "BILL_NM": "주택임대차보호법 일부개정법률안",
+          "PPSL_DT": "2026-09-21",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "홍길동의원 등 12인",
+          "PPSR_POLY_NM": "가나당",
+          "PPSR_NM": "김철수",
+          "PPSR_CH_NM": null,
+          "REP_DIV": null,
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0002"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_A2B6C0D1E2F3",
+          "BILL_NO": "2204871",
+          "BILL_NM": "주택임대차보호법 일부개정법률안",
+          "PPSL_DT": "2026-09-21",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "홍길동의원 등 12인",
+          "PPSR_POLY_NM": "다라당",
+          "PPSR_NM": "이영희",
+          "PPSR_CH_NM": null,
+          "REP_DIV": null,
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0003"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_B3C7D1E2F4G5",
+          "BILL_NO": "2204902",
+          "BILL_NM": "최저임금법 일부개정법률안",
+          "PPSL_DT": "2026-09-21",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "이순신의원 등 23인",
+          "PPSR_POLY_NM": "다라당",
+          "PPSR_NM": "이순신",
+          "PPSR_CH_NM": null,
+          "REP_DIV": "대표발의",
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0010"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_B3C7D1E2F4G5",
+          "BILL_NO": "2204902",
+          "BILL_NM": "최저임금법 일부개정법률안",
+          "PPSL_DT": "2026-09-21",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "이순신의원 등 23인",
+          "PPSR_POLY_NM": "다라당",
+          "PPSR_NM": "정약용",
+          "PPSR_CH_NM": null,
+          "REP_DIV": null,
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0011"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_C4D8E2F3G5H6",
+          "BILL_NO": "2203115",
+          "BILL_NM": "자동차관리법 일부개정법률안",
+          "PPSL_DT": "2025-11-04",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "세종의원 등 31인",
+          "PPSR_POLY_NM": "가나당",
+          "PPSR_NM": "세종",
+          "PPSR_CH_NM": null,
+          "REP_DIV": "대표발의",
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0020"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_C4D8E2F3G5H6",
+          "BILL_NO": "2203115",
+          "BILL_NM": "자동차관리법 일부개정법률안",
+          "PPSL_DT": "2025-11-04",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "세종의원 등 31인",
+          "PPSR_POLY_NM": "가나당",
+          "PPSR_NM": "신사임당",
+          "PPSR_CH_NM": null,
+          "REP_DIV": null,
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0021"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_D5E9F3G4H6I7",
+          "BILL_NO": "2204955",
+          "BILL_NM": "아동복지법 일부개정법률안",
+          "PPSL_DT": "2026-09-21",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "강감찬의원 등 10인",
+          "PPSR_POLY_NM": "마바당",
+          "PPSR_NM": "강감찬",
+          "PPSR_CH_NM": null,
+          "REP_DIV": "대표발의",
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0030"
+        },
+        {
+          "ERACO": "제22대",
+          "BILL_ID": "PRC_E6F0G4H5I7J8",
+          "BILL_NO": "2201002",
+          "BILL_NM": "국민건강보험법 일부개정법률안",
+          "PPSL_DT": "2023-06-14",
+          "PPSR_KIND": "의원",
+          "PPSR_CN": "을지문덕의원 등 15인",
+          "PPSR_POLY_NM": "마바당",
+          "PPSR_NM": "을지문덕",
+          "PPSR_CH_NM": null,
+          "REP_DIV": "대표발의",
+          "PPSR_ROLE": "발의자",
+          "NASS_CD": "MP0040"
+        }
       ]
     }
   ]

@@ -12,6 +12,7 @@ from app.parsers.assembly import (
     map_status,
     parse_bill_list,
     parse_proposers,
+    parse_summary,
     unwrap,
 )
 
@@ -20,8 +21,8 @@ def test_unwrap_array_envelope(fixtures_dir):
     """최상위가 배열이고 [0]=head, [1]=row. 일반적인 {data: [...]} 가 아니다."""
     payload = json.loads((fixtures_dir / "assembly_bill_list.json").read_text(encoding="utf-8"))
     envelope = unwrap(payload)
-    assert envelope.total_count == 5
-    assert len(envelope.rows) == 5
+    assert envelope.total_count == 6
+    assert len(envelope.rows) == 6
     assert envelope.rows[0]["BILL_ID"].startswith("PRC_")
 
 
@@ -73,6 +74,8 @@ def test_status_mapping(raw, expected):
 def test_empty_proc_result_means_pending():
     assert map_status("", has_committee=True) == BillStatus.in_committee
     assert map_status(None, has_committee=False) == BillStatus.received
+    # 법사위(체계자구심사)에 회부됐으면 위원회 단계를 지난 것이다
+    assert map_status(None, has_committee=True, in_legislation=True) == BillStatus.in_legislation
 
 
 def test_raw_proc_result_is_preserved(fixtures_dir):
@@ -93,8 +96,56 @@ def test_proposers_distinguish_primary(fixtures_dir):
     assert len([r for r in rows if r.bill_id == "PRC_A2B6C0D1E2F3"]) == 3
 
 
-def test_missing_proposal_reason_is_none(fixtures_dir):
+def test_summary_strips_heading(fixtures_dir):
+    payload = json.loads((fixtures_dir / "assembly_bill_summary.json").read_text(encoding="utf-8"))
+    rows = list(payload.values())[0][1]["row"]
+    one = {"BPMBILLSUMMARY": [payload["BPMBILLSUMMARY"][0], {"row": rows[:1]}]}
+    text = parse_summary(one)
+    assert text and not text.startswith("제안이유")
+
+
+def test_missing_proposal_reason_is_none():
     """제안이유가 비면 AI 요약을 생략해야 한다 (억지 생성 시 환각)."""
-    payload = json.loads((fixtures_dir / "assembly_bill_list.json").read_text(encoding="utf-8"))
-    bills = {b.bill_id: b for b in parse_bill_list(payload)}
-    assert bills["PRC_D5E9F3G4H6I7"].proposal_reason is None
+    payload = {
+        "BPMBILLSUMMARY": [
+            {"head": [{"list_total_count": 1}, {"RESULT": {"CODE": "INFO-000"}}]},
+            {"row": [{"BILL_NO": "1", "SUMMARY": None}]},
+        ]
+    }
+    assert parse_summary(payload) is None
+
+
+# --- 실응답 발췌 (2026-10-02) — 추정이 아닌 실제 모양으로 회귀 테스트 ---------------
+
+
+@pytest.fixture
+def live(fixtures_dir):
+    return json.loads((fixtures_dir / "assembly_live_sample.json").read_text(encoding="utf-8"))
+
+
+def test_live_bill_list(live):
+    bills = parse_bill_list(live["bills"])
+    by_kind = {b.proposer_kind: b for b in bills}
+    assert set(by_kind) == {"의원", "정부", "위원장"}
+    assert by_kind["의원"].proposer.endswith("인")
+    assert by_kind["의원"].by_members and not by_kind["정부"].by_members
+    assert by_kind["위원장"].status == BillStatus.passed
+    assert all(b.bill_url and b.bill_url.startswith("https://likms") for b in bills)
+
+
+def test_live_summary(live):
+    text = parse_summary(live["summary"])
+    assert text and text.startswith("현행법은")
+
+
+def test_live_proposers(live):
+    rows = parse_proposers(live["proposers"])
+    assert len(rows) == 11
+    assert [r.member_name for r in rows if r.is_primary] == ["이진숙"]
+    assert all(r.party and r.member_id for r in rows)
+
+
+def test_live_no_data_is_bare_result(live):
+    with pytest.raises(AssemblyApiError) as exc:
+        unwrap(live["no_data"])
+    assert exc.value.is_no_data

@@ -13,15 +13,30 @@ import argparse
 import asyncio
 import logging
 import sys
+from datetime import date
 
 from app.ai.factory import make_summarizer, summarizer_meta
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.ingest.client import close_if_needed
 from app.ingest.factory import make_assembly_client, make_law_client
-from app.ingest.jobs import JobResult, ai_summary, bill_sync, default_law_ranges, law_sync
+from app.ingest.jobs import (
+    JobResult,
+    ai_summary,
+    bill_sync,
+    default_bill_since,
+    default_law_ranges,
+    law_sync,
+)
 
 log = logging.getLogger("ingest")
+
+
+def _bill_since(since: date | None, settings) -> date | None:
+    """픽스처는 날짜가 고정돼 있으므로 전부 읽는다."""
+    if since is not None:
+        return since
+    return None if settings.data_source == "fixture" else default_bill_since()
 
 
 def _report(job: str, result: JobResult) -> None:
@@ -56,7 +71,11 @@ async def main(argv: list[str] | None = None) -> int:
         metavar="20260901~20260930",
         help="법령 시행일자 범위. 여러 번 줄 수 있습니다. 생략 시 이번 달 + 다음 달.",
     )
-    parser.add_argument("--propose-dt", help="의안 발의일자 필터 (예: 2026-09-21)")
+    parser.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        help="이 발의일 이후 의안만 (예: 2026-09-21). 생략 시 최근 14일. 22대 전체는 2024-05-30",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -80,7 +99,8 @@ async def main(argv: list[str] | None = None) -> int:
 
             if args.job in ("bill_sync", "all"):
                 assembly_client = make_assembly_client(settings)
-                _report("bill_sync", await bill_sync(session, assembly_client, args.propose_dt))
+                since = _bill_since(args.since, settings)
+                _report("bill_sync", await bill_sync(session, assembly_client, since))
 
             if args.job in ("ai_summary", "all"):
                 summarizer = make_summarizer(settings)

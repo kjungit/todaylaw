@@ -1,0 +1,322 @@
+{
+  "_note": "2026-10-02 열린국회정보 실응답 발췌 (목록 3건 + 의안 1건의 제안이유·발의자). 파서 회귀 테스트용.",
+  "bills": {
+    "TVBPMBILL11": [
+      {
+        "head": [
+          {
+            "list_total_count": 21175
+          },
+          {
+            "RESULT": {
+              "CODE": "INFO-000",
+              "MESSAGE": "정상 처리되었습니다."
+            }
+          }
+        ]
+      },
+      {
+        "row": [
+          {
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "AGE": "22",
+            "BILL_NAME": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PROPOSER": "이진숙의원 등 11인",
+            "PROPOSER_KIND": "의원",
+            "PROPOSE_DT": "2026-10-01",
+            "CURR_COMMITTEE_ID": null,
+            "CURR_COMMITTEE": null,
+            "COMMITTEE_DT": null,
+            "COMMITTEE_PROC_DT": null,
+            "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "RST_PROPOSER": "이진숙",
+            "LAW_PROC_RESULT_CD": null,
+            "LAW_PROC_DT": null,
+            "LAW_PRESENT_DT": null,
+            "LAW_SUBMIT_DT": null,
+            "CMT_PROC_RESULT_CD": null,
+            "CMT_PROC_DT": null,
+            "CMT_PRESENT_DT": null,
+            "PROC_DT": null,
+            "RST_MONA_CD": "29V4537Y",
+            "PROC_RESULT_CD": null,
+            "PASS_GUBUN": "계류의안"
+          },
+          {
+            "BILL_ID": "PRC_68E69E7198204F2A959AA7580FDC10",
+            "BILL_NO": "2221677",
+            "AGE": "22",
+            "BILL_NAME": "핵추진잠수함 등의 획득·운영 및 안전관리 등 핵추진잠수함 사업에 관한 특별법안",
+            "PROPOSER": "정부",
+            "PROPOSER_KIND": "정부",
+            "PROPOSE_DT": "2026-09-30",
+            "CURR_COMMITTEE_ID": "9700019",
+            "CURR_COMMITTEE": "국방위원회",
+            "COMMITTEE_DT": "2026-10-01",
+            "COMMITTEE_PROC_DT": null,
+            "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_68E69E7198204F2A959AA7580FDC10",
+            "RST_PROPOSER": null,
+            "LAW_PROC_RESULT_CD": null,
+            "LAW_PROC_DT": null,
+            "LAW_PRESENT_DT": null,
+            "LAW_SUBMIT_DT": null,
+            "CMT_PROC_RESULT_CD": null,
+            "CMT_PROC_DT": null,
+            "CMT_PRESENT_DT": null,
+            "PROC_DT": null,
+            "RST_MONA_CD": null,
+            "PROC_RESULT_CD": null,
+            "PASS_GUBUN": "계류의안"
+          },
+          {
+            "BILL_ID": "PRC_J2F6M0Q9B1N6M1N3S3I8M2Y5V2S0L7",
+            "BILL_NO": "2221667",
+            "AGE": "22",
+            "BILL_NAME": "해상교통안전법 일부개정법률안(대안)",
+            "PROPOSER": "농림축산식품해양수산위원장",
+            "PROPOSER_KIND": "위원장",
+            "PROPOSE_DT": "2026-09-30",
+            "CURR_COMMITTEE_ID": "9700408",
+            "CURR_COMMITTEE": "농림축산식품해양수산위원회",
+            "COMMITTEE_DT": null,
+            "COMMITTEE_PROC_DT": null,
+            "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_J2F6M0Q9B1N6M1N3S3I8M2Y5V2S0L7",
+            "RST_PROPOSER": null,
+            "LAW_PROC_RESULT_CD": "수정가결",
+            "LAW_PROC_DT": "2026-09-28",
+            "LAW_PRESENT_DT": "2026-09-28",
+            "LAW_SUBMIT_DT": "2026-09-17",
+            "CMT_PROC_RESULT_CD": "대안가결",
+            "CMT_PROC_DT": "2026-09-17",
+            "CMT_PRESENT_DT": "2026-09-17",
+            "PROC_DT": "2026-10-01",
+            "RST_MONA_CD": null,
+            "PROC_RESULT_CD": "원안가결",
+            "PASS_GUBUN": "처리의안"
+          }
+        ]
+      }
+    ]
+  },
+  "summary": {
+    "BPMBILLSUMMARY": [
+      {
+        "head": [
+          {
+            "list_total_count": 1
+          },
+          {
+            "RESULT": {
+              "CODE": "INFO-000",
+              "MESSAGE": "정상 처리되었습니다."
+            }
+          }
+        ]
+      },
+      {
+        "row": [
+          {
+            "BILL_NO": "2221745",
+            "BILL_NAME": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "SUMMARY": "제안이유 및 주요내용\n\n  현행법은 5ㆍ18민주화운동과 관련하여 사망하거나 행방불명된 사람, 상이를 입은 사람 등의 관련자와 그 유족의 명예 회복과 보상 등에 관한 내용을 규정하고 있음.\n  그런데 현행법은 5ㆍ18민주화운동을 정의하면서 「5ㆍ18민주화운동 진상규명을 위한 특별법」과는 달리 장소를 정의에 넣지 않아 이를 명확히 하여야 한다는 지적이 있음. 또한 현재 전남광주통합특별시에 설치된 5ㆍ18민주화운동관련자보상심의위원회를 국가보훈부로 이관하여야 하고, 보상금 등을 받는 관련자와 그 유족의 명단을 공개하여야 한다는 의견이 있음.\n  이에 5ㆍ18민주화운동의 정의에 ‘광주 관련 지역’을 추가하고, 5ㆍ18민주화운동관련자보상심의위원회를 국가보훈부로 이관하며, 관련자 또는 유족의 명단을 매년 공개하도록 함(안 제4조제1항 등).",
+            "AGE": "22"
+          }
+        ]
+      }
+    ]
+  },
+  "proposers": {
+    "BILLINFOPPSR": [
+      {
+        "head": [
+          {
+            "list_total_count": 11
+          },
+          {
+            "RESULT": {
+              "CODE": "INFO-000",
+              "MESSAGE": "정상 처리되었습니다."
+            }
+          }
+        ]
+      },
+      {
+        "row": [
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "이진숙",
+            "PPSR_CH_NM": "李眞淑",
+            "REP_DIV": "대표발의",
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "29V4537Y"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "강명구",
+            "PPSR_CH_NM": "姜明求",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "9901388T"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "김기현",
+            "PPSR_CH_NM": "金起炫",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "X7I4680R"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "김석기",
+            "PPSR_CH_NM": "金碩基",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "ZYP7962W"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "김태규",
+            "PPSR_CH_NM": "金泰圭",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "7ZS19508"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "나경원",
+            "PPSR_CH_NM": "羅景垣",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "SLW27496"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "박대출",
+            "PPSR_CH_NM": "朴大出",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "W4X85128"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "엄태영",
+            "PPSR_CH_NM": "嚴泰永",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "8348421R"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "유상범",
+            "PPSR_CH_NM": "劉相凡",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "MU69217P"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "이종욱",
+            "PPSR_CH_NM": "李琮煜",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "NLS46526"
+          },
+          {
+            "ERACO": "제22대",
+            "BILL_ID": "PRC_294F2BA10E834F6BBAEDAD43BEF936",
+            "BILL_NO": "2221745",
+            "BILL_NM": "5·18민주화운동 관련자 보상 등에 관한 법률 일부개정법률안",
+            "PPSL_DT": "2026-10-01",
+            "PPSR_KIND": "의원",
+            "PPSR_CN": "이진숙의원 등 11인",
+            "PPSR_POLY_NM": "국민의힘",
+            "PPSR_NM": "장동혁",
+            "PPSR_CH_NM": "張東赫",
+            "REP_DIV": null,
+            "PPSR_ROLE": "발의자",
+            "NASS_CD": "KFM1081G"
+          }
+        ]
+      }
+    ]
+  },
+  "no_data": {
+    "RESULT": {
+      "CODE": "INFO-200",
+      "MESSAGE": "해당하는 데이터가 없습니다."
+    }
+  }
+}
