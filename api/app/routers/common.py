@@ -8,6 +8,18 @@ from typing import Literal
 
 Period = Literal["today", "week", "month", "next_month"]
 
+# 목록 API 는 상한 없이 전부 돌려준다. 대신 임의 범위(from/to)는 이 길이로 막는다.
+MAX_RANGE_DAYS = 92
+
+
+def check_range(start: date, end: date) -> None:
+    from fastapi import HTTPException
+
+    if start > end:
+        raise HTTPException(400, "from 이 to 보다 늦습니다.")
+    if (end - start).days > MAX_RANGE_DAYS:
+        raise HTTPException(400, f"기간은 최대 {MAX_RANGE_DAYS}일입니다.")
+
 
 def resolve_period(period: Period, today: date | None = None) -> tuple[date, date]:
     today = today or date.today()

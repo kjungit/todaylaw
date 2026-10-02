@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app import queries
 from app.curation import split_day
 from app.db import SessionDep
-from app.routers.common import Period, resolve_period
+from app.routers.common import Period, check_range, resolve_period
 from app.schemas.items import DateGroup, DeptOut, LawDay, LawDetail, LawItem, Shortcut
 
 router = APIRouter(prefix="/api/laws", tags=["laws"])
@@ -70,8 +70,7 @@ async def effective_range(
         from_, to = resolve_period(period)
     if from_ is None or to is None:
         raise HTTPException(400, "from/to 또는 period 중 하나는 필요합니다.")
-    if from_ > to:
-        raise HTTPException(400, "from 이 to 보다 늦습니다.")
+    check_range(from_, to)
     return await queries.laws_effective_between(session, from_, to, dept_code=dept)
 
 

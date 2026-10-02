@@ -226,3 +226,40 @@ async def test_next_effective_day_for_empty_state(client):
 async def test_unknown_id_is_404(client):
     assert (await client.get("/api/items/law/999999")).status_code == 404
     assert (await client.get("/api/items/bill/NOPE")).status_code == 404
+
+
+async def test_day_list_is_not_truncated(client, session):
+    """하루 수백 건이 몰리는 날(실측 2026-10-02 379건)도 목록과 건수가 일치해야 한다."""
+    from app.models import Law, LawVersion
+
+    day = date(2026, 11, 2)
+    for n in range(250):
+        law_id = f"95{n:04d}"
+        session.add(Law(law_id=law_id, name=f"정비 대상 법률 {n:03d}", law_type="법률"))
+        session.add(LawVersion(law_id=law_id, effective_date=day))
+    await session.flush()
+
+    body = (await client.get("/api/laws/day", params={"date": day.isoformat()})).json()
+    assert body["total"] == 250
+    assert len(body["main"]) + len(body["folded"]) == 250
+    shortcut = (await client.get("/api/laws/shortcuts", params={"date": day.isoformat()})).json()
+    assert shortcut[0]["count"] == body["total"]
+
+
+async def test_dept_filter_matches_joint_ministries(client, session):
+    from app.models import Law, LawVersion
+
+    session.add(Law(law_id="959999", name="공동 소관 시행령", dept_code="1290000,1613000"))
+    session.add(LawVersion(law_id="959999", effective_date=date(2026, 9, 21)))
+    await session.flush()
+    body = (
+        await client.get("/api/laws/day", params={"date": "2026-09-21", "dept": "1613000"})
+    ).json()
+    ids = {i["fact"]["law_id"] for i in body["main"] + body["folded"]}
+    assert "959999" in ids
+
+
+async def test_range_is_bounded(client):
+    params = {"from": "2026-01-01", "to": "2026-12-31"}
+    resp = await client.get("/api/laws/effective", params=params)
+    assert resp.status_code == 400
