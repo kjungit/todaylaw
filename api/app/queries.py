@@ -103,16 +103,20 @@ async def laws_effective_between(
     start: date,
     end: date,
     dept_code: str | None = None,
-    limit: int = 200,
 ) -> list[LawItem]:
+    """기간 안의 시행 법령 **전부**.
+
+    상한을 두지 않는다 — 하루에 수백 건이 몰리는 날이 있다(2026-10-02 은 379건).
+    잘라내면 목록과 건수가 어긋난다. 기간은 라우터가 제한한다(MAX_RANGE_DAYS).
+    """
     stmt = (
         _law_select()
         .where(LawVersion.effective_date.between(start, end))
         .order_by(LawVersion.effective_date, Law.name)
-        .limit(limit)
     )
     if dept_code:
-        stmt = stmt.where(Law.dept_code == dept_code)
+        # 공동 소관은 "1290000,1451000" 처럼 이어져 온다 — 그중 하나만 맞아도 포함.
+        stmt = stmt.where(func.concat(",", Law.dept_code, ",").contains(f",{dept_code},"))
     rows = await session.execute(stmt)
     items = [_to_law_item(*row) for row in rows]
     await _attach_parents(session, items)
@@ -298,13 +302,13 @@ def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
 
 
 async def bills_proposed_between(
-    session: AsyncSession, start: date, end: date, limit: int = 200
+    session: AsyncSession, start: date, end: date
 ) -> list[BillItem]:
+    """기간 안의 발의 법안 전부 (2주에 280건 남짓 — 상한을 두면 '이번 달' 이 잘린다)."""
     rows = await session.execute(
         _bill_select()
         .where(Bill.propose_date.between(start, end))
         .order_by(Bill.propose_date.desc(), Bill.bill_no.desc())
-        .limit(limit)
     )
     return [_to_bill_item(*row) for row in rows]
 
