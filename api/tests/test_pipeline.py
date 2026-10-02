@@ -238,3 +238,39 @@ async def test_reingest_is_idempotent(session, fixtures_dir, law_id):
     second = await session.scalar(select(func.count()).select_from(LawVersion))
     assert first == second
     assert len(await _diffs_of(session, law_id)) == first_diffs
+
+
+async def test_db_error_on_one_law_does_not_abort_batch(session, fixtures_dir, monkeypatch):
+    """한 건이 DB 오류(예: 컬럼 길이 초과)를 내도 나머지는 적재되고, 실패는 격리 기록된다."""
+    from sqlalchemy import text
+
+    from app.ingest import repository as repo
+    from app.models import IngestFailure
+
+    original = repo.upsert_law
+
+    async def flaky(sess, row):
+        if row.law_id == "001766":
+            await sess.execute(text("SELECT 1/0"))  # 트랜잭션을 abort 시키는 실제 DB 오류
+        return await original(sess, row)
+
+    monkeypatch.setattr(repo, "upsert_law", flaky)
+    result = await law_sync(session, FixtureLawClient(fixtures_dir), RANGES)
+
+    assert result.failed >= 1
+    assert await session.scalar(select(func.count()).select_from(LawVersion)) > 0
+    failures = (await session.execute(select(IngestFailure.source_id))).scalars().all()
+    assert "001766" in failures
+
+
+async def test_joint_ministry_dept_code_fits(session):
+    """공동 소관 법령은 소관부처코드가 쉼표로 이어져 온다."""
+    session.add(
+        Law(
+            law_id="010126",
+            name="방위사업법 시행령",
+            dept_code="1290000,1451000,1690000",
+            dept_name="국방부,외교부,산업통상부",
+        )
+    )
+    await session.flush()

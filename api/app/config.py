@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-5-5"
     # 무료 티어로 쓸 수 있는 공급자 (aistudio.google.com)
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
 
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None

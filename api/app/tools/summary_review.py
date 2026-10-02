@@ -43,7 +43,8 @@ def render(rows: list[tuple[SummaryContext, object]]) -> str:
     details: list[str] = []
     for i, (ctx, result) in enumerate(rows, 1):
         material = "비교표" if ctx.diffs else ("개정문 원문" if ctx.raw_clauses else "없음")
-        easy = getattr(result, "easy_name", "(생략 — 재료 없음)")
+        missing = "(요약 실패 — 다시 실행)" if ctx.has_material else "(생략 — 재료 없음)"
+        easy = getattr(result, "easy_name", missing)
         one = getattr(result, "one_liner", "")
         kind = ctx.law_kind or "—"
         cells = [str(i), ctx.official_name, kind, material, easy, one, "", "", ""]
