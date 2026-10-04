@@ -97,9 +97,7 @@ def parse_law_body(payload: dict[str, Any]) -> ParsedLawBody:
 
     amendment = law.get("개정문") or {}
     amendment_lines = [
-        text
-        for text in (clean(line) for line in as_list(amendment.get("개정문내용")))
-        if text
+        text for text in (clean(line) for line in _flatten(amendment.get("개정문내용"))) if text
     ]
 
     return ParsedLawBody(
@@ -110,6 +108,15 @@ def parse_law_body(payload: dict[str, Any]) -> ParsedLawBody:
         articles=articles,
         amendment_lines=amendment_lines,
     )
+
+
+def _flatten(value: object) -> list:
+    """개정문내용은 실응답에서 **줄 배열의 배열**([["…", "…"]])로 온다. 그대로 문자열로 만들면
+    "['국회에서 의결된 …', …]" 같은 리스트 표기가 본문에 섞인다."""
+    out: list = []
+    for item in as_list(value):
+        out.extend(_flatten(item) if isinstance(item, list) else [item])
+    return out
 
 
 def article_key(article_no: str, article_sub_no: str) -> tuple[str, str]:

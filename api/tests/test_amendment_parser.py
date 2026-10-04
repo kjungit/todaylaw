@@ -84,3 +84,13 @@ def test_multiple_sentences_on_one_line():
         ['제1조 중 "가"를 "나"로 한다. 제2조를 삭제한다.']
     )
     assert [t.article_no for t in targets] == ["1", "2"]
+
+
+def test_nested_amendment_lines_are_flattened():
+    """실응답의 개정문내용은 [["줄", "줄"]] 모양 — 리스트 표기가 본문에 새면 안 된다."""
+    from app.parsers.law_article import parse_law_body
+
+    lines = ["국회에서 의결된 테스트법을 공포한다.", '제1조 중 "갑"을 "을"로 한다.']
+    basic = {"법령ID": "000001", "법령명_한글": "테스트법", "시행일자": "20261001"}
+    body = parse_law_body({"법령": {"기본정보": basic, "개정문": {"개정문내용": [lines]}}})
+    assert body.amendment_lines == lines
