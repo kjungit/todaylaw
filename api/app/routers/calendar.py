@@ -35,16 +35,19 @@ async def month_calendar(
 
 
 @router.get("/next-effective", response_model=CalendarDay | None)
-async def next_effective_day(session: SessionDep) -> CalendarDay | None:
+async def next_effective_day(
+    session: SessionDep,
+    after: date | None = Query(None, description="이 날짜 다음부터. 기본값: 오늘"),
+) -> CalendarDay | None:
     """다음 시행일.
 
     빈 상태 문구("오늘 시행되는 법은 없습니다. 다음 시행일은 9월 25일입니다.")에 쓴다.
     빈 화면에서 다음 행동을 알려주기 위한 것.
     """
-    today = date.today()
-    rows = await queries.law_calendar(session, today, date(today.year + 1, 12, 31))
+    base = after or date.today()
+    rows = await queries.law_calendar(session, base, date(base.year + 1, 12, 31))
     for day, count in rows:
-        if day > today:
+        if day > base:
             return CalendarDay(date=day, count=count)
     return None
 

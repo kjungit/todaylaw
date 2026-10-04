@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from app.schemas.items import LawBundle, LawItem, LawPost
+from app.schemas.items import DeptLaw, DeptSummary, LawBundle, LawItem, LawPost
 
 
 def is_organization_rule(item: LawItem) -> bool:
@@ -207,4 +207,39 @@ def summary_rank(
         _LAW_TYPE_RANK.get(law_type or "", 2),
         _REVISION_RANK.get(revision_type or "", 3),
         -change_count,
+    )
+
+
+# --- 부처 목록 ---------------------------------------------------------------
+
+DEPT_WINDOW_DAYS = 90  # 부처 목록이 보는 범위: 기준일 ±90일
+
+
+def summarize_departments(rows: list[tuple[str, str, LawItem]], today: date) -> list[DeptSummary]:
+    """(부처코드, 부처명, 시행 항목) → 부처별 이번 달·예정 건수와 최근/다음 시행 1건.
+
+    공동 소관(`"1290000,1451000"`)은 호출 쪽에서 부처마다 한 행씩 풀어서 넘긴다.
+    이번 달 시행이 많은 순, 같으면 예정이 많은 순, 그다음 이름순.
+    """
+    by_code: dict[str, DeptSummary] = {}
+    for code, name, item in rows:
+        effective = item.fact.effective_date
+        summary = by_code.setdefault(
+            code, DeptSummary(dept_code=code, dept_name=name, month_count=0, upcoming_count=0)
+        )
+        if (effective.year, effective.month) == (today.year, today.month):
+            summary.month_count += 1
+        entry = DeptLaw(
+            law_id=item.fact.law_id,
+            title=item.ai.easy_name if item.ai else item.fact.official_name,
+            effective_date=effective,
+        )
+        if effective > today:
+            summary.upcoming_count += 1
+            if summary.next is None or effective < summary.next.effective_date:
+                summary.next = entry
+        elif summary.recent is None or effective > summary.recent.effective_date:
+            summary.recent = entry
+    return sorted(
+        by_code.values(), key=lambda d: (-d.month_count, -d.upcoming_count, d.dept_name)
     )

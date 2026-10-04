@@ -3,10 +3,9 @@
 @tailwind utilities;
 
 /* ===================================================================
-   컬러 토큰 — 피드 시안 (docs/06 "피드 시안" 절)
-   밝은 뉴트럴 + 포인트 1색. 브라운은 로고·강조에만 남긴다.
-   값은 "R G B" 채널로 둔다 → Tailwind 에서 bg-primary/90 같은 투명도가 동작한다.
-   기존 이름(bg/surface/text/muted/brand…)과 shadcn 이름(background/primary…)을 같은 값에 묶는다.
+   컬러 토큰 — 디자인 캔버스 "오늘의 법 · 화면 디자인" (docs/06 12절)
+   X 스타일 뉴트럴 + 포인트 파랑 1색. 값은 "R G B" 채널 → bg-point/10 같은 투명도가 동작한다.
+   이름은 그대로 두고 값만 바꿨다: muted = sub, border = line, surface-sunken = panel, point = accent.
    =================================================================== */
 
 :root {
@@ -14,16 +13,23 @@
 
   --bg: 255 255 255;
   --surface: 255 255 255;
-  --surface-sunken: 245 245 244;
-  --border: 231 229 228;
-  --text: 17 17 17;
-  --text-muted: 107 107 107;
-  --brand: 139 90 43;
-  --brand-soft: 250 243 235;
-  --point: 37 99 235;
+  --surface-sunken: 247 249 249;
+  --border: 239 243 244;
+  --text: 15 20 25;
+  --text-muted: 83 100 113;
+  --avatar: 239 243 244;
+  --point: 29 111 232;
+  --on-point: 255 255 255;
+  /* 브랜드색은 포인트색과 하나로 합쳤다(기존 brand 클래스 호환) */
+  --brand: 29 111 232;
+  --brand-soft: 236 243 253;
+  --scrim: 0 0 0;
+  --warn-bg: 255 244 224;
+  --warn-fg: 107 58 0;
+  --switch-off: 207 217 222;
 
   --status-proposed: 22 128 61;
-  --status-effective: 37 99 235;
+  --status-effective: 29 111 232;
   --status-upcoming: 180 120 0;
   --status-discarded: 185 28 28;
 
@@ -40,16 +46,22 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: 0 0 0;
-    --surface: 10 10 10;
-    --surface-sunken: 23 23 23;
-    --border: 38 38 38;
-    --text: 245 245 245;
-    --text-muted: 163 163 163;
-    --brand: 212 163 115;
-    --brand-soft: 41 31 22;
-    --point: 96 165 250;
+    --surface: 0 0 0;
+    --surface-sunken: 22 24 28;
+    --border: 47 51 54;
+    --text: 231 233 234;
+    --text-muted: 139 152 165;
+    --avatar: 32 35 39;
+    --point: 76 154 255;
+    --on-point: 0 0 0;
+    --brand: 76 154 255;
+    --brand-soft: 13 27 46;
+    --scrim: 91 112 131;
+    --warn-bg: 43 29 5;
+    --warn-fg: 245 194 107;
+    --switch-off: 58 63 68;
     --status-proposed: 74 222 128;
-    --status-effective: 96 165 250;
+    --status-effective: 76 154 255;
     --status-upcoming: 250 204 21;
     --status-discarded: 248 113 113;
     --diff-del-bg: 69 10 10;
@@ -63,16 +75,22 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: 0 0 0;
-  --surface: 10 10 10;
-  --surface-sunken: 23 23 23;
-  --border: 38 38 38;
-  --text: 245 245 245;
-  --text-muted: 163 163 163;
-  --brand: 212 163 115;
-  --brand-soft: 41 31 22;
-  --point: 96 165 250;
+  --surface: 0 0 0;
+  --surface-sunken: 22 24 28;
+  --border: 47 51 54;
+  --text: 231 233 234;
+  --text-muted: 139 152 165;
+  --avatar: 32 35 39;
+  --point: 76 154 255;
+  --on-point: 0 0 0;
+  --brand: 76 154 255;
+  --brand-soft: 13 27 46;
+  --scrim: 91 112 131;
+  --warn-bg: 43 29 5;
+  --warn-fg: 245 194 107;
+  --switch-off: 58 63 68;
   --status-proposed: 74 222 128;
-  --status-effective: 96 165 250;
+  --status-effective: 76 154 255;
   --status-upcoming: 250 204 21;
   --status-discarded: 248 113 113;
   --diff-del-bg: 69 10 10;
@@ -89,8 +107,7 @@
   body {
     background-color: rgb(var(--bg));
     color: rgb(var(--text));
-    font-family:
-      "Pretendard Variable", Pretendard, system-ui, -apple-system, sans-serif;
+    font-family: "IBM Plex Sans KR", system-ui, -apple-system, sans-serif;
     /* 한글은 라틴보다 행간 여유가 필요하다 */
     line-height: 1.6;
   }

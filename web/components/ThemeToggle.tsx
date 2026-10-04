@@ -11,7 +11,7 @@ type Theme = "light" | "dark";
  * 선택값은 localStorage 에 저장하고, 선택이 없으면 시스템 설정을 따른다.
  * 최초 적용은 `layout.tsx` 의 인라인 스크립트가 <head> 에서 먼저 한다(FOUC 방지).
  */
-export function ThemeToggle() {
+export function ThemeToggle({ variant = "icon" }: { variant?: "icon" | "rail" }) {
   const [theme, setTheme] = useState<Theme | null>(null);
 
   useEffect(() => {
@@ -34,16 +34,33 @@ export function ThemeToggle() {
     }
   }
 
+  const label = theme === "dark" ? "라이트 모드" : "다크 모드";
+  const Icon = theme === "dark" ? Sun : Moon;
+
+  if (variant === "rail") {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={`${label}로 전환`}
+        className="flex h-11 items-center justify-center gap-2 rounded-full border border-border text-[14px] font-semibold hover:bg-sunken lg:w-full"
+      >
+        <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+        <span className="hidden lg:inline">{label}</span>
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
       onClick={toggle}
       // 터치 타겟 최소 44×44px
-      className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-text"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-full text-text hover:bg-sunken"
       aria-label={theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
       title={theme === "dark" ? "라이트 모드" : "다크 모드"}
     >
-      {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+      <Icon className="h-5 w-5" strokeWidth={1.8} />
     </button>
   );
 }

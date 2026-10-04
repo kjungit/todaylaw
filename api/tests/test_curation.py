@@ -160,3 +160,30 @@ def test_summary_order_follows_feed():
     ]
     # 피드에서 묶음·답글로 접히는 것은 날짜와 상관없이 맨 뒤
     assert set(order[7:]) == {"오늘 타법개정", "오늘 직제", "오늘 답글 하위법령"}
+
+
+def _on(law_id: str, day: date) -> LawItem:
+    return LawItem(
+        fact=LawFact(
+            law_id=law_id, official_name=f"법령{law_id}", effective_date=day, is_current=True
+        )
+    )
+
+
+def test_summarize_departments_counts_and_latest():
+    from app.curation import summarize_departments
+
+    today = date(2026, 10, 4)
+    rows = [
+        ("A", "국토교통부", _on("1", date(2026, 10, 1))),
+        ("A", "국토교통부", _on("2", date(2026, 10, 4))),
+        ("A", "국토교통부", _on("3", date(2026, 10, 15))),
+        ("A", "국토교통부", _on("4", date(2026, 11, 1))),
+        ("B", "법무부", _on("5", date(2026, 9, 30))),
+        ("B", "법무부", _on("6", date(2026, 10, 20))),
+    ]
+    a, b = summarize_departments(rows, today)
+    assert (a.dept_name, a.month_count, a.upcoming_count) == ("국토교통부", 3, 2)
+    assert a.recent.law_id == "2"  # 오늘 시행분이 '최근'
+    assert a.next.law_id == "3"  # 가장 가까운 예정
+    assert (b.month_count, b.upcoming_count, b.recent.law_id) == (1, 1, "5")

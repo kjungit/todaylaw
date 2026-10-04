@@ -162,6 +162,19 @@ async def test_departments(client):
     assert {"국토교통부", "법무부", "고용노동부"} <= depts
 
 
+async def test_department_summary(client):
+    resp = await client.get("/api/laws/departments/summary?date=2026-09-21")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert rows and all(r["dept_code"] and "," not in r["dept_code"] for r in rows)
+    counts = [r["month_count"] for r in rows]
+    assert counts == sorted(counts, reverse=True)
+    names = [r["dept_name"] for r in rows]
+    assert len(names) == len(set(names))  # 공동 소관 코드·이름을 자리로 짝지으면 중복이 생긴다
+    molit = next(r for r in rows if r["dept_name"] == "국토교통부")
+    assert molit["recent"]["effective_date"] <= "2026-09-21"
+
+
 async def test_bill_detail_has_proposers(client):
     resp = await client.get("/api/items/bill/PRC_A2B6C0D1E2F3")
     body = resp.json()
@@ -221,6 +234,10 @@ async def test_next_effective_day_for_empty_state(client):
     body = (await client.get("/api/calendar/next-effective")).json()
     if body is not None:
         assert date.fromisoformat(body["date"]) > date.today()
+
+    # 날짜별 화면의 빈 날: 그 날짜 다음 시행일 (픽스처는 2026-09 에 몰려 있다)
+    body = (await client.get("/api/calendar/next-effective?after=2026-09-01")).json()
+    assert body is not None and body["date"] > "2026-09-01"
 
 
 async def test_unknown_id_is_404(client):

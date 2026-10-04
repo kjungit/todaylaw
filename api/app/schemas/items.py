@@ -247,6 +247,25 @@ class DeptOut(BaseModel):
     count: int
 
 
+class DeptLaw(BaseModel):
+    """부처 목록의 '최근 / 예정' 한 줄."""
+
+    law_id: str
+    title: str  # AI 쉬운 이름, 없으면 정식명칭
+    effective_date: date
+
+
+class DeptSummary(BaseModel):
+    """부처 목록 한 행 — 이번 달 시행 많은 순."""
+
+    dept_code: str
+    dept_name: str
+    month_count: int  # 기준일이 속한 달에 시행되는 건수
+    upcoming_count: int  # 기준일 다음 날 ~ +DEPT_WINDOW_DAYS
+    recent: DeptLaw | None = None  # 기준일까지 가장 최근 시행
+    next: DeptLaw | None = None  # 기준일 이후 가장 가까운 시행
+
+
 class ReactionIn(BaseModel):
     target_type: ItemType
     target_id: str

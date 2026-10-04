@@ -1,0 +1,126 @@
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { KeywordPromo, MiniCalendar } from "@/components/aside/Widgets";
+import { Columns } from "@/components/feed/Columns";
+import { HeaderIconLink, PageHeader } from "@/components/feed/PageHeader";
+import { BundlePost, LawPost } from "@/components/feed/Post";
+import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
+import { apiSafe } from "@/lib/api";
+import { addDays, daysBetween, formatDayHeader, formatSlash, isIsoDate, todayIso } from "@/lib/format";
+import type { CalendarDay, LawDay } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+export const revalidate = 3600;
+
+export async function generateMetadata({ params }: { params: Promise<{ d: string }> }) {
+  const { d } = await params;
+  return { title: isIsoDate(d) ? `${formatDayHeader(d)} 시행` : "날짜별 시행" };
+}
+
+/** 날짜별 시행 (DateFeed / DeskDate) — 그날 시행되는 법 전부. */
+export default async function DatePage({ params }: { params: Promise<{ d: string }> }) {
+  const { d: date } = await params;
+  if (!isIsoDate(date)) notFound();
+  const today = todayIso();
+  const day = await apiSafe<LawDay | null>(`/api/laws/day?date=${date}`, null);
+  const total = day?.total ?? 0;
+  const posts = day?.posts ?? [];
+  const laws = posts.filter((p) => p.item.fact.law_type === "법률");
+  const others = posts.filter((p) => p.item.fact.law_type !== "법률");
+
+  const diff = daysBetween(today, date);
+  const badge =
+    diff === 0
+      ? { label: "오늘", cls: "bg-point text-on-point", verb: "오늘부터 시행", rel: "" }
+      : diff > 0
+        ? { label: "시행 예정", cls: "border border-point text-point", verb: "시행 예정", rel: `D-${diff}` }
+        : { label: "지난 시행", cls: "border border-border bg-sunken text-muted", verb: "시행됨", rel: `${-diff}일 전` };
+  const prev = addDays(date, -1);
+  const next = addDays(date, 1);
+
+  return (
+    <Columns
+      aside={
+        <>
+          <MiniCalendar />
+          <KeywordPromo />
+        </>
+      }
+    >
+      <PageHeader
+        title="날짜별 시행"
+        backHref="/"
+        right={
+          <HeaderIconLink href="/calendar" label="캘린더">
+            <CalendarDays className="h-5 w-5" strokeWidth={1.8} />
+          </HeaderIconLink>
+        }
+      >
+        <nav aria-label="날짜 이동" className="grid grid-cols-3 px-2 pb-1">
+          <Link href={`/date/${prev}`} className="flex h-11 items-center gap-1 text-[14px] text-muted hover:text-text">
+            <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+            {formatSlash(prev)}
+          </Link>
+          <span className="flex flex-col items-center gap-1.5 pt-2.5">
+            <span className="tnum text-[15px] font-bold">{formatSlash(date)}</span>
+            <span className="h-[3px] w-8 rounded-full bg-point" />
+          </span>
+          <Link
+            href={`/date/${next}`}
+            className="flex h-11 items-center justify-end gap-1 text-[14px] text-muted hover:text-text"
+          >
+            {formatSlash(next)}
+            <ChevronRight className="h-4 w-4" strokeWidth={2} />
+          </Link>
+        </nav>
+      </PageHeader>
+      <StaleBanner />
+
+      <section className="flex flex-col gap-1.5 border-b border-border px-4 pb-4 pt-5">
+        <div className="flex items-center gap-2">
+          <span className={cn("rounded-full px-2.5 py-[3px] text-[12px] font-bold", badge.cls)}>{badge.label}</span>
+          {badge.rel && <span className="text-[13px] text-muted">{badge.rel}</span>}
+        </div>
+        <h2 className="text-[26px] font-bold tracking-[-0.03em]">{formatDayHeader(date)}</h2>
+        <p className="text-[15px] text-muted">
+          {badge.verb} <b className="tnum font-bold text-point">{total}건</b>
+        </p>
+      </section>
+
+      {total === 0 ? (
+        <NoLaws date={date} />
+      ) : (
+        <>
+          {laws.map((p) => (
+            <LawPost key={p.item.fact.law_id} item={p.item} children={p.children} today={today} linkDept />
+          ))}
+          {(day?.bundles ?? []).map((b) => <BundlePost key={b.kind} bundle={b} />)}
+          {others.map((p) => (
+            <LawPost key={p.item.fact.law_id} item={p.item} children={p.children} today={today} linkDept />
+          ))}
+        </>
+      )}
+      <SiteFooter />
+    </Columns>
+  );
+}
+
+/** 빈 날 — 다음 시행일로 안내. */
+async function NoLaws({ date }: { date: string }) {
+  const next = await apiSafe<CalendarDay | null>(`/api/calendar/next-effective?after=${date}`, null);
+  return (
+    <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+      <p className="text-[16px] font-bold">이 날 시행되는 법은 없습니다</p>
+      {next && (
+        <Link
+          href={`/date/${next.date}`}
+          className="inline-flex h-11 items-center rounded-full bg-text px-5 text-[14px] font-bold text-bg"
+        >
+          다음 시행일 {formatDayHeader(next.date)} ({next.count}건) →
+        </Link>
+      )}
+    </div>
+  );
+}

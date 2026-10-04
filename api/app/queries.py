@@ -8,12 +8,12 @@ AI 요약은 `ai_summaries` 에서 **LEFT JOIN** 으로 붙인다. 없으면 `ai
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.curation import diff_fragment
+from app.curation import DEPT_WINDOW_DAYS, diff_fragment, summarize_departments
 from app.models import (
     AISummary,
     ArticleDiff,
@@ -35,6 +35,7 @@ from app.schemas.items import (
     BillTimelineEntry,
     ChangeInfo,
     ChangePreview,
+    DeptSummary,
     DiffRow,
     LawDetail,
     LawFact,
@@ -304,6 +305,56 @@ async def law_departments(session: AsyncSession) -> list[tuple[str | None, str |
         .order_by(func.count().desc(), Law.dept_name)
     )
     return [(code, name, count) for code, name, count in rows]
+
+
+async def department_summaries(session: AsyncSession, today: date) -> list[DeptSummary]:
+    """부처 목록 — 기준일 ±DEPT_WINDOW_DAYS 안의 시행 항목으로 집계."""
+    window = timedelta(days=DEPT_WINDOW_DAYS)
+    stmt = (
+        _law_select()
+        .where(LawVersion.effective_date.between(today - window, today + window))
+        .where(Law.dept_code.is_not(None))
+    )
+    items = [_to_law_item(*row) for row in (await session.execute(stmt)).all()]
+    names = await _dept_names(session)
+    rows = []
+    for item in items:
+        for code in _split(item.fact.dept_code):
+            if code in names:
+                rows.append((code, names[code], item))
+    return summarize_departments(rows, today)
+
+
+def _split(value: str | None) -> list[str]:
+    return [v.strip() for v in (value or "").split(",") if v.strip()]
+
+
+async def _dept_names(session: AsyncSession) -> dict[str, str]:
+    """소관부처코드 → 부처명.
+
+    공동 소관은 코드와 이름이 **각자 정렬돼** 온다("1160100,1320000" / "경찰청,금융위원회").
+    자리로 짝지으면 엉뚱하게 붙으므로, 단독 소관 행에서 짝을 배우고
+    공동 소관 행은 하나만 남았을 때 소거법으로 채운다. 끝내 모르는 코드는 버린다.
+    """
+    pairs = (await session.execute(select(Law.dept_code, Law.dept_name).distinct())).all()
+    names: dict[str, str] = {}
+    joint: list[tuple[list[str], list[str]]] = []
+    for code_raw, name_raw in pairs:
+        codes, labels = _split(code_raw), _split(name_raw)
+        if len(codes) == 1 and len(labels) == 1:
+            names.setdefault(codes[0], labels[0])
+        elif codes and len(codes) == len(labels):
+            joint.append((codes, labels))
+    changed = True
+    while changed:
+        changed = False
+        for codes, labels in joint:
+            unknown = [c for c in codes if c not in names]
+            left = [n for n in labels if n not in {names.get(c) for c in codes}]
+            if len(unknown) == 1 and len(left) == 1:
+                names[unknown[0]] = left[0]
+                changed = True
+    return names
 
 
 # --- 의안 ------------------------------------------------------------------

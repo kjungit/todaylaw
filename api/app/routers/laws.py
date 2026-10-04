@@ -8,7 +8,7 @@ from app import queries
 from app.curation import build_feed, split_day
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
-from app.schemas.items import DateGroup, DeptOut, LawDay, LawDetail, LawItem, Shortcut
+from app.schemas.items import DateGroup, DeptOut, DeptSummary, LawDay, LawDetail, LawItem, Shortcut
 
 router = APIRouter(prefix="/api/laws", tags=["laws"])
 
@@ -102,6 +102,15 @@ async def effective_grouped(
 async def departments(session: SessionDep) -> list[DeptOut]:
     rows = await queries.law_departments(session)
     return [DeptOut(dept_code=code, dept_name=name, count=count) for code, name, count in rows]
+
+
+@router.get("/departments/summary", response_model=list[DeptSummary])
+async def department_summary(
+    session: SessionDep,
+    date_: date | None = Query(None, alias="date", description="기준일. 기본값: 오늘"),
+) -> list[DeptSummary]:
+    """부처 목록 — 이번 달 시행 많은 순, 부처마다 최근·다음 시행 1건."""
+    return await queries.department_summaries(session, date_ or date.today())
 
 
 @router.get("/{law_id}", response_model=LawDetail)

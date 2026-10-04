@@ -1,7 +1,7 @@
 /**
- * 공유 이미지 공통 — OG 카드(1200×630 / 카카오 800×400)와 캡처 이미지(1080×1350).
+ * 공유 이미지 공통 — OG 카드(1200×630 / 카카오 800×400)와 카드뉴스·요약 이미지(1080×1350).
  *
- * docs/07_공유디자인.md 2절·10절.
+ * 디자인 캔버스의 OgLaw · OgBill · CardNews1~4 · CardSummary 보드를 따른다.
  * · 라이트 고정. 카톡·트위터 배경이 제각각이라 다크 버전은 만들지 않는다.
  * · 한글 폰트를 **명시적으로** 로드한다 — @vercel/og(next/og) 의 가장 흔한 함정이다.
  *   Satori 는 woff2 를 못 읽으므로 assets/fonts 의 OTF 를 쓴다.
@@ -11,30 +11,25 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { api } from "@/lib/api";
-import { billStatusView, formatDot, lawStatusView, type StatusTone } from "@/lib/format";
+import { formatDot, parseDate } from "@/lib/format";
 import type { BillDetail, LawDetail } from "@/lib/types";
+import { wordDiff } from "@/lib/word-diff";
 
-export const LIGHT = {
-  bg: "#FBF9F6",
-  sunken: "#F2EDE6",
-  border: "#E3DACE",
-  text: "#2A211B",
-  muted: "#6B5D52",
-  brand: "#6B4423",
-  brandSoft: "#EFE4D7",
-};
-
-const TONE: Record<StatusTone, string> = {
-  proposed: "#2F6F4E",
-  effective: "#1F5F8B",
-  upcoming: "#8A6D1F",
-  discarded: "#8B3A3A",
-  neutral: LIGHT.muted,
+export const C = {
+  bg: "#FFFFFF",
+  text: "#0F1419",
+  sub: "#536471",
+  line: "#EFF3F4",
+  panel: "#F7F9F9",
+  accent: "#1D6FE8",
+  accentSoft: "#EDF3FD",
+  onAccent: "#FFFFFF",
 };
 
 export const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "todaylaw.kr";
+export const FONT = "Pretendard";
 
-type Font = { name: string; data: Buffer; weight: 400 | 600 | 700; style: "normal" };
+type Font = { name: string; data: Buffer; weight: 400 | 500 | 600 | 700; style: "normal" };
 
 let fontsPromise: Promise<Font[]> | null = null;
 
@@ -47,7 +42,7 @@ export function loadFonts(): Promise<Font[]> {
         ["Bold", 700],
       ] as const
     ).map(async ([file, weight]) => ({
-      name: "Pretendard",
+      name: FONT,
       data: await readFile(path.join(process.cwd(), "assets/fonts", `Pretendard-${file}.otf`)),
       weight,
       style: "normal" as const,
@@ -58,14 +53,19 @@ export function loadFonts(): Promise<Font[]> {
 
 /** 공유 이미지에 필요한 것만 추린 형태. 법령·의안 공통. */
 export interface ShareModel {
-  status: { label: string; color: string };
-  date: string; // YYYY.MM.DD
+  type: "law" | "bill";
+  /** "10월 4일부터 시행" / "10월 4일 발의" */
+  badge: string;
   title: string; // AI 쉬운 이름, 없으면 정식명칭
-  oneLiner: string | null;
+  officialName: string;
   meta: string; // 자동차관리법 · 국토교통부
-  diff: { label: string; before: string | null; after: string | null } | null;
-  fallbackText: string | null; // 비교표가 없을 때 그 자리에 넣을 AI 해설/개정문 앞부분
-  hasAI: boolean;
+  oneLiner: string | null;
+  explanation: string | null; // AI 해설 (없으면 null)
+  /** 바뀐 부분만 — "2년마다" → "3년마다" */
+  change: { before: string | null; after: string | null } | null;
+  facts: [string, string][]; // 한눈에 정리 표
+  /** 법안: 발의자 · 소관위 · 진행 단계 */
+  bill?: { sponsor: string; committee: string | null; stage: number; proposed: string };
 }
 
 export async function loadShareModel(type: string, id: string): Promise<ShareModel | null> {
@@ -73,37 +73,53 @@ export async function loadShareModel(type: string, id: string): Promise<ShareMod
   try {
     if (type === "law") {
       const law = await api<LawDetail>(`/api/items/law/${id}`);
-      const status = lawStatusView(law.fact.effective_date, law.fact.revision_type);
+      const { fact } = law;
       const first = law.diff?.[0] ?? null;
       return {
-        status: { label: status.label, color: TONE[status.tone] },
-        date: formatDot(law.fact.effective_date),
-        title: law.ai?.easy_name ?? law.fact.official_name,
+        type: "law",
+        badge: `${monthDay(fact.effective_date)}부터 시행`,
+        title: law.ai?.easy_name ?? fact.official_name,
+        officialName: fact.official_name,
+        // 쉬운 이름이 없으면 제목이 곧 정식명칭 — 같은 말을 두 번 쓰지 않는다
+        meta: [law.ai ? fact.official_name : null, fact.dept_name?.split(",").join(", ")].filter(Boolean).join(" · "),
         oneLiner: law.ai?.one_liner ?? null,
-        meta: [law.fact.official_name, law.fact.dept_name].filter(Boolean).join(" · "),
-        diff: first
-          ? {
-              label: [first.article_label, first.article_title].filter(Boolean).join(" "),
-              before: first.before && stripHead(first.before),
-              after: first.after && stripHead(first.after),
-            }
-          : null,
-        fallbackText: law.ai?.summary ?? law.raw_clauses?.[0] ?? null,
-        hasAI: !!law.ai,
+        explanation: law.ai?.summary ?? null,
+        change: first ? changedPart(first.before, first.after) : null,
+        facts: [
+          ["법령", fact.official_name],
+          ["구분", [fact.law_type, fact.revision_type].filter(Boolean).join(" · ") || "—"],
+          ["소관", fact.dept_name?.split(",").join(", ") ?? "—"],
+          ["공포", fact.promulgation_date ? formatDot(fact.promulgation_date) : "—"],
+          ["시행", formatDot(fact.effective_date)],
+        ],
       };
     }
     if (type === "bill") {
       const bill = await api<BillDetail>(`/api/items/bill/${id}`);
-      const status = billStatusView(bill.fact.status);
+      const { fact } = bill;
+      const primary = bill.proposers.find((p) => p.is_primary);
+      const co = bill.proposers.length - 1;
+      const stage = ["passed", "rejected", "promulgated"].includes(fact.status)
+        ? 2
+        : fact.committee || ["in_committee", "in_legislation"].includes(fact.status)
+          ? 1
+          : 0;
       return {
-        status: { label: status.label, color: TONE[status.tone] },
-        date: formatDot(bill.fact.propose_date),
-        title: bill.ai?.easy_name ?? bill.fact.official_name,
+        type: "bill",
+        badge: `${monthDay(fact.propose_date)} 발의`,
+        title: bill.ai?.easy_name ?? fact.official_name,
+        officialName: fact.official_name,
+        meta: [bill.ai ? fact.official_name : null, fact.committee ?? "소관위 회부 전"].filter(Boolean).join(" · "),
         oneLiner: bill.ai?.one_liner ?? null,
-        meta: [bill.fact.official_name, bill.fact.committee].filter(Boolean).join(" · "),
-        diff: null,
-        fallbackText: bill.ai?.summary ?? null,
-        hasAI: !!bill.ai,
+        explanation: bill.ai?.summary ?? null,
+        change: null,
+        facts: [],
+        bill: {
+          sponsor: primary ? `${primary.member_name} 의원${co > 0 ? ` 외 ${co}인` : ""}` : fact.proposer ?? "발의자 미상",
+          committee: fact.committee ?? null,
+          stage,
+          proposed: formatDot(fact.propose_date),
+        },
       };
     }
   } catch {
@@ -112,12 +128,50 @@ export async function loadShareModel(type: string, id: string): Promise<ShareMod
   return null;
 }
 
+function monthDay(iso: string): string {
+  const d = parseDate(iso);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+
 /**
- * 조문 머리(`제43조(자동차검사) `)는 비교표 상단 라벨로 따로 보여주므로 본문에서 뗀다.
- * 좁은 칸에서 정작 바뀐 부분이 말줄임으로 잘려 나가는 것을 막는다.
+ * 비교표 한 행에서 바뀐 구간만 — 앞뒤 한 어절씩 붙여서.
+ * 카드 2장(전후 비교)과 요약 1장의 큰 글씨 자리에 쓴다.
  */
-function stripHead(text: string): string {
-  return text.replace(/^제\s*\d+\s*조(?:\s*의\s*\d+)?(?:\s*\([^)]*\))?\s*/, "");
+export function changedPart(before: string | null, after: string | null) {
+  const strip = (t: string | null) => t && t.replace(/^제\s*\d+\s*조(?:\s*의\s*\d+)?(?:\s*\([^)]*\))?\s*/, "");
+  const a = strip(before);
+  const b = strip(after);
+  if (a == null || b == null) return { before: a && clip(a), after: b && clip(b) };
+  const parts = wordDiff(a, b);
+  const idx = parts.map((p, i) => (p.added || p.removed ? i : -1)).filter((i) => i >= 0);
+  if (idx.length === 0) return { before: clip(a), after: clip(b) };
+  // diff 는 연속된 같은 어절을 한 덩어리로 준다 — 앞뒤 문맥은 덩어리째가 아니라 한두 어절만 남긴다.
+  const slice = parts.slice(idx[0], idx[idx.length - 1] + 1);
+  const lead = idx[0] > 0 ? tail(parts[idx[0] - 1].value) : "";
+  const trail = idx[idx.length - 1] + 1 < parts.length ? head(parts[idx[idx.length - 1] + 1].value) : "";
+  const side = (keep: (p: { added?: boolean; removed?: boolean }) => boolean) =>
+    clip(`${lead}${slice.filter(keep).map((p) => p.value).join("")}${trail}`.trim());
+  return { before: side((p) => !p.added), after: side((p) => !p.removed) };
+}
+
+const CONTEXT = 12; // 바뀐 구간 앞뒤로 남길 글자 수 (어절 경계로 자른다)
+
+function tail(text: string): string {
+  if (text.length <= CONTEXT) return text;
+  const cut = text.slice(-CONTEXT);
+  const at = cut.search(/\s/);
+  return `…${at >= 0 ? cut.slice(at + 1) : cut}`;
+}
+
+function head(text: string): string {
+  if (text.length <= CONTEXT) return text;
+  const cut = text.slice(0, CONTEXT);
+  const at = cut.lastIndexOf(" ");
+  return `${at > 0 ? cut.slice(0, at) : cut}…`;
+}
+
+function clip(text: string, max = 60): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 /**
@@ -125,7 +179,7 @@ function stripHead(text: string): string {
  * Satori 는 keep-all 을 한글끼리만 적용해서 `2 / 년마다`, `제1 / 항` 처럼 끊긴다.
  */
 export function glue(text: string): string {
-  return text.replace(/(\d)(?=[가-힣])/g, "$1\u2060").replace(/([가-힣])(?=\d)/g, "$1\u2060");
+  return text.replace(/(\d)(?=[가-힣])/g, "$1⁠").replace(/([가-힣])(?=\d)/g, "$1⁠");
 }
 
 /** 줄 수 제한 + 말줄임. Satori 는 display:block 에서 lineClamp 를 지원한다. */
@@ -138,24 +192,15 @@ export function clamp(lines: number): React.CSSProperties {
   } as React.CSSProperties;
 }
 
-/** 쉬운 이름이 길면 글자를 줄인다 — 3줄이 되면 카드가 무너진다. */
-export function titleSize(title: string, base: number, small: number): number {
-  return title.length > 14 ? small : base;
+/** 글자 수에 따라 크기를 줄인다 — 줄이 넘치면 카드가 무너진다. */
+export function fit(text: string, steps: [number, number][]): number {
+  for (const [maxLen, size] of steps) if (text.length <= maxLen) return size;
+  return steps[steps.length - 1][1];
 }
 
 /** 메타 태그용 OG 이미지 경로 (metadataBase 기준 상대경로). */
 export function ogImagePath(type: "law" | "bill", id: string): string {
   return `/api/og?type=${type}&id=${encodeURIComponent(id)}`;
-}
-
-export function captureImagePath(type: "law" | "bill", id: string): string {
-  return `/api/capture?type=${type}&id=${encodeURIComponent(id)}`;
-}
-
-/** `오늘의법_자동차관리법_20260921.png` */
-export function captureFileName(officialName: string, isoDate: string): string {
-  const safe = officialName.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, "");
-  return `오늘의법_${safe}_${isoDate.replaceAll("-", "")}.png`;
 }
 
 export function cacheHeaders(): Record<string, string> {

@@ -1,19 +1,24 @@
-import { ExternalLink, Sparkles } from "lucide-react";
+import { ChevronDown, ExternalLink } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { AIBlock } from "@/components/AIDisclaimer";
-import { BillTimeline, ProposerBlock } from "@/components/BillBlocks";
+import { BillSteps } from "@/components/aside/Widgets";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
-import { DetailHeader } from "@/components/feed/DetailHeader";
-import { PostActions } from "@/components/feed/PostActions";
-import { ShareSheet } from "@/components/ShareSheet";
+import { PageHeader } from "@/components/feed/PageHeader";
+import { DetailActions } from "@/components/feed/PostActions";
+import { SiteFooter } from "@/components/feed/SiteFooter";
+import { BigButton, ThreadSection } from "@/components/feed/Thread";
+import { ExpandText } from "@/components/ExpandText";
+import { SharePanel } from "@/components/ShareSheet";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { apiSafe } from "@/lib/api";
+import { billStatusView, formatDot, formatFull, formatShort } from "@/lib/format";
 import { partyColor } from "@/lib/party";
-import { captureFileName, captureImagePath, ogImagePath } from "@/lib/share-image";
-import { billStatusView, formatDot, formatFull } from "@/lib/format";
-import type { BillDetail } from "@/lib/types";
+import { ogImagePath } from "@/lib/share-image";
+import { billShare } from "@/lib/share-paths";
+import type { BillDetail, BillStatus, BillTimelineEntry } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
 
@@ -21,11 +26,7 @@ async function getBill(id: string): Promise<BillDetail | null> {
   return apiSafe<BillDetail | null>(`/api/items/bill/${id}`, null);
 }
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const bill = await getBill(id);
   if (!bill) return { title: "찾을 수 없음" };
@@ -38,7 +39,6 @@ export async function generateMetadata({
   return {
     title,
     description,
-    // 링크 미리보기 카드 (docs/07 2절). 카카오는 스크랩 방식이라 og:image 를 그대로 쓴다.
     openGraph: {
       title,
       description,
@@ -49,149 +49,218 @@ export async function generateMetadata({
   };
 }
 
+const COMMITTEE: BillStatus[] = ["in_committee", "in_legislation"];
+const PLENARY: BillStatus[] = ["passed", "rejected", "promulgated"];
+// 본회의까지 가지 않고 끝나는 상태. '대안반영폐기'는 실패가 아니라 다른 법안에 흡수된 것이다.
+const ENDED: BillStatus[] = ["alternative", "discarded", "withdrawn"];
+const CO_PREVIEW = 3;
+
+/** 법안 상세 (BillFeed / DeskBill) — 대표발의자 히어로 + 스레드(공동발의 → AI 해설 → 제안이유 → 진행 경과). */
 export default async function BillPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const bill = await getBill(id);
   if (!bill) notFound();
 
   const { fact } = bill;
-  const status = billStatusView(fact.status);
   const title = bill.ai?.easy_name ?? fact.official_name;
-  const primary = bill.proposers.find((p) => p.is_primary) ?? bill.proposers[0];
-  const color = primary ? partyColor(primary.party) : "#6B6B6B";
-  const author = primary?.member_name ?? fact.proposer ?? "발의자 미상";
-
-  const side = (
-    <>
-      <BillTimeline fact={fact} timeline={bill.timeline ?? []} />
-      <ProposerBlock proposers={bill.proposers} fallback={fact.proposer} />
-    </>
-  );
+  const share = billShare(bill);
+  const primary = bill.proposers.find((p) => p.is_primary) ?? null;
+  const co = bill.proposers.filter((p) => !p.is_primary);
+  const author = primary ? `${primary.member_name} 의원` : fact.proposer ?? "발의자 미상";
+  const status = billStatusView(fact.status);
+  const reason = bill.proposal_reason?.replace(/\n\s*\n(\s*\n)+/g, "\n\n").trim();
 
   return (
-    <Columns aside={<div className="space-y-4 rounded-2xl border border-border p-4 [&>section]:mt-0">{side}</div>}>
-      <DetailHeader title="발의 법안" backHref="/bills" />
+    <Columns
+      aside={
+        <>
+          <SharePanel info={share} />
+          <BillSteps />
+        </>
+      }
+    >
+      <PageHeader title="법안" backHref="/bills" />
 
-      <article>
-        <header className="border-b border-border px-4 pb-4 pt-4">
-          <div className="flex items-center gap-3">
-            <InitialAvatar
-              text={primary ? author.slice(0, 1) : author.slice(0, 2)}
-              color={color}
-              ring={primary ? color : undefined}
-            />
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-body font-bold">
-                {author}
-                {primary?.party && (
-                  <span className="rounded px-1.5 text-[11px] font-semibold text-white" style={{ backgroundColor: color }}>
-                    {primary.party}
-                  </span>
-                )}
-                {bill.proposers.length > 1 && (
-                  <span className="text-caption font-medium text-muted">외 {bill.proposers.length - 1}인</span>
-                )}
-              </p>
-              <p className="text-caption text-muted">
-                <time className="tnum" dateTime={fact.propose_date}>{formatDot(fact.propose_date)}</time> 발의 ·{" "}
-                <span className="font-semibold text-text">{status.label}</span>
-              </p>
-            </div>
-          </div>
+      <article className="flex flex-col gap-3 px-4 pt-4">
+        <div className="flex items-center gap-2.5">
+          <span className="relative shrink-0">
+            <InitialAvatar text={primary ? primary.member_name.slice(0, 1) : author.slice(0, 2)} size={44} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-[15px] font-bold">
+              {author}
+              {co.length > 0 && <span className="font-medium text-muted"> 외 {co.length}인</span>}
+            </span>
+            <span className="flex items-center gap-1.5 text-[13px] text-muted">
+              {primary?.party && (
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: partyColor(primary.party) }} aria-hidden />
+              )}
+              {[primary?.party, primary ? "대표발의" : fact.proposer_kind].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full border border-point px-2.5 py-[3px] text-[12px] font-bold text-point">
+            {fact.status === "received" || fact.status === "in_committee" ? "발의" : status.label}
+          </span>
+        </div>
 
-          <h1 className="mt-4 text-title-lg font-extrabold sm:text-display">{title}</h1>
-          {bill.ai && <p className="mt-1 text-caption text-muted">{fact.official_name}</p>}
+        <div className="flex flex-col gap-1.5">
+          <h2 className="text-[24px] font-bold leading-[1.35] tracking-[-0.03em]">{title}</h2>
+          {bill.ai && <p className="text-[16px] leading-relaxed">{bill.ai.one_liner}</p>}
           {bill.ai && (
-            <p className="mt-3 flex gap-2 text-body-lg">
-              <Sparkles className="mt-1 h-4 w-4 shrink-0 text-brand" aria-label="AI 요약" />
-              {bill.ai.one_liner}
-            </p>
+            <span className="mt-1 self-start rounded-lg border border-border px-2.5 py-1 text-[13px] text-muted">
+              {fact.official_name}
+            </span>
           )}
+        </div>
 
-          <dl className="tnum mt-4 flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted">
-            {fact.bill_no && (
-              <div className="flex gap-1.5">
-                <dt>의안번호</dt>
-                <dd className="text-text">{fact.bill_no}</dd>
-              </div>
-            )}
-            {fact.committee && (
-              <div className="flex gap-1.5">
-                <dt>소관위</dt>
-                <dd className="text-text">{fact.committee}</dd>
-              </div>
-            )}
-          </dl>
+        <p className="tnum pt-1 text-[14px] text-muted">
+          {[`${formatDot(fact.propose_date)} 발의`, fact.bill_no && `의안번호 ${fact.bill_no}`, fact.committee]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
 
-          <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
-            <PostActions
-              targetType="bill"
-              targetId={fact.bill_id}
-              likes={bill.reactions.likes}
-              dislikes={bill.reactions.dislikes}
-              sharePath={`/bill/${fact.bill_id}`}
-              shareTitle={title}
-              size="lg"
-            />
-            {fact.source_url && (
-              <a
-                href={fact.source_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-caption font-semibold hover:bg-sunken"
-              >
-                원문 <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
-          </div>
-        </header>
+        <DetailActions
+          targetType="bill"
+          targetId={fact.bill_id}
+          likes={bill.reactions.likes}
+          dislikes={bill.reactions.dislikes}
+          share={share}
+          sourceUrl={fact.source_url}
+          sourceLabel="의안 원문"
+        />
+      </article>
 
-        {/* '대안반영폐기'는 실패가 아니라 다른 법안에 흡수된 것이다. 문구를 따로 쓴다. */}
-        {fact.status === "alternative" && (
-          <p className="border-b border-border bg-sunken/60 px-4 py-3 text-body">
-            이 법안은 폐기된 것이 아니라 다른 법안에 내용이 반영되어 통합되었습니다.
-          </p>
+      {fact.status === "alternative" && (
+        <p className="mx-4 mt-3 rounded-[14px] bg-sunken px-3.5 py-3 text-[14px]">
+          이 법안은 폐기된 것이 아니라 다른 법안에 내용이 반영되어 통합되었어요.
+        </p>
+      )}
+
+      <div className="flex flex-col px-4 pt-3.5">
+        {co.length > 0 && (
+          <ThreadSection label="공동" title="공동발의" sub={`${co.length}인`}>
+            <div className="flex items-center">
+              {co.slice(0, CO_PREVIEW).map((p, i) => (
+                <InitialAvatar
+                  key={p.member_name}
+                  text={p.member_name.slice(0, 1)}
+                  size={32}
+                  className={cn("border-2 border-bg", i > 0 && "-ml-2.5")}
+                />
+              ))}
+              <span className="ml-2 min-w-0 truncate text-[14px] text-muted">
+                {co.slice(0, CO_PREVIEW).map((p) => p.member_name).join(" · ")}
+                {co.length > CO_PREVIEW && ` 외 ${co.length - CO_PREVIEW}명`}
+              </span>
+            </div>
+            {co.length > CO_PREVIEW && (
+              <Collapsible>
+                <CollapsibleTrigger className="group inline-flex h-9 items-center gap-1 rounded-full border border-border px-3.5 text-[13px] font-semibold hover:bg-sunken">
+                  전체 보기
+                  <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
+                    {co.map((p) => (
+                      <li key={p.member_name} className="flex items-center gap-1.5 text-[14px]">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: partyColor(p.party) }}
+                          title={p.party ?? undefined}
+                        />
+                        {p.member_name}
+                        {p.party && <span className="truncate text-[12px] text-muted">{p.party}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+          </ThreadSection>
         )}
 
         {bill.ai && (
-          <section className="border-b border-border px-4 py-5">
-            <h2 className="text-title font-extrabold">AI 해설</h2>
-            <div className="mt-3">
-              <AIBlock>
-                {bill.ai.summary.split("\n").map((line, i) => (
-                  <p key={i} className={i > 0 ? "mt-2" : undefined}>
-                    {line}
-                  </p>
-                ))}
-              </AIBlock>
+          <ThreadSection label="AI" title="AI 해설" sub="제안이유 기반">
+            <div className="flex flex-col gap-2 text-[15px] leading-[1.65]">
+              {bill.ai.summary.split("\n").filter(Boolean).map((line, i) => (
+                <p key={i}>{line}</p>
+              ))}
             </div>
-          </section>
+            <p className="text-[12px] text-muted">참고용이며 법적 효력이 없습니다</p>
+          </ThreadSection>
         )}
 
-        {bill.proposal_reason ? (
-          <section className="border-b border-border px-4 py-5">
-            <h2 className="text-title font-extrabold">제안이유 및 주요내용</h2>
-            <p className="mt-3 whitespace-pre-line text-body leading-7">
-              {bill.proposal_reason.replace(/\n\s*\n(\s*\n)+/g, "\n\n").trim()}
-            </p>
-          </section>
-        ) : (
-          <p className="border-b border-border px-4 py-5 text-body text-muted">
-            제안이유가 아직 공개되지 않았습니다. 원문을 확인해 주세요.
-          </p>
-        )}
+        <ThreadSection label="원문" title="제안이유 및 주요내용" sub="의안 원문">
+          {reason ? (
+            <ExpandText text={reason} />
+          ) : (
+            <p className="text-[14px] text-muted">제안이유가 아직 공개되지 않았어요. 원문을 확인해 주세요.</p>
+          )}
+        </ThreadSection>
 
-        <div className="space-y-2 px-4 pb-6 lg:hidden">{side}</div>
+        <ThreadSection label="경과" title="진행 경과" last>
+          <Progress status={fact.status} propose={fact.propose_date} procDate={fact.proc_date ?? null} timeline={bill.timeline ?? []} />
+        </ThreadSection>
+      </div>
 
-        <div className="px-4 pb-10">
-          <ShareSheet
-            title={title}
-            oneLiner={bill.ai?.one_liner}
-            imagePath={captureImagePath("bill", fact.bill_id)}
-            imageFileName={captureFileName(fact.official_name, fact.propose_date)}
-          />
+      {fact.source_url && (
+        <div className="px-4 pb-5 pt-1">
+          <BigButton href={fact.source_url} external>
+            의안 원문 보기
+            <ExternalLink className="h-4 w-4" strokeWidth={2} />
+          </BigButton>
         </div>
-      </article>
+      )}
+
+      <div className="border-t border-border">
+        <SiteFooter source="bill" />
+      </div>
     </Columns>
+  );
+}
+
+/** 3단 진행 막대 — 발의 → 위원회 심사 → 본회의. 상태 이력(bill_status_log)에서 날짜를 찾는다. */
+function Progress({
+  status,
+  propose,
+  procDate,
+  timeline,
+}: {
+  status: BillStatus;
+  propose: string;
+  procDate: string | null;
+  timeline: BillTimelineEntry[];
+}) {
+  const dateOf = (statuses: BillStatus[]) =>
+    timeline.find((e) => statuses.includes(e.status) && e.changed_at)?.changed_at ?? null;
+  const atPlenary = PLENARY.includes(status);
+  const atCommittee = atPlenary || COMMITTEE.includes(status) || !!dateOf(COMMITTEE);
+  const steps = [
+    { label: "발의", date: propose, on: true },
+    { label: "위원회 심사", date: dateOf(COMMITTEE), on: atCommittee },
+    {
+      label: atPlenary ? `본회의 · ${billStatusView(status).label}` : "본회의",
+      date: dateOf(PLENARY) ?? (atPlenary ? procDate : null),
+      on: atPlenary,
+    },
+  ];
+  return (
+    <>
+      <div className="flex gap-1">
+        {steps.map((s) => (
+          <div key={s.label} className="flex flex-1 flex-col gap-1.5">
+            <span className={cn("h-1 rounded-full", s.on ? "bg-point" : "bg-border")} />
+            <span className={cn("text-[13px]", s.on ? "font-bold" : "text-muted")}>{s.label}</span>
+            {s.date && <span className="tnum text-[12px] text-muted">{formatShort(s.date)}</span>}
+          </div>
+        ))}
+      </div>
+      {ENDED.includes(status) && (
+        <p className="text-[13px] text-muted">
+          {billStatusView(status).label}
+          {procDate && ` · ${formatDot(procDate)}`}
+        </p>
+      )}
+    </>
   );
 }

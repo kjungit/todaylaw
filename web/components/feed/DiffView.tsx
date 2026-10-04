@@ -1,101 +1,102 @@
-import { Info } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { wordDiff } from "@/lib/word-diff";
 import type { DiffRow } from "@/lib/types";
 
 /**
- * 개정 전/후 비교 — 바뀐 단어만 칠한다 (삭제: 빨간 취소선, 추가: 초록 굵게).
- *
- * 좁은 피드 폭(600px)에서 좌우 2단은 한글이 너무 좁아져 **위아래로** 쌓는다.
- * 한국어는 조사가 붙어 단어 단위가 글자 단위보다 덜 산만하다.
- * 거의 전부 바뀐 행은 칠해도 의미가 없어 원문 그대로 보여준다.
+ * 개정 전/후 비교 (LawFeed '무엇이 바뀌나요?').
+ *   개정 전 : 흐린 글씨, 지워진 단어 취소선
+ *   개정 후 : 포인트색 옅은 바탕, 새로 들어간 단어 굵게
+ * 위아래로 쌓는다 — 좁은 폭에서 좌우 2단은 한글이 너무 좁아진다.
+ * 절반 넘게 바뀐 행은 단어별로 칠해도 읽기만 어려워 원문 그대로 둔다.
  */
+const PREVIEW = 3;
+
 export function DiffView({ rows }: { rows: DiffRow[] }) {
-  if (rows.length === 0) return null;
+  const head = rows.slice(0, PREVIEW);
+  const rest = rows.slice(PREVIEW);
   return (
-    <section className="border-b border-border px-4 py-5">
-      <h2 className="text-title font-extrabold">무엇이 바뀌나요?</h2>
-      <p className="mt-1 flex gap-1.5 text-micro text-muted">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-        법제처 신구법 비교에서 가져온 원문입니다(AI 아님). 법제처가 자동 생성한 참고용 자료이므로
-        정확한 내용은 법령 원문을 확인해 주세요.
+    <div className="flex flex-col gap-3">
+      <ol className="flex flex-col gap-3">{head.map(renderRow)}</ol>
+      {rest.length > 0 && (
+        // 조문이 수십 곳 바뀌는 법도 있다 — 나머지는 접어서 해설·관련 법령이 묻히지 않게
+        <Collapsible className="flex flex-col gap-3">
+          <CollapsibleContent>
+            <ol className="flex flex-col gap-3">{rest.map(renderRow)}</ol>
+          </CollapsibleContent>
+          <CollapsibleTrigger className="group flex h-11 items-center justify-center gap-1 rounded-full border border-border text-[14px] font-semibold hover:bg-sunken">
+            <span className="group-data-[state=open]:hidden">나머지 {rest.length}곳 더 보기</span>
+            <span className="hidden group-data-[state=open]:inline">접기</span>
+            <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+        </Collapsible>
+      )}
+    </div>
+  );
+}
+
+function renderRow(row: DiffRow, i: number) {
+  return (
+    <li key={`${row.article_label}-${i}`} className="overflow-hidden rounded-[14px] border border-border">
+      <p className="flex items-center gap-2 border-b border-border px-3.5 py-2 text-[13px] font-semibold">
+        <span className="shrink-0 whitespace-nowrap">{row.article_label}</span>
+        {row.article_title && <span className="min-w-0 truncate font-normal text-muted">{row.article_title}</span>}
+        <span className="ml-auto shrink-0 whitespace-nowrap text-[12px] font-medium text-muted">
+          {row.before == null ? "신설" : row.after == null ? "삭제" : "개정"}
+        </span>
       </p>
-      <ol className="mt-4 space-y-3">
-        {rows.map((row, i) => (
-          <li key={`${row.article_label}-${i}`} className="overflow-hidden rounded-2xl border border-border">
-            <p className="flex items-center gap-2 border-b border-border bg-sunken/70 px-4 py-2 text-caption font-semibold">
-              {row.article_label}
-              {row.article_title && <span className="font-normal text-muted">{row.article_title}</span>}
-              <span className="ml-auto text-micro font-medium text-muted">
-                {row.before == null ? "신설" : row.after == null ? "삭제" : "개정"}
-              </span>
-            </p>
-            <Pair before={row.before} after={row.after} />
-          </li>
-        ))}
-      </ol>
-    </section>
+      <Pair before={row.before} after={row.after} />
+    </li>
   );
 }
 
 function Pair({ before, after }: { before: string | null; after: string | null }) {
-  if (before == null || after == null) {
-    return (
-      <div className="px-4 py-3 text-body">
-        {before == null ? (
-          <p className="diff-ins inline">{after}</p>
-        ) : (
-          <p className="diff-del inline">{before}</p>
-        )}
-      </div>
-    );
-  }
-
-  const parts = wordDiff(before, after);
-  const changed = parts.filter((p) => p.added || p.removed).reduce((n, p) => n + p.value.length, 0);
-  // 절반 넘게 바뀌면 단어별로 칠해도 읽기만 어려워진다 — 원문 그대로 + '전면 개정' 표시.
-  const heavy = changed > (before.length + after.length) * 0.45;
+  const parts = before != null && after != null ? wordDiff(before, after) : null;
+  const changed = parts?.filter((p) => p.added || p.removed).reduce((n, p) => n + p.value.length, 0) ?? 0;
+  const heavy = !!parts && changed > ((before?.length ?? 0) + (after?.length ?? 0)) * 0.45;
+  const plain = !parts || heavy;
 
   return (
-    <div className="divide-y divide-border text-body">
-      <div className="px-4 py-3">
-        <p className="text-micro font-semibold text-muted">개정 전</p>
-        <p className="mt-1 text-text/80">
-          {heavy
-            ? before
-            : parts
+    <>
+      {before != null && (
+        <div className="border-b border-border px-3.5 py-3">
+          <p className="text-[12px] font-semibold text-muted">개정 전</p>
+          <p className="mt-1 text-[15px] leading-relaxed text-muted">
+            {plain ? (
+              <span className={after == null ? "line-through" : undefined}>{before}</span>
+            ) : (
+              parts!
                 .filter((p) => !p.added)
-                .map((p, i) =>
-                  p.removed ? (
-                    <del key={i} className="diff-del">
-                      {p.value}
-                    </del>
-                  ) : (
-                    <span key={i}>{p.value}</span>
-                  ),
-                )}
+                .map((p, i) => (p.removed ? <del key={i}>{p.value}</del> : <span key={i}>{p.value}</span>))
+            )}
+          </p>
+        </div>
+      )}
+      <div className="bg-point/[.07] px-3.5 py-3">
+        <p className="text-[12px] font-bold text-point">
+          개정 후{heavy && <span className="ml-1.5 font-medium text-muted">· 문장 전체가 바뀜</span>}
+        </p>
+        <p className="mt-1 text-[15px] leading-relaxed">
+          {after == null ? (
+            <span className="text-muted">삭제</span>
+          ) : plain ? (
+            after
+          ) : (
+            parts!
+              .filter((p) => !p.removed)
+              .map((p, i) =>
+                p.added ? (
+                  <strong key={i} className="font-bold">
+                    {p.value}
+                  </strong>
+                ) : (
+                  <span key={i}>{p.value}</span>
+                ),
+              )
+          )}
         </p>
       </div>
-      <div className="px-4 py-3">
-        <p className="text-micro font-semibold text-muted">
-          개정 후{heavy && <span className="ml-1.5 font-medium text-upcoming">· 문장 전체가 바뀜</span>}
-        </p>
-        <p className="mt-1">
-          {heavy
-            ? after
-            : parts
-                .filter((p) => !p.removed)
-                .map((p, i) =>
-                  p.added ? (
-                    <ins key={i} className="diff-ins no-underline">
-                      {p.value}
-                    </ins>
-                  ) : (
-                    <span key={i}>{p.value}</span>
-                  ),
-                )}
-        </p>
-      </div>
-    </div>
+    </>
   );
 }

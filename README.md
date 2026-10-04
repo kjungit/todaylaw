@@ -55,6 +55,20 @@ web/          Next.js 15 App Router (TypeScript)
 | `app/routers/` | 조회 API |
 | `alembic/` | 마이그레이션 |
 
+`web/` 화면 (디자인은 docs/06 12절):
+
+| 라우트 | 화면 |
+|---|---|
+| `/` | 홈 — 오늘 시행 · 오늘 발의 탭 |
+| `/date/[YYYY-MM-DD]` | 그날 시행되는 법 전부 |
+| `/law/[id]`, `/law/[id]/card` | 법령 상세 · 카드뉴스 만들기 |
+| `/bills`, `/bill/[id]` | 발의 법안 (오늘 · 이번주 · 이번달) · 법안 상세 |
+| `/calendar` | 월 캘린더 + 날짜별 목록 |
+| `/dept`, `/dept/[코드]` | 부처 목록 · 부처별 시행 |
+| `/keywords` | 관심 키워드 알림 설정 (지금은 브라우저에만 저장) |
+| `/login` | 로그인 (소셜 앱키 발급 전이라 안내만) |
+| `/about` | 소개 · 출처 · 면책 |
+
 ---
 
 ## 동작 모드
@@ -136,7 +150,9 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 |---|---|---|
 | `/api/og?type=law&id=901766` | 1200×630 | `og:image` / `twitter:image` (상세 페이지 메타에 연결됨) |
 | `/api/og?type=law&id=901766&variant=kakao` | 800×400 | 카카오 SDK 공유용 (앱키 발급 후) |
-| `/api/capture?type=law&id=901766` | 1080×1350 | "이미지로 저장" — 비교표 포함, 없으면 해설 앞부분 |
+| `/api/card?type=law&id=901766&n=1..4` | 1080×1350 | 카드뉴스 4장 (표지 · 전후 비교 · 해설 · 정리) — `/law/[id]/card` 에서 저장·공유 |
+| `/api/card?type=law&id=901766&n=summary` | 1080×1350 | 요약 1장 (카톡·스토리용, 법안도 지원) |
+| `/api/capture?type=law&id=901766` | 1080×1350 | 요약 1장과 같은 이미지 (텔레그램 채널이 쓰는 예전 주소) |
 
 `next/og` 는 woff2 를 못 읽으므로 `web/assets/fonts/` 의 Pretendard OTF(SIL OFL)를 직접 로드합니다.
 하단 도메인 표기는 `NEXT_PUBLIC_SITE_DOMAIN`(기본 `todaylaw.kr`).
