@@ -315,17 +315,46 @@ async def department_summaries(session: AsyncSession, today: date) -> list[DeptS
         .where(LawVersion.effective_date.between(today - window, today + window))
         .where(Law.dept_code.is_not(None))
     )
+    items = [_to_law_item(*row) for row in (await session.execute(stmt)).all()]
+    names = await _dept_names(session)
     rows = []
-    for row in (await session.execute(stmt)).all():
-        item = _to_law_item(*row)
-        codes = (item.fact.dept_code or "").split(",")
-        names = (item.fact.dept_name or "").split(",")
-        for i, code in enumerate(codes):
-            code = code.strip()
-            if code:
-                name = names[i].strip() if i < len(names) and names[i].strip() else code
-                rows.append((code, name, item))
+    for item in items:
+        for code in _split(item.fact.dept_code):
+            if code in names:
+                rows.append((code, names[code], item))
     return summarize_departments(rows, today)
+
+
+def _split(value: str | None) -> list[str]:
+    return [v.strip() for v in (value or "").split(",") if v.strip()]
+
+
+async def _dept_names(session: AsyncSession) -> dict[str, str]:
+    """소관부처코드 → 부처명.
+
+    공동 소관은 코드와 이름이 **각자 정렬돼** 온다("1160100,1320000" / "경찰청,금융위원회").
+    자리로 짝지으면 엉뚱하게 붙으므로, 단독 소관 행에서 짝을 배우고
+    공동 소관 행은 하나만 남았을 때 소거법으로 채운다. 끝내 모르는 코드는 버린다.
+    """
+    pairs = (await session.execute(select(Law.dept_code, Law.dept_name).distinct())).all()
+    names: dict[str, str] = {}
+    joint: list[tuple[list[str], list[str]]] = []
+    for code_raw, name_raw in pairs:
+        codes, labels = _split(code_raw), _split(name_raw)
+        if len(codes) == 1 and len(labels) == 1:
+            names.setdefault(codes[0], labels[0])
+        elif codes and len(codes) == len(labels):
+            joint.append((codes, labels))
+    changed = True
+    while changed:
+        changed = False
+        for codes, labels in joint:
+            unknown = [c for c in codes if c not in names]
+            left = [n for n in labels if n not in {names.get(c) for c in codes}]
+            if len(unknown) == 1 and len(left) == 1:
+                names[unknown[0]] = left[0]
+                changed = True
+    return names
 
 
 # --- 의안 ------------------------------------------------------------------
