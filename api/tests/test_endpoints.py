@@ -162,6 +162,17 @@ async def test_departments(client):
     assert {"국토교통부", "법무부", "고용노동부"} <= depts
 
 
+async def test_department_summary(client):
+    resp = await client.get("/api/laws/departments/summary?date=2026-09-21")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert rows and all(r["dept_code"] and "," not in r["dept_code"] for r in rows)
+    counts = [r["month_count"] for r in rows]
+    assert counts == sorted(counts, reverse=True)
+    molit = next(r for r in rows if r["dept_name"] == "국토교통부")
+    assert molit["recent"]["effective_date"] <= "2026-09-21"
+
+
 async def test_bill_detail_has_proposers(client):
     resp = await client.get("/api/items/bill/PRC_A2B6C0D1E2F3")
     body = resp.json()

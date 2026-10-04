@@ -8,12 +8,12 @@ AI 요약은 `ai_summaries` 에서 **LEFT JOIN** 으로 붙인다. 없으면 `ai
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.curation import diff_fragment
+from app.curation import DEPT_WINDOW_DAYS, diff_fragment, summarize_departments
 from app.models import (
     AISummary,
     ArticleDiff,
@@ -35,6 +35,7 @@ from app.schemas.items import (
     BillTimelineEntry,
     ChangeInfo,
     ChangePreview,
+    DeptSummary,
     DiffRow,
     LawDetail,
     LawFact,
@@ -304,6 +305,27 @@ async def law_departments(session: AsyncSession) -> list[tuple[str | None, str |
         .order_by(func.count().desc(), Law.dept_name)
     )
     return [(code, name, count) for code, name, count in rows]
+
+
+async def department_summaries(session: AsyncSession, today: date) -> list[DeptSummary]:
+    """부처 목록 — 기준일 ±DEPT_WINDOW_DAYS 안의 시행 항목으로 집계."""
+    window = timedelta(days=DEPT_WINDOW_DAYS)
+    stmt = (
+        _law_select()
+        .where(LawVersion.effective_date.between(today - window, today + window))
+        .where(Law.dept_code.is_not(None))
+    )
+    rows = []
+    for row in (await session.execute(stmt)).all():
+        item = _to_law_item(*row)
+        codes = (item.fact.dept_code or "").split(",")
+        names = (item.fact.dept_name or "").split(",")
+        for i, code in enumerate(codes):
+            code = code.strip()
+            if code:
+                name = names[i].strip() if i < len(names) and names[i].strip() else code
+                rows.append((code, name, item))
+    return summarize_departments(rows, today)
 
 
 # --- 의안 ------------------------------------------------------------------
