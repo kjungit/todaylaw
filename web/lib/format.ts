@@ -99,3 +99,37 @@ export function lawStatusView(effectiveDate: string, revisionType?: string | nul
   if (effectiveDate < today) return { label: "시행 중", tone: "effective" };
   return { label: "시행 예정", tone: "upcoming" };
 }
+
+/** `2026-10-04` → `10/4` */
+export function formatSlash(iso: string): string {
+  const d = parseDate(iso);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+/** 피드 메타 줄의 '언제' — 오늘 시행 / 10/4 시행 / 10/15 시행 예정 */
+export function lawWhen(effectiveDate: string, today = todayIso()): string {
+  if (effectiveDate === today) return "오늘 시행";
+  return effectiveDate < today ? `${formatSlash(effectiveDate)} 시행` : `${formatSlash(effectiveDate)} 시행 예정`;
+}
+
+/** 날짜 상대 표기 — 오늘 / 3일 후 / 2일 전 */
+export function relDay(iso: string, today = todayIso()): string {
+  const diff = daysBetween(today, iso);
+  if (diff === 0) return "오늘";
+  return diff > 0 ? `${diff}일 후` : `${-diff}일 전`;
+}
+
+export function addDays(iso: string, days: number): string {
+  const d = parseDate(iso);
+  d.setDate(d.getDate() + days);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 시행 상태 뱃지 — 오늘 시행(채움) / 시행 예정(테두리) / 시행 중·폐지(회색). */
+export function lawBadge(effective: string, revision: string | null | undefined, today: string) {
+  if (revision?.includes("폐지")) return { label: effective > today ? "폐지 예정" : "폐지", cls: "border border-border bg-sunken text-muted" };
+  if (effective === today) return { label: "오늘 시행", cls: "bg-point text-on-point" };
+  if (effective > today) return { label: "시행 예정", cls: "border border-point text-point" };
+  return { label: "시행 중", cls: "border border-border bg-sunken text-muted" };
+}

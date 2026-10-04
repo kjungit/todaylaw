@@ -1,182 +1,211 @@
-import { CalendarDays, ChevronRight } from "lucide-react";
+import { Building2, CalendarDays, CalendarX2 } from "lucide-react";
 import Link from "next/link";
-import { Suspense } from "react";
+import { redirect } from "next/navigation";
 
-import { DeptFilter } from "@/components/DeptFilter";
-import { BundlePost } from "@/components/feed/BundlePost";
-import { AsideCard, Columns } from "@/components/feed/Columns";
-import { FeedHeader } from "@/components/feed/FeedHeader";
-import { LawPost } from "@/components/feed/LawPost";
-import { SyncFooter } from "@/components/SyncFooter";
+import { KeywordPromo, MiniCalendar, UpcomingList } from "@/components/aside/Widgets";
+import { Columns } from "@/components/feed/Columns";
+import { HomeHeader } from "@/components/feed/PageHeader";
+import { BillPost, BundlePost, LawPost } from "@/components/feed/Post";
+import { AccentRow, StickyBar, UpcomingRow } from "@/components/feed/Rows";
+import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
+import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
-import { daysBetween, formatDayHeader, formatShort, isIsoDate, todayIso } from "@/lib/format";
-import type { CalendarDay, DeptOut, LawDay, LawItem, Shortcut, SyncHealth } from "@/lib/types";
+import { formatDayHeader, formatMonthDay, isIsoDate, todayIso } from "@/lib/format";
+import { periodLabel } from "@/lib/periods";
+import type { BillItem, CalendarDay, DateGroup, LawDay, Shortcut } from "@/lib/types";
 
 // 데이터가 하루 1~2회만 바뀌므로 캐시 적중률이 매우 높다.
 export const revalidate = 3600;
 
-/**
- * 홈 — 시행 피드.
- *
- * 하루치를 게시물로: 법률(중요한 순) → 정비성 개정 묶음 → 나머지 하위법령.
- * 같은 날 시행되는 하위법령은 모법 게시물의 답글로 접힌다.
- */
+/** 홈 피드는 요약본 — 법률 전부 + 나머지 앞쪽 일부. 전체는 날짜별 화면에서. */
+const HOME_POSTS = 20;
+const HOME_BILLS = 10;
+
+const TABS = [
+  { key: "law", label: "시행", href: "/" },
+  { key: "bill", label: "발의", href: "/?tab=bill" },
+];
+
+/** 홈 (HomeFeed / DeskHome) — 오늘 시행 · 오늘 발의 두 탭. */
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; dept?: string }>;
+  searchParams: Promise<{ tab?: string; date?: string }>;
 }) {
   const params = await searchParams;
+  // 예전 주소(/?date=…)는 날짜별 화면으로
+  if (isIsoDate(params.date)) redirect(`/date/${params.date}`);
+  const tab = params.tab === "bill" ? "bill" : "law";
   const today = todayIso();
-  const date = isIsoDate(params.date) ? params.date : today;
-  const dept = params.dept;
-
-  const query = new URLSearchParams({ date });
-  if (dept) query.set("dept", dept);
-
-  const [day, shortcuts, depts, health] = await Promise.all([
-    apiSafe<LawDay | null>(`/api/laws/day?${query}`, null),
-    apiSafe<Shortcut[]>(`/api/laws/shortcuts?date=${today}`, []),
-    apiSafe<DeptOut[]>("/api/laws/departments", []),
-    apiSafe<SyncHealth | null>("/api/health/sync", null, { revalidate: 300 }),
-  ]);
-
-  const total = day?.total ?? 0;
-  const posts = day?.posts ?? [];
-  const laws = posts.filter((p) => p.item.fact.law_type === "법률");
-  const others = posts.filter((p) => p.item.fact.law_type !== "법률");
-  const all: LawItem[] = [...(day?.main ?? []), ...(day?.folded ?? [])];
 
   const aside = (
     <>
-      <AsideCard title="숫자로 보기">
-        <Stats items={all} />
-      </AsideCard>
-      <AsideCard title="날짜">
-        <ul className="-mx-2">
-          {shortcuts.map((s) => (
-            <li key={s.offset}>
-              <Link
-                href={s.offset === 0 ? "/" : `/?date=${s.date}`}
-                className="flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-body hover:bg-sunken"
-              >
-                <span className={s.date === date ? "font-bold" : ""}>
-                  {s.offset === 0 ? "오늘" : s.offset === 3 ? "3일 후" : "일주일 후"}
-                </span>
-                <span className="tnum text-caption text-muted">{formatShort(s.date)}</span>
-                <span className="tnum ml-auto text-caption text-muted">{s.count}건</span>
-              </Link>
-            </li>
-          ))}
-          <li>
-            <Link
-              href="/calendar"
-              className="flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-body text-point hover:bg-sunken"
-            >
-              <CalendarDays className="h-4 w-4" />
-              캘린더로 보기
-              <ChevronRight className="ml-auto h-4 w-4" />
-            </Link>
-          </li>
-        </ul>
-      </AsideCard>
-      <AsideCard title="부처별">
-        <Suspense fallback={null}>
-          <DeptFilter depts={depts.slice(0, 15)} selected={dept} showTitle={false} />
-        </Suspense>
-      </AsideCard>
+      <MiniCalendar />
+      <UpcomingList />
+      <KeywordPromo />
     </>
   );
 
   return (
     <Columns aside={aside}>
-      <FeedHeader
-        active="laws"
-        title={`${formatDayHeader(date)}${date === today ? " · 오늘" : ""}`}
-        subtitle={`${headline(today, date)} ${total}건`}
-        prevHref={`/?date=${shift(date, -1)}`}
-        nextHref={`/?date=${shift(date, 1)}`}
-      />
-
-      {total === 0 ? (
-        <EmptyState />
-      ) : (
-        <>
-          {laws.map((post) => (
-            <LawPost key={post.item.fact.law_id} item={post.item}>
-              {post.children}
-            </LawPost>
-          ))}
-          {day?.bundles.map((bundle) => <BundlePost key={bundle.kind} bundle={bundle} />)}
-          {others.map((post) => (
-            <LawPost key={post.item.fact.law_id} item={post.item}>
-              {post.children}
-            </LawPost>
-          ))}
-        </>
-      )}
-
-      <div className="px-4">
-        <SyncFooter health={health} />
-      </div>
+      <HomeHeader>
+        <TabBar tabs={TABS} active={tab} />
+      </HomeHeader>
+      <StaleBanner />
+      {tab === "law" ? <LawTab today={today} /> : <BillTab today={today} />}
+      <SiteFooter variant="full" />
     </Columns>
   );
 }
 
-function Stats({ items }: { items: LawItem[] }) {
-  const counts = new Map<string, number>();
-  for (const item of items) {
-    const key = item.fact.law_type ?? "기타";
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  if (rows.length === 0) return <p className="text-body text-muted">시행되는 법이 없습니다.</p>;
-  const max = rows[0][1];
+async function LawTab({ today }: { today: string }) {
+  const [day, shortcuts] = await Promise.all([
+    apiSafe<LawDay | null>(`/api/laws/day?date=${today}`, null),
+    apiSafe<Shortcut[]>(`/api/laws/shortcuts?date=${today}`, []),
+  ]);
+  const total = day?.total ?? 0;
+  const posts = day?.posts ?? [];
+  const laws = posts.filter((p) => p.item.fact.law_type === "법률");
+  const others = posts.filter((p) => p.item.fact.law_type !== "법률");
+  const shown = [...laws, ...others.slice(0, Math.max(0, HOME_POSTS - laws.length))];
+  const hidden = total - shown.reduce((n, p) => n + 1 + p.children.length, 0);
+
   return (
-    <ul className="space-y-2">
-      {rows.map(([kind, n]) => (
-        <li key={kind} className="text-caption">
-          <div className="flex justify-between">
-            <span>{kind}</span>
-            <span className="tnum font-semibold">{n}</span>
-          </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken">
-            <div className="h-full rounded-full bg-point" style={{ width: `${(n / max) * 100}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      <StickyBar
+        top={100}
+        left={<span className="text-[17px] font-bold">{formatDayHeader(today)}</span>}
+        right={
+          <>
+            오늘부터 시행 <b className="tnum font-bold text-point">{total}건</b>
+          </>
+        }
+      />
+      {total === 0 ? (
+        <EmptyToday />
+      ) : (
+        <>
+          {shown.map((post) => (
+            <LawPost key={post.item.fact.law_id} item={post.item} children={post.children} today={today} linkDept />
+          ))}
+          {hidden > 0 && (
+            <AccentRow href={`/date/${today}`} indent>
+              {laws.length === shown.length ? "하위 법령" : "나머지 법령"} {hidden}건 더 보기
+            </AccentRow>
+          )}
+          {shown.length === posts.length && (day?.bundles ?? []).map((b) => <BundlePost key={b.kind} bundle={b} />)}
+        </>
+      )}
+      {shortcuts
+        .filter((s) => s.offset > 0)
+        .map((s) => (
+          <UpcomingRow
+            key={s.offset}
+            href={`/date/${s.date}`}
+            title={formatDayHeader(s.date)}
+            sub={s.offset === 3 ? "3일 후 시행" : "일주일 후 시행"}
+            count={s.count}
+          />
+        ))}
+      <NavRows />
+    </>
   );
 }
 
-function shift(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
+async function BillTab({ today }: { today: string }) {
+  const [todayGroups, week, month] = await Promise.all([
+    apiSafe<DateGroup[]>(`/api/bills/grouped?period=today`, []),
+    apiSafe<DateGroup[]>(`/api/bills/grouped?period=week`, []),
+    apiSafe<DateGroup[]>(`/api/bills/grouped?period=month`, []),
+  ]);
+  const items = todayGroups.flatMap((g) => g.items as BillItem[]);
+  const sum = (gs: DateGroup[]) => gs.reduce((n, g) => n + g.count, 0);
 
-function headline(today: string, date: string): string {
-  const diff = daysBetween(today, date);
-  if (diff === 0) return "오늘부터 시행";
-  return diff > 0 ? "시행 예정" : "시행";
-}
-
-/** 빈 상태는 다음 행동을 알려준다. */
-async function EmptyState() {
-  const next = await apiSafe<CalendarDay | null>("/api/calendar/next-effective", null);
   return (
-    <div className="px-6 py-16 text-center">
-      <p className="text-body-lg font-semibold">이 날 시행되는 법이 없습니다.</p>
-      {next && (
+    <>
+      <StickyBar
+        top={100}
+        left={<span className="text-[17px] font-bold">{formatDayHeader(today)}</span>}
+        right={
+          <>
+            오늘 발의 <b className="tnum font-bold text-point">{items.length}건</b>
+          </>
+        }
+      />
+      {items.length === 0 ? (
+        <p className="border-b border-border px-6 py-12 text-center text-[15px] text-muted">
+          오늘 발의된 법안은 아직 없어요.
+        </p>
+      ) : (
+        items.slice(0, HOME_BILLS).map((item) => <BillPost key={item.fact.bill_id} item={item} />)
+      )}
+      {items.length > HOME_BILLS && (
+        <AccentRow href="/bills?period=today" indent>
+          발의 법안 {items.length - HOME_BILLS}건 더 보기
+        </AccentRow>
+      )}
+      <UpcomingRow href="/bills?period=week" title="이번주" sub={`${periodLabel("week", today)} 발의`} count={sum(week)} />
+      <UpcomingRow
+        href="/bills?period=month"
+        title="이번달"
+        sub={`${Number(today.slice(5, 7))}월 발의`}
+        count={sum(month)}
+      />
+      <NavRows />
+    </>
+  );
+}
+
+function NavRows() {
+  return (
+    <>
+      <AccentRow href="/calendar" icon={<CalendarDays className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
+        캘린더로 보기
+      </AccentRow>
+      <AccentRow href="/dept" icon={<Building2 className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
+        부처별로 보기
+      </AccentRow>
+    </>
+  );
+}
+
+/** 오늘 0건 (StateEmpty 보드) — 다음 행동을 알려준다. */
+async function EmptyToday() {
+  const [next, bills] = await Promise.all([
+    apiSafe<CalendarDay | null>("/api/calendar/next-effective", null),
+    apiSafe<DateGroup[]>(`/api/bills/grouped?period=today`, []),
+  ]);
+  const billCount = bills.reduce((n, g) => n + g.count, 0);
+  return (
+    <>
+      <section className="flex flex-col items-center gap-2 border-b border-border px-6 pb-9 pt-10 text-center">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-sunken text-muted">
+          <CalendarX2 className="h-[26px] w-[26px]" strokeWidth={1.8} />
+        </span>
+        <h2 className="mt-2 text-[18px] font-bold">오늘 시행되는 법은 없습니다</h2>
+        {next && (
+          <>
+            <p className="text-[14px] text-muted">
+              다음 시행일은 {formatDayHeader(next.date)}, {next.count}건이에요
+            </p>
+            <Link
+              href={`/date/${next.date}`}
+              className="mt-3 inline-flex h-11 items-center rounded-full bg-text px-5 text-[14px] font-bold text-bg"
+            >
+              {formatMonthDay(next.date)} 법 미리 보기 →
+            </Link>
+          </>
+        )}
+      </section>
+      {billCount > 0 && (
         <Link
-          href={`/?date=${next.date}`}
-          className="mt-3 inline-flex items-center gap-1 rounded-full bg-text px-4 py-2 text-body font-semibold text-bg"
+          href="/bills?period=today"
+          className="flex min-h-[52px] items-center justify-between border-b border-border px-4 text-[14px] hover:bg-sunken/60"
         >
-          다음 시행일 {formatDayHeader(next.date)} · {next.count}건
-          <ChevronRight className="h-4 w-4" />
+          <span className="font-semibold">오늘 발의된 법안</span>
+          <b className="tnum font-bold">{billCount}건 →</b>
         </Link>
       )}
-    </div>
+    </>
   );
 }

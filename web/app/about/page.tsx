@@ -1,0 +1,89 @@
+import { KeywordPromo } from "@/components/aside/Widgets";
+import { Columns } from "@/components/feed/Columns";
+import { PageHeader } from "@/components/feed/PageHeader";
+import { SiteFooter } from "@/components/feed/SiteFooter";
+
+export const metadata = { title: "소개 · 면책" };
+
+const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
+
+/** 소개 · 면책 (About / DeskAbout). */
+export default function AboutPage() {
+  return (
+    <Columns aside={<KeywordPromo />}>
+      <PageHeader title="소개 · 면책" backHref="/" />
+
+      <section className="flex flex-col gap-2.5 border-b border-border px-4 pb-5 pt-6">
+        <span className="flex items-center gap-2 text-[22px] font-bold tracking-[-0.02em]">
+          <span className="h-3 w-3 rounded-full bg-point" aria-hidden />
+          오늘의 법
+        </span>
+        <p className="text-[15px] leading-[1.65]">
+          오늘부터 바뀌는 법을 쉬운 말로 알려드려요. 매일 아침 시행되는 법령과 새로 발의된 법안을 정리합니다.
+        </p>
+        <span className="text-[13px] text-muted">매일 오전 6시경 업데이트</span>
+      </section>
+
+      <Block title="데이터 출처">
+        <div className="flex flex-col rounded-xl border border-border">
+          <div className="flex flex-col gap-0.5 border-b border-border px-3.5 py-3">
+            <span className="text-[14px] font-bold">국가법령정보센터 (법제처)</span>
+            <span className="text-[13px] text-muted">법령 본문, 시행일, 신구법 비교, 개정 이력</span>
+          </div>
+          <div className="flex flex-col gap-0.5 px-3.5 py-3">
+            <span className="text-[14px] font-bold">열린국회정보 (국회사무처)</span>
+            <span className="text-[13px] text-muted">발의 법안, 발의자, 진행 경과</span>
+          </div>
+        </div>
+        <Body>공공데이터는 각 기관의 이용 조건에 따라 출처를 밝혀 사용합니다.</Body>
+      </Block>
+
+      <Block title="AI 해설 안내">
+        <Body>
+          쉬운 이름과 해설은 AI가 원문을 바탕으로 작성한 참고 자료이며 법적 효력이 없습니다. 내용이 부정확할 수 있으니
+          중요한 판단은 반드시 법령 원문이나 전문가를 통해 확인해 주세요.
+        </Body>
+      </Block>
+
+      <Block title="신구법 비교 안내">
+        <Body>
+          비교표는 법제처 신구법 비교 자료를 바탕으로 자동 생성되며, 일부 조문이 생략되거나 요약될 수 있습니다. 정확한
+          내용은 원문을 확인해 주세요.
+        </Body>
+      </Block>
+
+      <Block title="문의" id="contact">
+        {CONTACT ? (
+          <a href={`mailto:${CONTACT}`} className="text-[14px] font-bold text-point">
+            {CONTACT}
+          </a>
+        ) : (
+          <span className="text-[14px] font-bold text-muted">문의 메일 주소 준비 중</span>
+        )}
+        <Body>잘못된 정보를 발견하면 알려주세요. 확인 후 바로 고치겠습니다.</Body>
+      </Block>
+
+      <Block title="이용약관" id="terms">
+        <Body>정식 약관은 로그인 기능과 함께 공개됩니다.</Body>
+      </Block>
+      <Block title="개인정보처리방침" id="privacy">
+        <Body>지금은 회원 정보를 수집하지 않습니다. 좋아요·키워드 설정은 이 브라우저에만 저장됩니다.</Body>
+      </Block>
+
+      <SiteFooter />
+    </Columns>
+  );
+}
+
+function Block({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
+  return (
+    <section id={id} className="flex scroll-mt-14 flex-col gap-2 border-b border-border px-4 py-5">
+      <h2 className="text-[16px] font-bold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Body({ children }: { children: React.ReactNode }) {
+  return <p className="text-[14px] leading-[1.65] text-muted">{children}</p>;
+}

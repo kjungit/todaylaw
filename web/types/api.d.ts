@@ -123,6 +123,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/laws/departments/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Department Summary
+         * @description 부처 목록 — 이번 달 시행 많은 순, 부처마다 최근·다음 시행 1건.
+         */
+        get: operations["department_summary_api_laws_departments_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/laws/{law_id}": {
         parameters: {
             query?: never;
@@ -553,6 +573,21 @@ export interface components {
              */
             items: (components["schemas"]["LawItem"] | components["schemas"]["BillItem"])[];
         };
+        /**
+         * DeptLaw
+         * @description 부처 목록의 '최근 / 예정' 한 줄.
+         */
+        DeptLaw: {
+            /** Law Id */
+            law_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+        };
         /** DeptOut */
         DeptOut: {
             /** Dept Code */
@@ -561,6 +596,22 @@ export interface components {
             dept_name: string | null;
             /** Count */
             count: number;
+        };
+        /**
+         * DeptSummary
+         * @description 부처 목록 한 행 — 이번 달 시행 많은 순.
+         */
+        DeptSummary: {
+            /** Dept Code */
+            dept_code: string;
+            /** Dept Name */
+            dept_name: string;
+            /** Month Count */
+            month_count: number;
+            /** Upcoming Count */
+            upcoming_count: number;
+            recent?: components["schemas"]["DeptLaw"] | null;
+            next?: components["schemas"]["DeptLaw"] | null;
         };
         /**
          * DiffRow
@@ -1089,6 +1140,38 @@ export interface operations {
             };
         };
     };
+    department_summary_api_laws_departments_summary_get: {
+        parameters: {
+            query?: {
+                /** @description 기준일. 기본값: 오늘 */
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeptSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     detail_api_laws__law_id__get: {
         parameters: {
             query?: never;
@@ -1270,7 +1353,10 @@ export interface operations {
     };
     next_effective_day_api_calendar_next_effective_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 이 날짜 다음부터. 기본값: 오늘 */
+                after?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1284,6 +1370,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarDay"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1,0 +1,51 @@
+import { ChevronRight } from "lucide-react";
+import Link from "next/link";
+
+import { UpcomingList } from "@/components/aside/Widgets";
+import { InitialAvatar } from "@/components/feed/Avatar";
+import { Columns } from "@/components/feed/Columns";
+import { PageHeader } from "@/components/feed/PageHeader";
+import { SiteFooter } from "@/components/feed/SiteFooter";
+import { apiSafe } from "@/lib/api";
+import { initials } from "@/lib/avatar";
+import type { DeptSummary } from "@/lib/types";
+
+export const revalidate = 3600;
+export const metadata = { title: "부처별" };
+
+/** 부처 목록 (DeptIndex / DeskDeptIndex) — 이번 달 시행 많은 순. */
+export default async function DeptIndexPage() {
+  const rows = await apiSafe<DeptSummary[]>("/api/laws/departments/summary", []);
+
+  return (
+    <Columns aside={<UpcomingList />}>
+      <PageHeader title="부처별" subtitle="이번 달 시행 많은 순" backHref="/" />
+      {rows.length === 0 && <p className="px-6 py-16 text-center text-[15px] text-muted">부처 정보가 아직 없어요.</p>}
+      {rows.map((d) => {
+        const latest = d.next ?? d.recent;
+        return (
+          <Link
+            key={d.dept_code}
+            href={`/dept/${d.dept_code}`}
+            className="flex min-h-[68px] items-center gap-3 border-b border-border px-4 py-2 hover:bg-sunken/60"
+          >
+            <InitialAvatar text={initials(d.dept_name)} size={44} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15px] font-bold">{d.dept_name}</span>
+              {latest && (
+                <span className="truncate text-[13px] text-muted">
+                  {latest === d.next ? "예정" : "최근"}: {latest.title}
+                </span>
+              )}
+            </span>
+            <span className="tnum flex shrink-0 items-center gap-1 text-[14px] font-bold">
+              {d.month_count}건
+              <ChevronRight className="h-4 w-4 text-muted" strokeWidth={2} />
+            </span>
+          </Link>
+        );
+      })}
+      <SiteFooter source="law" />
+    </Columns>
+  );
+}

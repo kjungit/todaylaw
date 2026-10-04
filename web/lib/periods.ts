@@ -10,3 +10,13 @@ export const BILL_PERIODS: { value: BillPeriod; label: string }[] = [
   { value: "week", label: "이번 주" },
   { value: "month", label: "이번 달" },
 ];
+
+/** 탭 부제 — 오늘: "10월 4일 발의" / 이번주: "9.28 – 10.4" (월요일부터) / 이번달: "10월" */
+export function periodLabel(period: BillPeriod, today: string): string {
+  const d = new Date(`${today}T00:00:00`);
+  if (period === "today") return `${d.getMonth() + 1}월 ${d.getDate()}일 발의`;
+  if (period === "month") return `${d.getMonth() + 1}월`;
+  const mon = new Date(d);
+  mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return `${mon.getMonth() + 1}.${mon.getDate()} – ${d.getMonth() + 1}.${d.getDate()}`;
+}

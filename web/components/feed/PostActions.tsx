@@ -1,37 +1,21 @@
 "use client";
 
-import { Check, Share2, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ExternalLink, FileText, Image as ImageIcon, Share, ThumbsDown, ThumbsUp } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
+import { ShareSheet, type ShareInfo } from "@/components/ShareSheet";
 import { API_BASE } from "@/lib/api";
 import type { ReactionOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/**
- * 게시물 액션 줄 — 좋아요 / 싫어요 / 공유. 1인 1표, 낙관적 업데이트.
- * 인증: 소셜 로그인 앱키가 아직 없어 개발용 `X-Dev-User` 헤더를 쓴다.
- */
-export function PostActions({
-  targetType,
-  targetId,
-  likes: initialLikes,
-  dislikes: initialDislikes,
-  sharePath,
-  shareTitle,
-  size = "sm",
-}: {
-  targetType: "law" | "bill";
-  targetId: string;
-  likes: number;
-  dislikes: number;
-  sharePath: string;
-  shareTitle: string;
-  size?: "sm" | "lg";
-}) {
-  const [likes, setLikes] = useState(initialLikes);
-  const [dislikes, setDislikes] = useState(initialDislikes);
+type Target = { targetType: "law" | "bill"; targetId: string; likes: number; dislikes: number };
+
+/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인 전이라 개발용 `X-Dev-User` 헤더를 쓴다. */
+function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) {
+  const [likes, setLikes] = useState(l0);
+  const [dislikes, setDislikes] = useState(d0);
   const [mine, setMine] = useState<1 | -1 | null>(null);
-  const [copied, setCopied] = useState(false);
 
   async function react(value: 1 | -1) {
     const next = mine === value ? 0 : value;
@@ -56,28 +40,17 @@ export function PostActions({
       setMine(snapshot.mine);
     }
   }
+  return { likes, dislikes, mine, react };
+}
 
-  async function share() {
-    const url = `${window.location.origin}${sharePath}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: shareTitle, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* 사용자가 공유 시트를 닫은 경우 */
-    }
-  }
-
-  const icon = size === "lg" ? "h-5 w-5" : "h-[18px] w-[18px]";
-  const btn =
-    "group inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-2 text-caption text-muted transition-colors";
+/** 피드 액션 줄 — 좋아요 · 싫어요 · 상세 · 공유 (Post 보드). */
+export function PostActions({ share, href, ...target }: Target & { share: ShareInfo; href: string }) {
+  const { likes, dislikes, mine, react } = useReaction(target);
+  const [open, setOpen] = useState(false);
+  const btn = "inline-flex h-10 items-center gap-1.5 px-2.5 text-[13px] text-muted transition-colors";
 
   return (
-    <div className="-ml-2 flex items-center gap-4">
+    <div className="-mx-2.5 mt-0.5 flex items-center justify-between">
       <button
         type="button"
         onClick={() => react(1)}
@@ -85,8 +58,8 @@ export function PostActions({
         aria-label="좋아요"
         className={cn(btn, "hover:text-point", mine === 1 && "text-point")}
       >
-        <ThumbsUp className={cn(icon, mine === 1 && "fill-current")} />
-        <span className="tnum">{likes || ""}</span>
+        <ThumbsUp className={cn("h-[18px] w-[18px]", mine === 1 && "fill-current")} strokeWidth={1.8} />
+        <span className="tnum">{likes}</span>
       </button>
       <button
         type="button"
@@ -95,14 +68,89 @@ export function PostActions({
         aria-label="싫어요"
         className={cn(btn, "hover:text-discarded", mine === -1 && "text-discarded")}
       >
-        <ThumbsDown className={cn(icon, mine === -1 && "fill-current")} />
-        <span className="tnum">{dislikes || ""}</span>
+        <ThumbsDown className={cn("h-[18px] w-[18px]", mine === -1 && "fill-current")} strokeWidth={1.8} />
+        <span className="tnum">{dislikes}</span>
       </button>
-      <button type="button" onClick={share} aria-label="공유" className={cn(btn, "hover:text-text")}>
-        {copied ? <Check className={icon} /> : <Share2 className={icon} />}
-        {copied && <span>링크 복사됨</span>}
+      <Link href={href} aria-label="상세 보기" className={cn(btn, "hover:text-text")}>
+        <FileText className="h-[18px] w-[18px]" strokeWidth={1.8} />
+        상세
+      </Link>
+      <button type="button" onClick={() => setOpen(true)} aria-label="공유" className={cn(btn, "hover:text-text")}>
+        <Share className="h-[18px] w-[18px]" strokeWidth={1.8} />
       </button>
+      <ShareSheet info={share} open={open} onOpenChange={setOpen} />
     </div>
+  );
+}
+
+/**
+ * 상세 화면 히어로 아래 — 통계 줄 + 아이콘 액션 바 (LawFeed / BillFeed 보드).
+ * 공유: 넓은 화면은 오른쪽 '공유하기' 위젯으로 스크롤, 좁은 화면은 공유 시트.
+ */
+export function DetailActions({
+  share,
+  sourceUrl,
+  sourceLabel,
+  ...target
+}: Target & { share: ShareInfo; sourceUrl?: string | null; sourceLabel: string }) {
+  const { likes, dislikes, mine, react } = useReaction(target);
+  const [open, setOpen] = useState(false);
+  const btn = "flex h-11 w-14 items-center justify-center text-muted transition-colors hover:text-text";
+
+  function onShare() {
+    const panel = document.getElementById("share");
+    if (panel && panel.offsetParent !== null) {
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    setOpen(true);
+  }
+
+  return (
+    <>
+      <div className="flex gap-4 border-t border-border py-3 text-[14px] text-muted">
+        <span>
+          <b className="tnum font-bold text-text">{likes}</b> 좋아요
+        </span>
+        <span>
+          <b className="tnum font-bold text-text">{dislikes}</b> 싫어요
+        </span>
+      </div>
+      <div className="flex justify-around border-y border-border">
+        <button
+          type="button"
+          onClick={() => react(1)}
+          aria-pressed={mine === 1}
+          aria-label="좋아요"
+          className={cn(btn, "hover:text-point", mine === 1 && "text-point")}
+        >
+          <ThumbsUp className={cn("h-5 w-5", mine === 1 && "fill-current")} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          onClick={() => react(-1)}
+          aria-pressed={mine === -1}
+          aria-label="싫어요"
+          className={cn(btn, "hover:text-discarded", mine === -1 && "text-discarded")}
+        >
+          <ThumbsDown className={cn("h-5 w-5", mine === -1 && "fill-current")} strokeWidth={1.8} />
+        </button>
+        {sourceUrl && (
+          <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label={sourceLabel} title={sourceLabel} className={btn}>
+            <ExternalLink className="h-5 w-5" strokeWidth={1.8} />
+          </a>
+        )}
+        {share.cardPath && (
+          <Link href={share.cardPath} aria-label="카드뉴스 만들기" title="카드뉴스 만들기" className={btn}>
+            <ImageIcon className="h-5 w-5" strokeWidth={1.8} />
+          </Link>
+        )}
+        <button type="button" onClick={onShare} aria-label="공유" className={btn}>
+          <Share className="h-5 w-5" strokeWidth={1.8} />
+        </button>
+      </div>
+      <ShareSheet info={share} open={open} onOpenChange={setOpen} />
+    </>
   );
 }
 
