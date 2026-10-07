@@ -234,6 +234,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bills/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest Day
+         * @description 가장 최근 발의일의 법안 전부.
+         *
+         *     국회 오픈 API 는 그날 발의분을 다음 날에야 내려준다(의안정보시스템에는 당일 등록).
+         *     아침 화면에 '오늘 발의 0건'만 보이지 않게, 홈과 발의 목록의 첫 탭은 이 날짜를 쓴다.
+         */
+        get: operations["latest_day_api_bills_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bills/{bill_id}": {
         parameters: {
             query?: never;
@@ -430,6 +453,13 @@ export interface components {
             week: number;
             /** Month */
             month: number;
+            /** Latest Date */
+            latest_date?: string | null;
+            /**
+             * Latest Count
+             * @default 0
+             */
+            latest_count: number;
         };
         /** BillDetail */
         BillDetail: {
@@ -1355,6 +1385,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BillCounts"];
+                };
+            };
+        };
+    };
+    latest_day_api_bills_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DateGroup"] | null;
                 };
             };
         };

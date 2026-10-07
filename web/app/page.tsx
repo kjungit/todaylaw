@@ -113,32 +113,39 @@ async function LawTab({ today }: { today: string }) {
 }
 
 async function BillTab({ today }: { today: string }) {
-  const [todayGroups, counts] = await Promise.all([
-    apiSafe<DateGroup[]>(`/api/bills/grouped?period=today`, []),
-    apiSafe<BillCounts>(`/api/bills/counts`, { today: 0, week: 0, month: 0 }),
+  // 국회 오픈 API 는 그날 발의분을 다음 날 내려준다 → '오늘' 대신 가장 최근 발의일을 보여준다.
+  const [latest, counts] = await Promise.all([
+    apiSafe<DateGroup | null>(`/api/bills/latest`, null),
+    apiSafe<BillCounts>(`/api/bills/counts`, { today: 0, week: 0, month: 0, latest_count: 0 }),
   ]);
-  const items = todayGroups.flatMap((g) => g.items as BillItem[]);
+  const items = (latest?.items ?? []) as BillItem[];
+  const isToday = latest?.date === today;
 
   return (
     <>
       <StickyBar
         top={100}
-        left={<span className="text-[17px] font-bold">{formatDayHeader(today)}</span>}
+        left={<span className="text-[17px] font-bold">{formatDayHeader(latest?.date ?? today)}</span>}
         right={
           <>
-            오늘 발의 <b className="tnum font-bold text-point">{items.length}건</b>
+            {isToday ? "오늘 발의" : "최근 발의"} <b className="tnum font-bold text-point">{items.length}건</b>
           </>
         }
       />
+      {latest && !isToday && (
+        <p className="border-b border-border bg-sunken px-4 py-2 text-[12px] text-muted">
+          국회 공개 데이터는 하루쯤 늦게 올라와요. 오늘 발의된 법안은 내일 보여드려요.
+        </p>
+      )}
       {items.length === 0 ? (
         <p className="border-b border-border px-6 py-12 text-center text-[15px] text-muted">
-          오늘 발의된 법안은 아직 없어요.
+          발의된 법안 정보가 아직 없어요.
         </p>
       ) : (
         items.slice(0, HOME_BILLS).map((item) => <BillPost key={item.fact.bill_id} item={item} />)
       )}
       {items.length > HOME_BILLS && (
-        <AccentRow href="/bills?period=today" indent>
+        <AccentRow href="/bills" indent>
           발의 법안 {items.length - HOME_BILLS}건 더 보기
         </AccentRow>
       )}
@@ -173,7 +180,7 @@ async function EmptyToday() {
     apiSafe<CalendarDay | null>("/api/calendar/next-effective", null),
     apiSafe<BillCounts | null>(`/api/bills/counts`, null),
   ]);
-  const billCount = counts?.today ?? 0;
+  const billCount = counts?.latest_count ?? 0;
   return (
     <>
       <section className="flex flex-col items-center gap-2 border-b border-border px-6 pb-9 pt-10 text-center">
@@ -197,10 +204,12 @@ async function EmptyToday() {
       </section>
       {billCount > 0 && (
         <Link
-          href="/bills?period=today"
+          href="/bills"
           className="flex min-h-[52px] items-center justify-between border-b border-border px-4 text-[14px] hover:bg-sunken/60"
         >
-          <span className="font-semibold">오늘 발의된 법안</span>
+          <span className="font-semibold">
+            {counts?.latest_date ? `최근 발의된 법안 · ${formatMonthDay(counts.latest_date)}` : "최근 발의된 법안"}
+          </span>
           <b className="tnum font-bold">{billCount}건 →</b>
         </Link>
       )}
