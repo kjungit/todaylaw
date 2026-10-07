@@ -247,6 +247,12 @@ class DeptOut(BaseModel):
     count: int
 
 
+class BillCounts(BaseModel):
+    today: int
+    week: int  # 이번 주 월요일부터
+    month: int  # 이번 달 1일부터
+
+
 class DeptLaw(BaseModel):
     """부처 목록의 '최근 / 예정' 한 줄."""
 

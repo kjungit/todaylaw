@@ -2,15 +2,17 @@ import type { Metadata, Viewport } from "next";
 
 import { SideRail } from "@/components/feed/SideRail";
 import { THEME_INIT_SCRIPT } from "@/components/ThemeToggle";
+import { SITE_URL } from "@/lib/site";
 
 import "./globals.css";
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: "오늘의 법", template: "%s · 오늘의 법" },
   description: "오늘부터 바뀌는 법을 쉬운 말로 알려드려요.",
+  applicationName: "오늘의 법",
+  appleWebApp: { capable: true, title: "오늘의 법", statusBarStyle: "default" },
   openGraph: {
     siteName: "오늘의 법",
     locale: "ko_KR",

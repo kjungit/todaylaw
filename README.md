@@ -219,21 +219,31 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 ## 아직 안 된 것
 
-### 문서 반영 남은 것 (키 불필요)
+법제처·국회 API 는 실호출로 스펙을 확정했고(docs/03, 결과는 docs/08 6절), Gemini 무료 키로 요약 경로도 확인했습니다.
 
-| 항목 | 문서 |
+### 코드 작업 (키 불필요)
+
+| 항목 | 메모 |
 |---|---|
+| 법안 ↔ 법령 연결 | `bill_law_links` 적재 + 법안 상세 "고치려는 법" / 법령 상세 "관련 발의 법안" |
+| 검색 | 법령명 · 쉬운 이름 · 의안명 |
+| 웹 스모크 테스트 | 주요 라우트 200 + 콘솔 에러 0 (CI) |
 
-### 키 발급 후
+### 결제 · 키 발급 후
 
 | 항목 | 막고 있는 것 |
 |---|---|
-| 법제처·국회 실호출, 초기 백필 | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
-| **국회 API 필드명 대조** | 〃 — `.fixtures/assembly_*.json` 은 문서상 *추정* 구조입니다 |
-| Gemini 실제 요약 (무료 티어) | `GEMINI_API_KEY` |
-| Claude 실제 요약 | `ANTHROPIC_API_KEY` |
-| 카카오/구글 로그인, 카카오 공유 | 앱키 + 도메인 등록 (현재는 `X-Dev-User` 헤더 스텁 인증) |
-| Supabase 프로젝트, Cloud Run·Vercel 실배포, Sentry | 각 계정 (CI·이미지는 준비됨) |
+| AI 요약 전체 실행 (예산 없이 `--job ai_summary`) | 유료 AI 키 (Gemini 또는 Claude) |
+| 소셜 로그인 + JWT, 반응 실인증, 키워드 서버 저장 | 카카오 · 네이버 · 구글 OAuth 앱키 + 도메인 (현재는 `X-Dev-User` 스텁) |
+| 카카오톡 공유 버튼 | 카카오 JS 키 (현재는 기기 공유 시트 → 링크 복사) |
+| 키워드 알림 발송 (08:00 매칭 + Web Push) | 로그인 + HTTPS 배포 |
 | 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
 
-> 법제처·국회 API 는 실호출로 스펙을 확정했습니다 (docs/03, 결과는 docs/08 6절).
+### 계정 · 운영
+
+| 항목 | 메모 |
+|---|---|
+| Supabase · Cloud Run + Scheduler · Vercel + 도메인 · Sentry | CI · 도커 이미지는 준비됨 |
+| 문의 이메일 · 서비스 도메인 | `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_SITE_DOMAIN`, `NEXT_PUBLIC_SITE_URL` |
+| 이용약관 · 개인정보처리방침 문안 | 로그인 공개 전 필수 |
+| 법제처 운영계정 트래픽 상향 | 출시 전 |

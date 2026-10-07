@@ -17,6 +17,7 @@ import { initials } from "@/lib/avatar";
 import { formatDot, formatFull, formatSlash, lawBadge, todayIso } from "@/lib/format";
 import { ogImagePath } from "@/lib/share-image";
 import { lawShare } from "@/lib/share-paths";
+import { SITE_URL, jsonLd } from "@/lib/site";
 import type { LawDetail, RelatedLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -165,6 +166,26 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
       }
     >
       <PageHeader title="법령" backHref="/" />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: jsonLd({
+            "@context": "https://schema.org",
+            "@type": "Legislation",
+            name: fact.official_name,
+            alternateName: law.ai?.easy_name,
+            description: law.ai?.one_liner,
+            legislationType: fact.law_type,
+            legislationJurisdiction: "KR",
+            legislationDate: fact.promulgation_date,
+            legislationLegalForce: fact.effective_date <= today ? "InForce" : "NotInForce",
+            temporalCoverage: `${fact.effective_date}/..`,
+            legislationResponsible: fact.dept_name?.split(",").map((name) => ({ "@type": "GovernmentOrganization", name })),
+            url: `${SITE_URL}/law/${fact.law_id}`,
+            sameAs: fact.source_url ?? undefined,
+          }),
+        }}
+      />
 
       <article className="flex flex-col gap-3 px-4 pt-4">
         <div className="flex items-center gap-2.5">

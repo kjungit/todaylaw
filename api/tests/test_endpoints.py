@@ -175,6 +175,12 @@ async def test_department_summary(client):
     assert molit["recent"]["effective_date"] <= "2026-09-21"
 
 
+async def test_bill_counts(client):
+    body = (await client.get("/api/bills/counts")).json()
+    assert set(body) == {"today", "week", "month"}
+    assert 0 <= body["today"] <= body["week"] or body["today"] <= body["month"]
+
+
 async def test_bill_detail_has_proposers(client):
     resp = await client.get("/api/items/bill/PRC_A2B6C0D1E2F3")
     body = resp.json()
