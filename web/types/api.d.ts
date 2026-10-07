@@ -447,6 +447,7 @@ export interface components {
             lead?: components["schemas"]["BillLead"] | null;
             /** Reason Preview */
             reason_preview?: string | null;
+            target?: components["schemas"]["TargetLaw"] | null;
             /**
              * Proposers
              * @default []
@@ -759,6 +760,16 @@ export interface components {
              *     }
              */
             related: components["schemas"]["RelatedLaws"];
+            /**
+             * Bills
+             * @default []
+             */
+            bills: components["schemas"]["BillItem"][];
+            /**
+             * Bill Count
+             * @default 0
+             */
+            bill_count: number;
         };
         /**
          * LawFact
@@ -972,6 +983,18 @@ export interface components {
             items_failed: number;
             /** Error Message */
             error_message: string | null;
+        };
+        /**
+         * TargetLaw
+         * @description 법안이 고치려는 법 — 의안명에서 뽑는다.
+         */
+        TargetLaw: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Law Id */
+            law_id?: string | null;
         };
         /** ValidationError */
         ValidationError: {

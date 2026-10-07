@@ -213,9 +213,20 @@ class LawDetail(LawItem):
     raw_clauses: list[str] = []
     history: list[LawHistoryEntry] = []
     related: RelatedLaws = RelatedLaws()
+    bills: list[BillItem] = []  # 이 법을 고치려는 발의 법안 (최근순, 최대 LAW_BILLS_LIMIT)
+    bill_count: int = 0
+
+
+class TargetLaw(BaseModel):
+    """법안이 고치려는 법 — 의안명에서 뽑는다."""
+
+    name: str
+    kind: str  # 일부개정 | 전부개정 | 폐지
+    law_id: str | None = None  # 이 서비스에 적재된 법령이면 상세로 링크
 
 
 class BillDetail(BillItem):
+    target: TargetLaw | None = None  # 제정법률안이면 없음
     proposers: list[ProposerOut] = []
     proposal_reason: str | None = None
     timeline: list[BillTimelineEntry] = []

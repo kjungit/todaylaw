@@ -175,6 +175,16 @@ async def test_department_summary(client):
     assert molit["recent"]["effective_date"] <= "2026-09-21"
 
 
+async def test_bill_and_law_are_linked_by_name(client):
+    """의안명 '자동차관리법 일부개정법률안' ↔ 법령 '자동차관리법' (양방향)."""
+    bill = (await client.get("/api/items/bill/PRC_C4D8E2F3G5H6")).json()
+    assert bill["target"] == {"name": "자동차관리법", "kind": "일부개정", "law_id": "901766"}
+
+    law = (await client.get("/api/items/law/901766")).json()
+    assert law["bill_count"] >= 1
+    assert "PRC_C4D8E2F3G5H6" in {b["fact"]["bill_id"] for b in law["bills"]}
+
+
 async def test_bill_counts(client):
     body = (await client.get("/api/bills/counts")).json()
     assert set(body) == {"today", "week", "month"}

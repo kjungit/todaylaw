@@ -1,4 +1,5 @@
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -18,7 +19,7 @@ import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
 import { billShare } from "@/lib/share-paths";
 import { SITE_URL, jsonLd } from "@/lib/site";
-import type { BillDetail, BillStatus, BillTimelineEntry } from "@/lib/types";
+import type { BillDetail, BillStatus, BillTimelineEntry, TargetLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
@@ -158,6 +159,11 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
       )}
 
       <div className="flex flex-col px-4 pt-3.5">
+        {bill.target && (
+          <ThreadSection label="대상" title="고치려는 법" sub={TARGET_KIND[bill.target.kind] ?? bill.target.kind}>
+            <TargetCard target={bill.target} />
+          </ThreadSection>
+        )}
         {co.length > 0 && (
           <ThreadSection label="공동" title="공동발의" sub={`${co.length}인`}>
             <div className="flex items-center">
@@ -237,6 +243,35 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         <SiteFooter source="bill" />
       </div>
     </Columns>
+  );
+}
+
+const TARGET_KIND: Record<string, string> = { 일부개정: "일부를 고치는 안", 전부개정: "전부를 새로 쓰는 안", 폐지: "없애는 안" };
+
+/** 고치려는 법 — 이 서비스에 있는 법령이면 상세로, 없으면 법제처 원문으로. */
+function TargetCard({ target }: { target: TargetLaw }) {
+  const cls = "flex items-center gap-3 rounded-[14px] border border-border px-3.5 py-3 hover:bg-sunken/60";
+  const body = (
+    <>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[13px] text-muted">{target.law_id ? "법령 상세 보기" : "국가법령정보센터에서 보기"}</span>
+        <span className="text-[15px] font-semibold">{target.name}</span>
+      </span>
+      {target.law_id ? (
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} />
+      ) : (
+        <ExternalLink className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} />
+      )}
+    </>
+  );
+  return target.law_id ? (
+    <Link href={`/law/${target.law_id}`} className={cls}>
+      {body}
+    </Link>
+  ) : (
+    <a href={`https://www.law.go.kr/법령/${encodeURIComponent(target.name)}`} target="_blank" rel="noreferrer" className={cls}>
+      {body}
+    </a>
   );
 }
 

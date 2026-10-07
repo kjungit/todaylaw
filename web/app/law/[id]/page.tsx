@@ -14,11 +14,12 @@ import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { SharePanel } from "@/components/ShareSheet";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
-import { formatDot, formatFull, formatSlash, lawBadge, todayIso } from "@/lib/format";
+import { billStatusView, formatDot, formatFull, formatSlash, lawBadge, todayIso } from "@/lib/format";
+import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
 import { lawShare } from "@/lib/share-paths";
 import { SITE_URL, jsonLd } from "@/lib/site";
-import type { LawDetail, RelatedLaw } from "@/lib/types";
+import type { BillItem, LawDetail, RelatedLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
@@ -131,6 +132,23 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
           {(law.related?.children ?? []).map((r) => (
             <RelatedCard key={r.law_id} law={r} today={today} up={false} />
           ))}
+        </ThreadSection>
+      ),
+    });
+  }
+  if (law.bill_count > 0) {
+    sections.push({
+      key: "bills",
+      node: (last) => (
+        <ThreadSection label="발의" title="이 법을 고치려는 법안" sub={`국회 계류·처리 ${law.bill_count}건`} last={last}>
+          <div className="flex flex-col overflow-hidden rounded-[14px] border border-border">
+            {law.bills.map((b) => (
+              <BillRow key={b.fact.bill_id} item={b} />
+            ))}
+          </div>
+          {law.bill_count > law.bills.length && (
+            <p className="text-[12px] text-muted">최근 {law.bills.length}건만 보여드려요</p>
+          )}
         </ThreadSection>
       ),
     });
@@ -259,6 +277,27 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
         <SiteFooter source="law" />
       </div>
     </Columns>
+  );
+}
+
+function BillRow({ item }: { item: BillItem }) {
+  const { fact, lead } = item;
+  const who = lead ? `${lead.name} 의원${lead.count > 1 ? ` 외 ${lead.count - 1}인` : ""}` : fact.proposer ?? "발의자 미상";
+  return (
+    <Link
+      href={`/bill/${fact.bill_id}`}
+      className="flex flex-col gap-0.5 border-b border-border px-3.5 py-3 last:border-b-0 hover:bg-sunken/60"
+    >
+      <span className="flex items-center gap-1.5 text-[13px] text-muted">
+        {lead?.party && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: partyColor(lead.party) }} aria-hidden />}
+        <b className="font-bold text-text">{who}</b>
+        <span>· {formatDot(fact.propose_date)}</span>
+        <span className="ml-auto shrink-0">{billStatusView(fact.status).label}</span>
+      </span>
+      <span className="line-clamp-2 text-[15px] font-semibold">
+        {item.ai?.one_liner ?? item.reason_preview ?? fact.official_name}
+      </span>
+    </Link>
   );
 }
 
