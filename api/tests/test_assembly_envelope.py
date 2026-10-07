@@ -150,3 +150,27 @@ def test_live_no_data_is_bare_result(live):
     with pytest.raises(AssemblyApiError) as exc:
         unwrap(live["no_data"])
     assert exc.value.is_no_data
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("자동차관리법 일부개정법률안", ("자동차관리법", "일부개정")),
+        ("해상교통안전법 일부개정법률안(대안)", ("해상교통안전법", "일부개정")),
+        ("감염병예방법 전부개정법률안", ("감염병예방법", "전부개정")),
+        ("○○특별법 폐지법률안", ("○○특별법", "폐지")),
+        ("공유토지분할에 관한 특례법안", None),  # 제정안 — 고칠 법이 없다
+    ],
+)
+def test_bill_target(name, expected):
+    from app.parsers.assembly import bill_target
+
+    assert bill_target(name) == expected
+
+
+def test_bill_names_for_law_round_trip():
+    from app.parsers.assembly import bill_names_for_law, bill_target
+
+    names = bill_names_for_law("자동차관리법")
+    assert "자동차관리법 일부개정법률안(대안)" in names
+    assert all(bill_target(n)[0] == "자동차관리법" for n in names)

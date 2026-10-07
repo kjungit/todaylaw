@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.models.enums import DiffSource, ItemType
 from app.parsers.amendment import is_boilerplate
+from app.parsers.assembly import bill_names_for_law, bill_target
 from app.schemas.items import (
     AIFields,
     BillDetail,
@@ -47,6 +48,7 @@ from app.schemas.items import (
     ReactionCounts,
     RelatedLaw,
     RelatedLaws,
+    TargetLaw,
 )
 
 
@@ -262,6 +264,7 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
         for v in history_rows.scalars()
     ]
 
+    bills, bill_count = await _bills_for_law(session, law)
     return LawDetail(
         **base.model_dump(),
         diff=diff,
@@ -269,7 +272,33 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
         raw_clauses=raw_clauses,
         history=history,
         related=await _related_laws(session, law_id),
+        bills=bills,
+        bill_count=bill_count,
     )
+
+
+LAW_BILLS_LIMIT = 5
+
+
+async def _bills_for_law(session: AsyncSession, law: Law) -> tuple[list[BillItem], int]:
+    """이 법을 고치려는 발의 법안 — 의안명 정확 일치. 의안은 법률만 고친다."""
+    if law.law_type != "법률":
+        return [], 0
+    names = bill_names_for_law(law.name)
+    total = (
+        await session.execute(select(func.count()).select_from(Bill).where(Bill.name.in_(names)))
+    ).scalar_one()
+    if not total:
+        return [], 0
+    rows = await session.execute(
+        _bill_select()
+        .where(Bill.name.in_(names))
+        .order_by(Bill.propose_date.desc(), Bill.bill_id.desc())
+        .limit(LAW_BILLS_LIMIT)
+    )
+    items = [_to_bill_item(*row) for row in rows]
+    await _attach_leads(session, items)
+    return items, total
 
 
 async def _related_laws(session: AsyncSession, law_id: str) -> RelatedLaws:
@@ -481,10 +510,22 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
     ]
     return BillDetail(
         **base.model_dump(),
+        target=await _bill_target(session, bill.name),
         proposers=proposers,
         proposal_reason=bill.proposal_reason,
         timeline=timeline,
     )
+
+
+async def _bill_target(session: AsyncSession, bill_name: str) -> TargetLaw | None:
+    parsed = bill_target(bill_name)
+    if parsed is None:
+        return None
+    name, kind = parsed
+    law_id = (
+        await session.execute(select(Law.law_id).where(Law.name == name).limit(1))
+    ).scalar_one_or_none()
+    return TargetLaw(name=name, kind=kind, law_id=law_id)
 
 
 async def bill_calendar(session: AsyncSession, start: date, end: date) -> list[tuple[date, int]]:

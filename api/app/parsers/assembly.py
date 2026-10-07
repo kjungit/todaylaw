@@ -246,3 +246,33 @@ def parse_proposers(payload: dict[str, Any]) -> list[ParsedProposer]:
             )
         )
     return result
+
+
+# --- 의안 → 대상 법령 -----------------------------------------------------------
+#
+# 국회 의안명은 "대상 법령명 + 일부개정법률안 / 전부개정법률안 / 폐지법률안"으로 정해져 있다
+# (위원회 대안은 끝에 "(대안)"). 이 규칙으로 고치려는 법을 찾는다. 제정법률안은 대상이 없다.
+# 두 API 사이에 공통 키가 없어 이름 일치가 유일한 연결 고리다 — 접두·부분 일치는 쓰지 않는다.
+
+_TARGET_KINDS = ("일부개정", "전부개정", "폐지")
+_TARGET = re.compile(
+    r"^(?P<name>.+?)\s*(?P<kind>일부개정|전부개정|폐지)법률안\s*(?:\(대안\))?\s*$"
+)
+
+
+def bill_target(bill_name: str) -> tuple[str, str] | None:
+    """`자동차관리법 일부개정법률안(대안)` → `("자동차관리법", "일부개정")`. 제정안이면 None."""
+    m = _TARGET.match(bill_name.strip())
+    if not m:
+        return None
+    return m.group("name").strip(), m.group("kind")
+
+
+def bill_names_for_law(law_name: str) -> list[str]:
+    """법령명 → 그 법을 고치는 의안명 후보 (공백 유무 · 대안 표기 포함)."""
+    names: list[str] = []
+    for kind in _TARGET_KINDS:
+        for sep in (" ", ""):
+            base = f"{law_name}{sep}{kind}법률안"
+            names += [base, f"{base}(대안)"]
+    return names
