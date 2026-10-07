@@ -528,6 +528,13 @@ async def _bill_target(session: AsyncSession, bill_name: str) -> TargetLaw | Non
     return TargetLaw(name=name, kind=kind, law_id=law_id)
 
 
+async def latest_bill_date(session: AsyncSession, today: date) -> date | None:
+    """오늘 이전(포함) 가장 최근 발의일."""
+    return (
+        await session.execute(select(func.max(Bill.propose_date)).where(Bill.propose_date <= today))
+    ).scalar_one_or_none()
+
+
 async def bill_calendar(session: AsyncSession, start: date, end: date) -> list[tuple[date, int]]:
     rows = await session.execute(
         select(Bill.propose_date, func.count())

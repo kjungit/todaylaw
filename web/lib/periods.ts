@@ -6,7 +6,7 @@
 export type BillPeriod = "today" | "week" | "month";
 
 export const BILL_PERIODS: { value: BillPeriod; label: string }[] = [
-  { value: "today", label: "오늘" },
+  { value: "today", label: "최근" }, // 최근 발의일 (국회 API 가 당일분을 다음 날 반영)
   { value: "week", label: "이번 주" },
   { value: "month", label: "이번 달" },
 ];

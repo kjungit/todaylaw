@@ -6,14 +6,15 @@ import { StickyBar } from "@/components/feed/Rows";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
-import { formatDayHeader, todayIso } from "@/lib/format";
+import { formatDayHeader, formatMonthDay, todayIso } from "@/lib/format";
 import { BILL_PERIODS, periodLabel, type BillPeriod } from "@/lib/periods";
 import type { BillItem, DateGroup } from "@/lib/types";
 
 export const revalidate = 3600;
 export const metadata = { title: "발의 법안" };
 
-const TAB_LABEL: Record<BillPeriod, string> = { today: "오늘", week: "이번주", month: "이번달" };
+// 첫 탭은 '오늘'이 아니라 최근 발의일 — 국회 오픈 API 가 당일분을 다음 날 내려주기 때문이다.
+const TAB_LABEL: Record<BillPeriod, string> = { today: "최근", week: "이번주", month: "이번달" };
 
 /** 발의 법안 (BillsFeed / DeskBills) — 오늘 · 이번주 · 이번달. */
 export default async function BillsPage({
@@ -27,8 +28,13 @@ export default async function BillsPage({
     : "today";
   const today = todayIso();
 
-  const groups = await apiSafe<DateGroup[]>(`/api/bills/grouped?period=${period}`, []);
+  const groups =
+    period === "today"
+      ? await apiSafe<DateGroup | null>(`/api/bills/latest`, null).then((g) => (g ? [g] : []))
+      : await apiSafe<DateGroup[]>(`/api/bills/grouped?period=${period}`, []);
   const total = groups.reduce((n, g) => n + g.count, 0);
+  const subtitle =
+    period === "today" ? (groups[0] ? `${formatMonthDay(groups[0].date)} 발의` : "최근 발의") : periodLabel(period, today);
 
   return (
     <Columns
@@ -39,7 +45,7 @@ export default async function BillsPage({
         </>
       }
     >
-      <PageHeader title="발의 법안" subtitle={`${periodLabel(period, today)} · ${total}건`} backHref="/">
+      <PageHeader title="발의 법안" subtitle={`${subtitle} · ${total}건`} backHref="/">
         <TabBar
           barWidth={44}
           active={period}

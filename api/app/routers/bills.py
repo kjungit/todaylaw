@@ -54,11 +54,31 @@ async def counts(session: SessionDep) -> BillCounts:
     month_start, _ = resolve_period("month")
     today = date.today()
     rows = dict(await queries.bill_calendar(session, min(week_start, month_start), today))
+    latest = await queries.latest_bill_date(session, today)
+    latest_count = rows.get(latest, 0) if latest else 0
+    if latest and latest not in rows:  # 이번 달·주보다 이전이면 따로 센다
+        latest_count = dict(await queries.bill_calendar(session, latest, latest)).get(latest, 0)
     return BillCounts(
         today=rows.get(today, 0),
         week=sum(n for d, n in rows.items() if d >= week_start),
         month=sum(n for d, n in rows.items() if d >= month_start),
+        latest_date=latest,
+        latest_count=latest_count,
     )
+
+
+@router.get("/latest", response_model=DateGroup | None)
+async def latest_day(session: SessionDep) -> DateGroup | None:
+    """가장 최근 발의일의 법안 전부.
+
+    국회 오픈 API 는 그날 발의분을 다음 날에야 내려준다(의안정보시스템에는 당일 등록).
+    아침 화면에 '오늘 발의 0건'만 보이지 않게, 홈과 발의 목록의 첫 탭은 이 날짜를 쓴다.
+    """
+    latest = await queries.latest_bill_date(session, date.today())
+    if latest is None:
+        return None
+    items = await queries.bills_proposed_between(session, latest, latest)
+    return DateGroup(date=latest, count=len(items), items=items)
 
 
 @router.get("/{bill_id}", response_model=BillDetail)
