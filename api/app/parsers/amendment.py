@@ -78,11 +78,30 @@ _PATTERNS: tuple[tuple[re.Pattern[str], AmendOp], ...] = (
 _PREAMBLE = re.compile(r"(일부|전부)를?\s*다음과\s*같이\s*개정한다|은?는?\s*폐지한다")
 
 
+# 공포문 — 개정 내용이 아니라 관보 서식이다. 피드 미리보기·AI 재료에서 뺀다.
+#   국회에서 의결된 ○○법 일부개정법률을 이에 공포한다 / 대통령 ○○○ (인) / 2026년 3월 31일
+#   국무총리 ○○○ / 국무위원 ○○부 장관 ○○○ / ⊙법률 제21500호 / ○○법 일부개정법률
+_BOILERPLATE = re.compile(
+    r"이에\s*공포한다\.?$"
+    r"|^(대통령|국무총리|국무위원)\s"
+    r"|^⊙"
+    r"|^\d{4}년\s*\d{1,2}월\s*\d{1,2}일\.?$"
+    r"|(일부|전부)개정(법률|령|규칙)$"
+    r"|\(인\)$"
+)
+
+
+def is_boilerplate(line: str) -> bool:
+    """공포문 한 줄인지 (공포 문구 · 서명 · 날짜 · 관보 번호 · 개정 제목)."""
+    text = line.strip()
+    return bool(text) and not re.search(r"제\d+조", text) and bool(_BOILERPLATE.search(text))
+
+
 def is_preamble(line: str) -> bool:
-    """`○○법 일부를 다음과 같이 개정한다.` 같은 머리말인지."""
+    """`○○법 일부를 다음과 같이 개정한다.` 같은 머리말이거나 공포문인지."""
     if re.search(r"제\d+조", line):
         return False
-    return bool(_PREAMBLE.search(line))
+    return bool(_PREAMBLE.search(line)) or is_boilerplate(line)
 
 
 def parse_line(line: str) -> AmendmentTarget | None:

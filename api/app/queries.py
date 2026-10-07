@@ -26,6 +26,7 @@ from app.models import (
     ReactionCount,
 )
 from app.models.enums import DiffSource, ItemType
+from app.parsers.amendment import is_boilerplate
 from app.schemas.items import (
     AIFields,
     BillDetail,
@@ -130,6 +131,9 @@ async def laws_effective_between(
     return items
 
 
+PREVIEW_SCAN = 12  # 공포문은 보통 8~10줄
+
+
 async def _attach_changes(
     session: AsyncSession, items: list[LawItem], version_ids: list[int]
 ) -> None:
@@ -145,20 +149,29 @@ async def _attach_changes(
             )
         ).all()
     )
-    firsts = (
+    # 개정문 폴백은 앞쪽에 공포문(서명·날짜)이 끼어 있을 수 있어 앞 몇 줄 중 첫 '내용'을 고른다.
+    heads = (
         await session.execute(
             select(ArticleDiff)
             .where(ArticleDiff.law_version_id.in_(version_ids))
-            .distinct(ArticleDiff.law_version_id)
+            .where(ArticleDiff.ordering < PREVIEW_SCAN)
             .order_by(ArticleDiff.law_version_id, ArticleDiff.ordering)
         )
     ).scalars()
-    first_by_version = {d.law_version_id: d for d in firsts}
-    for item, version_id in zip(items, version_ids, strict=True):
-        count = counts.get(version_id, 0)
-        if not count:
+    first_by_version: dict[int, ArticleDiff] = {}
+    boiler: dict[int, int] = {}
+    for d in heads:
+        if d.law_version_id in first_by_version:
             continue
-        first = first_by_version[version_id]
+        if d.source == DiffSource.raw and is_boilerplate(d.raw_clause or ""):
+            boiler[d.law_version_id] = boiler.get(d.law_version_id, 0) + 1
+            continue
+        first_by_version[d.law_version_id] = d
+    for item, version_id in zip(items, version_ids, strict=True):
+        count = counts.get(version_id, 0) - boiler.get(version_id, 0)
+        first = first_by_version.get(version_id)
+        if count <= 0 or first is None:
+            continue
         if first.source == DiffSource.raw:
             preview = ChangePreview(after=diff_fragment(None, first.raw_clause)[1])
         else:
@@ -222,7 +235,7 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
         diff_source = d.source  # 한 버전의 비교표는 출처가 하나다(버전 단위 전량 교체)
         if d.source is DiffSource.raw:
             # 신구법 데이터가 없다 → 비교표 대신 개정문 원문(폴백은 정상 경로).
-            if d.raw_clause:
+            if d.raw_clause and not is_boilerplate(d.raw_clause):
                 raw_clauses.append(d.raw_clause)
             continue
         diff.append(

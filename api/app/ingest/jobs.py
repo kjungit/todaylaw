@@ -31,6 +31,7 @@ from app.models import (
     SyncRun,
 )
 from app.models.enums import DiffSource, ItemType
+from app.parsers.amendment import is_boilerplate
 from app.parsers.assembly import (
     AssemblyApiError,
     ParsedBill,
@@ -582,7 +583,7 @@ async def _diff_material(
     raw_clauses: list[str] = []
     for d in rows.scalars():
         if d.source is DiffSource.raw:
-            if d.raw_clause:
+            if d.raw_clause and not is_boilerplate(d.raw_clause):
                 raw_clauses.append(d.raw_clause)
         else:
             diffs.append(

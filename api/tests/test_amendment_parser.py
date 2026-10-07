@@ -94,3 +94,31 @@ def test_nested_amendment_lines_are_flattened():
     basic = {"법령ID": "000001", "법령명_한글": "테스트법", "시행일자": "20261001"}
     body = parse_law_body({"법령": {"기본정보": basic, "개정문": {"개정문내용": [lines]}}})
     assert body.amendment_lines == lines
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "국회에서 의결된 정보통신망법 일부개정법률을 이에 공포한다",
+        "국무회의의 심의를 거친 ○○법 시행령 일부개정령을 이에 공포한다",
+        "대통령        이재명 (인)",
+        "2026년 3월 31일",
+        "국무총리        김민석",
+        "국무위원 행정안전부 장관(방송미디어통신위원회 소관)        윤호중",
+        "⊙법률 제21500호",
+        "정보통신망 이용촉진 및 정보보호 등에 관한 법률 일부개정법률",
+    ],
+)
+def test_promulgation_boilerplate(line):
+    """공포문은 개정 내용이 아니다 — 피드 미리보기와 AI 재료에서 뺀다."""
+    from app.parsers.amendment import is_boilerplate
+
+    assert is_boilerplate(line)
+    assert parse_line(line) is None
+
+
+def test_real_clause_is_not_boilerplate():
+    from app.parsers.amendment import is_boilerplate
+
+    assert not is_boilerplate('제43조제2항 중 "2년"을 "3년"으로 한다.')
+    assert not is_boilerplate("부칙")
