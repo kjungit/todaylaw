@@ -214,6 +214,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bills/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Counts
+         * @description 오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄.
+         */
+        get: operations["counts_api_bills_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bills/{bill_id}": {
         parameters: {
             query?: never;
@@ -401,6 +421,15 @@ export interface components {
             model: string;
             /** Prompt Version */
             prompt_version: string;
+        };
+        /** BillCounts */
+        BillCounts: {
+            /** Today */
+            today: number;
+            /** Week */
+            week: number;
+            /** Month */
+            month: number;
         };
         /** BillDetail */
         BillDetail: {
@@ -1283,6 +1312,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    counts_api_bills_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillCounts"];
                 };
             };
         };

@@ -12,7 +12,7 @@ import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, formatMonthDay, isIsoDate, todayIso } from "@/lib/format";
 import { periodLabel } from "@/lib/periods";
-import type { BillItem, CalendarDay, DateGroup, LawDay, Shortcut } from "@/lib/types";
+import type { BillCounts, BillItem, CalendarDay, DateGroup, LawDay, Shortcut } from "@/lib/types";
 
 // 데이터가 하루 1~2회만 바뀌므로 캐시 적중률이 매우 높다.
 export const revalidate = 3600;
@@ -113,13 +113,11 @@ async function LawTab({ today }: { today: string }) {
 }
 
 async function BillTab({ today }: { today: string }) {
-  const [todayGroups, week, month] = await Promise.all([
+  const [todayGroups, counts] = await Promise.all([
     apiSafe<DateGroup[]>(`/api/bills/grouped?period=today`, []),
-    apiSafe<DateGroup[]>(`/api/bills/grouped?period=week`, []),
-    apiSafe<DateGroup[]>(`/api/bills/grouped?period=month`, []),
+    apiSafe<BillCounts>(`/api/bills/counts`, { today: 0, week: 0, month: 0 }),
   ]);
   const items = todayGroups.flatMap((g) => g.items as BillItem[]);
-  const sum = (gs: DateGroup[]) => gs.reduce((n, g) => n + g.count, 0);
 
   return (
     <>
@@ -144,12 +142,12 @@ async function BillTab({ today }: { today: string }) {
           발의 법안 {items.length - HOME_BILLS}건 더 보기
         </AccentRow>
       )}
-      <UpcomingRow href="/bills?period=week" title="이번주" sub={`${periodLabel("week", today)} 발의`} count={sum(week)} />
+      <UpcomingRow href="/bills?period=week" title="이번주" sub={`${periodLabel("week", today)} 발의`} count={counts.week} />
       <UpcomingRow
         href="/bills?period=month"
         title="이번달"
         sub={`${Number(today.slice(5, 7))}월 발의`}
-        count={sum(month)}
+        count={counts.month}
       />
       <NavRows />
     </>
@@ -171,11 +169,11 @@ function NavRows() {
 
 /** 오늘 0건 (StateEmpty 보드) — 다음 행동을 알려준다. */
 async function EmptyToday() {
-  const [next, bills] = await Promise.all([
+  const [next, counts] = await Promise.all([
     apiSafe<CalendarDay | null>("/api/calendar/next-effective", null),
-    apiSafe<DateGroup[]>(`/api/bills/grouped?period=today`, []),
+    apiSafe<BillCounts | null>(`/api/bills/counts`, null),
   ]);
-  const billCount = bills.reduce((n, g) => n + g.count, 0);
+  const billCount = counts?.today ?? 0;
   return (
     <>
       <section className="flex flex-col items-center gap-2 border-b border-border px-6 pb-9 pt-10 text-center">

@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app import queries
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
-from app.schemas.items import BillDetail, BillItem, DateGroup
+from app.schemas.items import BillCounts, BillDetail, BillItem, DateGroup
 
 router = APIRouter(prefix="/api/bills", tags=["bills"])
 
@@ -45,6 +45,20 @@ async def proposed_grouped(session: SessionDep, period: Period = "month") -> lis
         DateGroup(date=day, count=len(rows), items=rows)
         for day, rows in sorted(grouped.items(), reverse=True)
     ]
+
+
+@router.get("/counts", response_model=BillCounts)
+async def counts(session: SessionDep) -> BillCounts:
+    """오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄."""
+    week_start, _ = resolve_period("week")
+    month_start, _ = resolve_period("month")
+    today = date.today()
+    rows = dict(await queries.bill_calendar(session, min(week_start, month_start), today))
+    return BillCounts(
+        today=rows.get(today, 0),
+        week=sum(n for d, n in rows.items() if d >= week_start),
+        month=sum(n for d, n in rows.items() if d >= month_start),
+    )
 
 
 @router.get("/{bill_id}", response_model=BillDetail)
