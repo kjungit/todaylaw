@@ -185,9 +185,18 @@ async def test_bill_and_law_are_linked_by_name(client):
     assert "PRC_C4D8E2F3G5H6" in {b["fact"]["bill_id"] for b in law["bills"]}
 
 
+async def test_bill_latest_day(client):
+    """픽스처 의안은 과거 날짜 — '오늘'이 비어도 최근 발의일 목록은 나온다."""
+    body = (await client.get("/api/bills/latest")).json()
+    assert body is not None and body["count"] == len(body["items"]) > 0
+    assert all(i["fact"]["propose_date"] == body["date"] for i in body["items"])
+    counts = (await client.get("/api/bills/counts")).json()
+    assert (counts["latest_date"], counts["latest_count"]) == (body["date"], body["count"])
+
+
 async def test_bill_counts(client):
     body = (await client.get("/api/bills/counts")).json()
-    assert set(body) == {"today", "week", "month"}
+    assert {"today", "week", "month"} <= set(body)
     assert 0 <= body["today"] <= body["week"] or body["today"] <= body["month"]
 
 

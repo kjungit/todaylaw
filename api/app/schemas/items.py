@@ -262,6 +262,9 @@ class BillCounts(BaseModel):
     today: int
     week: int  # 이번 주 월요일부터
     month: int  # 이번 달 1일부터
+    # 국회 오픈 API 는 의안정보시스템보다 하루쯤 늦게 반영된다 — '오늘' 대신 쓰는 최근 발의일
+    latest_date: date | None = None
+    latest_count: int = 0
 
 
 class DeptLaw(BaseModel):
