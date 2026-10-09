@@ -68,7 +68,7 @@ async def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--provider",
-        choices=["stub", "claude", "gemini"],
+        choices=["stub", "claude", "gemini", "groq", "openrouter"],
         help="AI_PROVIDER 환경변수를 덮어씁니다.",
     )
     parser.add_argument(

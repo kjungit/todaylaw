@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     # --- 동작 모드 ---
     data_source: Literal["fixture", "live"] = "fixture"
-    ai_provider: Literal["stub", "claude", "gemini"] = "stub"
+    ai_provider: Literal["stub", "claude", "gemini", "groq", "openrouter"] = "stub"
 
     # --- DB ---
     database_url: str = "postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw"
@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # 무료 티어로 쓸 수 있는 공급자 (aistudio.google.com)
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"
+    # OpenAI 호환 공급자 — 무료 모델이 있다. 무료 모델 목록은 자주 바뀌니 각 사이트에서 확인한다.
+    groq_api_key: str | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "openai/gpt-oss-20b:free"
     # 배치 1회에 AI 를 부를 최대 횟수. 비우면 제한 없음(유료). 무료 티어(하루 20건)는 15 + 5.
     ai_law_budget: int | None = None
     ai_bill_budget: int | None = None
@@ -96,16 +101,19 @@ class Settings(BaseSettings):
                     f"DATA_SOURCE=live 인데 {', '.join(missing)} 가 비어 있습니다. "
                     "키를 발급받아 .env 에 채우거나 DATA_SOURCE=fixture 로 두세요."
                 )
-        if self.ai_provider == "claude" and not self.anthropic_api_key:
-            raise ValueError(
-                "AI_PROVIDER=claude 인데 ANTHROPIC_API_KEY 가 비어 있습니다. "
-                "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
-            )
-        if self.ai_provider == "gemini" and not self.gemini_api_key:
-            raise ValueError(
-                "AI_PROVIDER=gemini 인데 GEMINI_API_KEY 가 비어 있습니다. "
-                "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
-            )
+        ai_keys = {
+            "claude": ("ANTHROPIC_API_KEY", self.anthropic_api_key),
+            "gemini": ("GEMINI_API_KEY", self.gemini_api_key),
+            "groq": ("GROQ_API_KEY", self.groq_api_key),
+            "openrouter": ("OPENROUTER_API_KEY", self.openrouter_api_key),
+        }
+        if self.ai_provider in ai_keys:
+            key_name, key = ai_keys[self.ai_provider]
+            if not key:
+                raise ValueError(
+                    f"AI_PROVIDER={self.ai_provider} 인데 {key_name} 가 비어 있습니다. "
+                    "키를 채우거나 AI_PROVIDER=stub 으로 두세요."
+                )
         if self.telegram_mode == "live":
             missing = [
                 name
