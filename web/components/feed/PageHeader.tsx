@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, X } from "lucide-react";
+import { ArrowLeft, Bell, Search, X } from "lucide-react";
 import Link from "next/link";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -49,7 +49,7 @@ export function PageHeader({
 
 /**
  * 홈 헤더.
- *   모바일 : [로그인]  오늘의 법  [알림][다크]
+ *   모바일 : [로그인]  오늘의 법  [검색][알림][다크]
  *   md+    : "오늘" 제목 (로그인·다크는 왼쪽 메뉴에)
  */
 export function HomeHeader({ children }: { children?: React.ReactNode }) {
@@ -66,6 +66,13 @@ export function HomeHeader({ children }: { children?: React.ReactNode }) {
           오늘의 법
         </Link>
         <div className="flex">
+          <Link
+            href="/search"
+            aria-label="검색"
+            className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-sunken"
+          >
+            <Search className="h-5 w-5" strokeWidth={1.8} />
+          </Link>
           <Link
             href="/keywords"
             aria-label="관심 키워드 알림"

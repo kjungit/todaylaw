@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.curation import DEPT_WINDOW_DAYS, diff_fragment, summarize_departments
@@ -48,6 +48,7 @@ from app.schemas.items import (
     ReactionCounts,
     RelatedLaw,
     RelatedLaws,
+    SearchOut,
     TargetLaw,
 )
 
@@ -543,3 +544,91 @@ async def bill_calendar(session: AsyncSession, start: date, end: date) -> list[t
         .order_by(Bill.propose_date)
     )
     return [(d, c) for d, c in rows]
+
+
+# --- 검색 ------------------------------------------------------------------
+# 법령 수천 건 · 의안 수만 건 규모라 인덱스 없이 부분 일치로 충분하다.
+# 띄어쓰기는 양쪽에서 지운다 — "자동차 관리법" 으로 쳐도 "자동차관리법" 이 나온다.
+
+
+def _squash(col):
+    return func.replace(col, " ", "")
+
+
+def _escape_like(q: str) -> str:
+    return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _match(q: str, *cols):
+    """(조건, 순위). 순위: 0 정확히 일치 · 1 앞부분 일치 · 2 포함."""
+    term = _escape_like(q)
+    cond = or_(*(_squash(c).ilike(f"%{term}%", escape="\\") for c in cols))
+    rank = case(
+        (or_(*(_squash(c) == q for c in cols)), 0),
+        (or_(*(_squash(c).ilike(f"{term}%", escape="\\") for c in cols)), 1),
+        else_=2,
+    )
+    return cond, rank
+
+
+def _summary_join(item_type: ItemType, id_col):
+    return (AISummary.target_type == item_type) & (AISummary.target_id == id_col)
+
+
+async def search(session: AsyncSession, q: str, limit: int, today: date) -> SearchOut:
+    q = "".join(q.split())
+    law_cond, law_rank = _match(q, Law.name, Law.short_name, AISummary.easy_name)
+    bill_cond, bill_rank = _match(q, Bill.name, AISummary.easy_name)
+
+    # 법령당 버전 하나 — 다가올 시행일 중 가장 가까운 것, 없으면 가장 최근 것
+    upcoming = LawVersion.effective_date >= today
+    picked = (
+        select(LawVersion.id)
+        .distinct(LawVersion.law_id)
+        .join(Law, Law.law_id == LawVersion.law_id)
+        .outerjoin(AISummary, _summary_join(ItemType.law, Law.law_id))
+        .where(law_cond)
+        .order_by(
+            LawVersion.law_id,
+            case((upcoming, 0), else_=1),
+            case((upcoming, LawVersion.effective_date)),
+            LawVersion.effective_date.desc(),
+        )
+    )
+    law_rows = (
+        await session.execute(
+            _law_select()
+            .where(LawVersion.id.in_(picked))
+            # 같은 순위면 짧은 이름 먼저 — '자동차' 에 법률이 시행령보다 앞선다
+            .order_by(law_rank, func.length(Law.name), LawVersion.effective_date.desc(), Law.name)
+            .limit(limit)
+        )
+    ).all()
+    laws = [_to_law_item(*row) for row in law_rows]
+    await _attach_parents(session, laws)
+    await _attach_changes(session, laws, [row[0].id for row in law_rows])
+
+    bill_rows = await session.execute(
+        _bill_select()
+        .where(bill_cond)
+        .order_by(bill_rank, Bill.propose_date.desc(), Bill.bill_no.desc())
+        .limit(limit)
+    )
+    bills = [_to_bill_item(*row) for row in bill_rows]
+    await _attach_leads(session, bills)
+
+    law_total = await session.scalar(
+        select(func.count(distinct(Law.law_id)))
+        .select_from(Law)
+        .outerjoin(AISummary, _summary_join(ItemType.law, Law.law_id))
+        .where(law_cond)
+    )
+    bill_total = await session.scalar(
+        select(func.count(distinct(Bill.bill_id)))
+        .select_from(Bill)
+        .outerjoin(AISummary, _summary_join(ItemType.bill, Bill.bill_id))
+        .where(bill_cond)
+    )
+    return SearchOut(
+        q=q, law_total=law_total or 0, bill_total=bill_total or 0, laws=laws, bills=bills
+    )
