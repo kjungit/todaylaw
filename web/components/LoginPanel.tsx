@@ -50,14 +50,14 @@ export function LoginPanel() {
       </p>
       <p className="-mt-3 text-center text-[12px] text-muted">
         계속하면{" "}
-        <a href="/about#terms" className="text-text underline-offset-2 hover:underline">
+        <a href="/terms" className="text-text underline-offset-2 hover:underline">
           이용약관
         </a>
         과{" "}
-        <a href="/about#privacy" className="text-text underline-offset-2 hover:underline">
-          개인정보처리방침
+        <a href="/privacy" className="text-text underline-offset-2 hover:underline">
+          개인정보 처리방침
         </a>
-        에 동의하는 것으로 봅니다.
+        에 동의하는 것으로 봅니다. 만 14세 이상만 가입할 수 있어요.
       </p>
     </div>
   );

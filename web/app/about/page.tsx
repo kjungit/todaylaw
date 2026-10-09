@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { KeywordPromo } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
@@ -63,11 +65,30 @@ export default function AboutPage() {
         <Body>잘못된 정보를 발견하면 알려주세요. 확인 후 바로 고치겠습니다.</Body>
       </Block>
 
-      <Block title="이용약관" id="terms">
-        <Body>정식 약관은 로그인 기능과 함께 공개됩니다.</Body>
+      <Block title="운영 원칙" id="principles">
+        <Body>
+          목록은 날짜와 법령 위계로만 정렬합니다. 좋아요·싫어요 수로 순서를 바꾸거나 인기 순위를 만들지 않습니다. AI 해설은
+          정당이나 찬반을 평가하지 않습니다.
+        </Body>
+        <Body>
+          텔레그램 채널에서 따로 소개하는 법령은 생활에 영향이 큰 시행 법령을 기준으로 고릅니다. 잘못된 정보는 문의 메일로
+          알려주시면 원본과 대조해 영업일 3일 안에 고칩니다.
+        </Body>
       </Block>
-      <Block title="개인정보처리방침" id="privacy">
-        <Body>지금은 회원 정보를 수집하지 않습니다. 좋아요·키워드 설정은 이 브라우저에만 저장됩니다.</Body>
+
+      <Block title="약관 · 개인정보" id="terms">
+        <Body>
+          지금은 이름이나 연락처를 받지 않습니다. 좋아요·싫어요는 이 브라우저에 만든 임의 번호로 집계되고, 테마와 관심
+          키워드는 이 브라우저에만 저장됩니다.
+        </Body>
+        <span id="privacy" className="flex scroll-mt-14 gap-4 text-[14px] font-bold">
+          <Link href="/terms" className="text-point underline-offset-2 hover:underline">
+            이용약관
+          </Link>
+          <Link href="/privacy" className="text-point underline-offset-2 hover:underline">
+            개인정보 처리방침
+          </Link>
+        </span>
       </Block>
 
       <SiteFooter />

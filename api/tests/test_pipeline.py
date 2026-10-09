@@ -431,3 +431,16 @@ async def test_ai_summary_stops_when_quota_exhausted(session, fixtures_dir):
     result = await ai_summary(session, summarizer, prompt_version=STUB_VERSION, model="stub")
     assert len(summarizer.seen) == 2  # 법령 2건 뒤 한도 소진 → 법안도 부르지 않는다
     assert any("한도 소진" in n for n in result.notes)
+
+
+async def test_new_prompt_version_replaces_old_summary(ingested):
+    """프롬프트 버전을 올려 다시 요약하면 이전 버전은 지워진다 — 목록 중복 방지."""
+    await ai_summary(ingested, StubSummarizer(), prompt_version="v-next", model="stub")
+    versions = (
+        await ingested.execute(
+            select(AISummary.prompt_version, func.count())
+            .where(AISummary.target_type == ItemType.law, AISummary.target_id == "901766")
+            .group_by(AISummary.prompt_version)
+        )
+    ).all()
+    assert len(versions) == 1 and versions[0][1] == 1
