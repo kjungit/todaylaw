@@ -16,7 +16,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.factory import make_summarizer
+from app.ai.factory import make_summarizer, provider_chain
 from app.ai.summarizer import Summarizer, SummaryContext
 from app.config import get_settings
 from app.ingest.jobs import law_contexts
@@ -67,11 +67,7 @@ async def build(session: AsyncSession, summarizer: Summarizer, laws: int = 5, su
 
 async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="검증 3 — AI 요약 검수표")
-    parser.add_argument(
-        "--provider",
-        choices=["stub", "claude", "gemini", "groq", "openrouter"],
-        help="AI_PROVIDER 덮어쓰기",
-    )
+    parser.add_argument("--provider", help="AI_PROVIDER 덮어쓰기 (쉼표로 체인)")
     parser.add_argument("--laws", type=int, default=5)
     parser.add_argument("--subs", type=int, default=5)
     parser.add_argument("--out", type=Path, help="markdown 파일로 저장")
@@ -80,6 +76,10 @@ async def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     if args.provider:
         settings.ai_provider = args.provider
+    try:
+        provider_chain(settings)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     from app.db import SessionLocal, engine  # noqa: PLC0415 — DB 를 쓰는 도구에서만
 
