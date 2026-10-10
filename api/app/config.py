@@ -16,6 +16,22 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+AI_PROVIDERS = ("stub", "claude", "gemini", "groq", "openrouter")
+
+
+def parse_providers(value: str) -> list[str]:
+    """`gemini,groq` → ["gemini", "groq"]. 앞 공급자의 하루 한도가 차면 다음 공급자로 넘어간다."""
+    names = [name.strip() for name in value.split(",") if name.strip()]
+    unknown = [name for name in names if name not in AI_PROVIDERS]
+    if not names or unknown:
+        raise ValueError(
+            f"AI_PROVIDER={value!r} — {', '.join(AI_PROVIDERS)} 중에서 쉼표로 고르세요."
+        )
+    if len(names) > 1 and "stub" in names:
+        # stub 은 prompt_version 이 달라 실제 요약과 섞이면 건너뛰기 판단이 꼬인다.
+        raise ValueError("AI_PROVIDER 체인에는 stub 을 넣을 수 없습니다.")
+    return names
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -29,7 +45,8 @@ class Settings(BaseSettings):
 
     # --- 동작 모드 ---
     data_source: Literal["fixture", "live"] = "fixture"
-    ai_provider: Literal["stub", "claude", "gemini", "groq", "openrouter"] = "stub"
+    # 하나 또는 쉼표 체인 (예: gemini,groq,openrouter). parse_providers 참고.
+    ai_provider: str = "stub"
 
     # --- DB ---
     database_url: str = "postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw"
@@ -72,6 +89,8 @@ class Settings(BaseSettings):
     telegram_admin_chat_id: int | None = None
     # setWebhook 의 secret_token. 요청 헤더로 대조해 위조 콜백을 막는다.
     telegram_webhook_secret: str | None = None
+    # 배치 결과 보고를 관리자 DM 으로 — all: 매 실행 / problems: 실패·한도 소진 때만 / off
+    telegram_ops_report: Literal["all", "problems", "off"] = "all"
 
     # 공개 사이트 주소 — 메시지 링크와 캡처 이미지 URL 에 쓴다(텔레그램이 직접 가져간다).
     site_url: str = Field(
@@ -107,8 +126,10 @@ class Settings(BaseSettings):
             "groq": ("GROQ_API_KEY", self.groq_api_key),
             "openrouter": ("OPENROUTER_API_KEY", self.openrouter_api_key),
         }
-        if self.ai_provider in ai_keys:
-            key_name, key = ai_keys[self.ai_provider]
+        for provider in parse_providers(self.ai_provider):
+            if provider == "stub":
+                continue
+            key_name, key = ai_keys[provider]
             if not key:
                 raise ValueError(
                     f"AI_PROVIDER={self.ai_provider} 인데 {key_name} 가 비어 있습니다. "

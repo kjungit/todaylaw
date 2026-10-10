@@ -79,7 +79,7 @@ web/          Next.js 15 App Router (TypeScript)
 | 변수 | 기본값 | 다른 값 | 필요한 키 |
 |---|---|---|---|
 | `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
-| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude` | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` |
+| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude`, 쉼표 체인(`gemini,groq,openrouter`) | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` |
 
 전체 조문은 어디에도 저장하지 않습니다. 비교표에 쓰는 **바뀐 조문만** `law_article_diffs` 에 남고,
 API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Supabase 무료 500MB 대응).
@@ -143,6 +143,10 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 - 기본은 `TELEGRAM_MODE=stub` (발송 대신 로그). 봇 토큰을 받으면 `.env` 를 채우고
   `setWebhook(url=…/api/telegram/webhook, secret_token=TELEGRAM_WEBHOOK_SECRET)` 을 한 번 호출하세요.
 
+**운영 보고** — 모든 `app.ingest.run` 실행이 끝나면 관리자 DM 으로 결과를 보냅니다 (`app/notify/ops.py`).
+잡별 수집·반영·실패 건수, AI 한도 소진, 체인 공급자별 사용량, 예외 메시지가 들어가고
+✅ 정상 / ⚠️ 확인 필요 / ❌ 실패 로 구분합니다. `TELEGRAM_OPS_REPORT=problems` 면 ⚠️·❌ 만 보냅니다.
+
 ---
 
 ## 공유 이미지 (docs/07 2·10절)
@@ -173,7 +177,7 @@ uv run python -m app.tools.backfill --source live                    # 검증 4 
 uv run python -m app.tools.summary_review --provider gemini --out review.md  # 검증 3 요약 검수표
 uv run python -m app.ingest.run --job ai_summary --provider gemini \
   --law-budget 15 --bill-budget 5                                    # 무료 티어: 중요한 것부터
-uv run python -m app.ingest.run --job ai_summary --provider groq    # Gemini 한도 소진 뒤 이어서
+uv run python -m app.ingest.run --job ai_summary --provider gemini,groq,openrouter  # 무료 체인
 ```
 
 범위는 `--ef-yd 20261001~20270930` 으로 바꿀 수 있습니다(기본: 오늘~1년 후 시행예정).
@@ -237,7 +241,7 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 | 소셜 로그인 + JWT, 반응 실인증, 키워드 서버 저장 | 카카오 · 네이버 · 구글 OAuth 앱키 + 도메인 (현재는 `X-Dev-User` 스텁) |
 | 카카오톡 공유 버튼 | 카카오 JS 키 (현재는 기기 공유 시트 → 링크 복사) |
 | 키워드 알림 발송 (08:00 매칭 + Web Push) | 로그인 + HTTPS 배포 |
-| 텔레그램 채널 포스팅 | 봇 토큰 (@BotFather) |
+| 텔레그램 채널 포스팅 · 운영 보고 DM | 봇 토큰 (@BotFather) + 관리자 chat_id |
 
 ### 계정 · 운영
 
