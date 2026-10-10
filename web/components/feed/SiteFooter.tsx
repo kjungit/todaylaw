@@ -52,8 +52,11 @@ export async function SiteFooter({
             <Link href="/about#contact" className="underline-offset-2 hover:underline">
               문의
             </Link>
-            <Link href="/about#terms" className="underline-offset-2 hover:underline">
+            <Link href="/terms" className="underline-offset-2 hover:underline">
               이용약관
+            </Link>
+            <Link href="/privacy" className="font-bold text-text underline-offset-2 hover:underline">
+              개인정보 처리방침
             </Link>
           </span>
         </>

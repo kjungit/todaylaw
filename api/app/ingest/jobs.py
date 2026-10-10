@@ -13,7 +13,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
@@ -487,6 +487,13 @@ async def _store(
     summary = summarizer.summarize(ctx)
     if summary is None:
         return False
+    # 대상당 요약은 하나만 둔다. 조회 쿼리가 버전 조건 없이 LEFT JOIN 하므로
+    # 이전 버전이 남으면 목록에 같은 항목이 두 번 뜬다. 새 요약이 생긴 뒤에만 지운다.
+    await session.execute(
+        delete(AISummary).where(
+            AISummary.target_type == ctx.target_type, AISummary.target_id == ctx.target_id
+        )
+    )
     session.add(
         AISummary(
             target_type=ctx.target_type,

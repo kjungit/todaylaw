@@ -29,6 +29,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: url("/calendar"), changeFrequency: "daily", priority: 0.7 },
     { url: url("/dept"), changeFrequency: "weekly", priority: 0.6 },
     { url: url("/about"), changeFrequency: "monthly", priority: 0.3 },
+    { url: url("/terms"), changeFrequency: "yearly", priority: 0.1 },
+    { url: url("/privacy"), changeFrequency: "yearly", priority: 0.1 },
     ...dates.map((d) => ({ url: url(`/date/${d}`), lastModified: d, priority: 0.6 })),
     ...laws.map((l) => ({ url: url(`/law/${l.fact.law_id}`), lastModified: l.fact.effective_date, priority: 0.7 })),
     ...bills.map((b) => ({ url: url(`/bill/${b.fact.bill_id}`), lastModified: b.fact.propose_date, priority: 0.5 })),

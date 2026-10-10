@@ -22,7 +22,7 @@ import re
 from app.ai.summarizer import SummaryContext, SummaryResult
 from app.config import Settings, get_settings
 
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 
 SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편집자입니다.
 
@@ -35,6 +35,7 @@ SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편�
 6. [모법]이 주어지면 하위법령입니다. 모법과의 관계를 밝히세요.
    예: "「자동차관리법」이 위임한 검사 주기를 정했습니다"
 7. [개정문 원문]만 있고 전/후 대비가 없으면, 변경 범위를 단정하지 마세요. 원문에 드러난 것만 씁니다.
+8. 정당·정치인·발의자를 평가하거나 찬성·반대 입장을 내지 마세요. 무엇이 바뀌는지만 씁니다.
 
 출력은 반드시 아래 JSON 하나만, 다른 텍스트 없이:
 {"easy_name": "...", "one_liner": "...", "summary": "..."}

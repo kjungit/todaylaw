@@ -245,5 +245,5 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 |---|---|
 | Supabase · Cloud Run + Scheduler · Vercel + 도메인 · Sentry | CI · 도커 이미지는 준비됨 |
 | 문의 이메일 · 서비스 도메인 | `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_SITE_DOMAIN`, `NEXT_PUBLIC_SITE_URL` |
-| 이용약관 · 개인정보처리방침 문안 | 로그인 공개 전 필수 |
+| 이용약관 · 개인정보 처리방침 | 초안은 `/terms` · `/privacy` 에 있음 (docs/10). 공개 전에 운영자 이름 · 시행일만 채우면 됨 |
 | 법제처 운영계정 트래픽 상향 | 출시 전 |
