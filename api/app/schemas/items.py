@@ -316,3 +316,13 @@ class SyncHealth(BaseModel):
     ai_provider: str
     runs: list[SyncStatus]
     stale: bool
+
+
+class SearchOut(BaseModel):
+    """검색 결과. 법령은 법령당 한 건(다가올 시행 버전, 없으면 가장 최근 버전)."""
+
+    q: str
+    law_total: int
+    bill_total: int
+    laws: list[LawItem] = []
+    bills: list[BillItem] = []

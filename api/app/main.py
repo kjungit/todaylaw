@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import bills, calendar, health, items, laws, reactions, telegram
+from app.routers import bills, calendar, health, items, laws, reactions, search, telegram
 
 settings = get_settings()
 
@@ -41,6 +41,7 @@ for router in (
     bills.router,
     calendar.router,
     items.router,
+    search.router,
     reactions.router,
     health.router,
     telegram.router,

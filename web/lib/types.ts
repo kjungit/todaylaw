@@ -28,6 +28,7 @@ export type CalendarOut = S["CalendarOut"];
 export type CalendarDay = S["CalendarDay"];
 export type DeptOut = S["DeptOut"];
 export type DeptSummary = S["DeptSummary"];
+export type SearchOut = S["SearchOut"];
 export type BillCounts = S["BillCounts"];
 export type TargetLaw = S["TargetLaw"];
 export type DeptLaw = S["DeptLaw"];

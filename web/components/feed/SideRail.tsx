@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Building2, CalendarDays, FileText, Home, Info, LogIn } from "lucide-react";
+import { Bell, Building2, CalendarDays, FileText, Home, Info, LogIn, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -14,6 +14,7 @@ const NAV = [
     icon: Home,
     match: (p: string) => p === "/" || p.startsWith("/law"),
   },
+  { href: "/search", label: "검색", icon: Search, match: (p: string) => p.startsWith("/search") },
   {
     href: "/calendar",
     label: "캘린더",

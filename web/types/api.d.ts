@@ -354,6 +354,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description 띄어쓰기는 무시한다. 정확히 일치 → 앞부분 일치 → 포함 순, 같으면 최근 날짜 순.
+         */
+        get: operations["search_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reactions": {
         parameters: {
             query?: never;
@@ -966,6 +986,28 @@ export interface components {
             children: components["schemas"]["RelatedLaw"][];
         };
         /**
+         * SearchOut
+         * @description 검색 결과. 법령은 법령당 한 건(다가올 시행 버전, 없으면 가장 최근 버전).
+         */
+        SearchOut: {
+            /** Q */
+            q: string;
+            /** Law Total */
+            law_total: number;
+            /** Bill Total */
+            bill_total: number;
+            /**
+             * Laws
+             * @default []
+             */
+            laws: components["schemas"]["LawItem"][];
+            /**
+             * Bills
+             * @default []
+             */
+            bills: components["schemas"]["BillItem"][];
+        };
+        /**
          * Shortcut
          * @description 홈 바로가기 — 오늘 / 3일 후 / 일주일 후.
          */
@@ -1556,6 +1598,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LawDetail"] | components["schemas"]["BillDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_api_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
                 };
             };
             /** @description Validation Error */
