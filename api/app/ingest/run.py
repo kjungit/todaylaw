@@ -14,9 +14,10 @@ import argparse
 import asyncio
 import logging
 import sys
+import time
 from datetime import date, timedelta
 
-from app.ai.factory import make_summarizer, summarizer_meta
+from app.ai.factory import make_summarizer, provider_chain, summarizer_meta
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.ingest.client import close_if_needed
@@ -45,7 +46,11 @@ def _bill_since(since: date | None, settings) -> date | None:
     return None if settings.data_source == "fixture" else default_bill_since()
 
 
-def _report(job: str, result: JobResult) -> None:
+Reports = list[tuple[str, JobResult]]
+
+
+def _report(reports: Reports, job: str, result: JobResult) -> None:
+    reports.append((job, result))
     line = (
         f"[{job}] fetched={result.fetched} upserted={result.upserted} failed={result.failed}"
     )
@@ -68,8 +73,7 @@ async def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--provider",
-        choices=["stub", "claude", "gemini", "groq", "openrouter"],
-        help="AI_PROVIDER 환경변수를 덮어씁니다.",
+        help="AI_PROVIDER 환경변수를 덮어씁니다. 쉼표로 체인 (예: gemini,groq).",
     )
     parser.add_argument(
         "--ef-yd",
@@ -98,9 +102,43 @@ async def main(argv: list[str] | None = None) -> int:
         settings.data_source = args.source
     if args.provider:
         settings.ai_provider = args.provider
+    try:
+        provider_chain(settings)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     print(f"source={settings.data_source} ai={settings.ai_provider}")
 
+    reports: Reports = []
+    warnings: list[str] = []
+    started = time.monotonic()
+    error: BaseException | None = None
+    try:
+        return await _run(args, settings, reports, warnings)
+    except Exception as exc:
+        error = exc
+        raise
+    finally:
+        await _send_ops_report(settings, args.job, reports, warnings, error, started)
+
+
+async def _send_ops_report(settings, job, reports, warnings, error, started) -> None:
+    """실행 결과를 관리자 DM 으로. 실패해도 배치 결과(종료 코드·예외)는 바꾸지 않는다."""
+    from app.notify.ops import is_problem, run_report, send_ops_report
+    from app.notify.telegram import get_telegram
+
+    text = run_report(
+        job, reports, error=error, elapsed=time.monotonic() - started, warnings=warnings
+    )
+    try:
+        await send_ops_report(
+            get_telegram(settings), settings, text, problem=is_problem(reports, error, warnings)
+        )
+    except Exception as exc:  # noqa: BLE001 — 보고 실패가 배치 결과를 덮지 않게
+        log.warning("운영 보고 실패: %s", exc)
+
+
+async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
     law_client = assembly_client = None
     try:
         async with SessionLocal() as session:
@@ -111,22 +149,23 @@ async def main(argv: list[str] | None = None) -> int:
                         "중단: 이 DB 에는 실데이터가 있습니다. 픽스처를 넣으면 섞입니다.\n"
                         "  --source live 로 돌리거나, 정말 섞으려면 --force 를 주세요."
                     )
+                    warnings.append("중단: 실데이터가 있는 DB 에 픽스처 적재 시도")
                     return 2
             if args.job in ("law_sync", "all"):
                 law_client = make_law_client(settings)
                 ranges = args.ef_yd or _fixture_ranges(settings) or default_law_ranges()
                 print(f"  ef_yd ranges: {ranges}")
-                _report("law_sync", await law_sync(session, law_client, ranges))
+                _report(reports, "law_sync", await law_sync(session, law_client, ranges))
 
             if args.job in ("bill_sync", "all"):
                 assembly_client = make_assembly_client(settings)
                 since = _bill_since(args.since, settings)
-                _report("bill_sync", await bill_sync(session, assembly_client, since))
+                _report(reports, "bill_sync", await bill_sync(session, assembly_client, since))
 
             # 주 1회 — 지난 의안의 가결·폐기 반영. 'all' 에는 넣지 않는다(호출 22회).
             if args.job == "bill_refresh":
                 assembly_client = make_assembly_client(settings)
-                _report("bill_refresh", await bill_refresh(session, assembly_client))
+                _report(reports, "bill_refresh", await bill_refresh(session, assembly_client))
 
             if args.job in ("ai_summary", "all"):
                 summarizer = make_summarizer(settings)
@@ -139,6 +178,7 @@ async def main(argv: list[str] | None = None) -> int:
                 )
                 print(f"  budget: 법령 {law_budget or '무제한'} / 법안 {bill_budget or '무제한'}")
                 _report(
+                    reports,
                     "ai_summary",
                     await ai_summary(
                         session,
@@ -152,6 +192,10 @@ async def main(argv: list[str] | None = None) -> int:
                         else date.today() - timedelta(days=BILL_SUMMARY_DAYS),
                     ),
                 )
+                usage_note = getattr(summarizer, "usage_note", lambda: None)()
+                if usage_note:
+                    reports[-1][1].notes.append(usage_note)
+                    print(f"  · {usage_note}")
 
             # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.
             if args.job in ("law_sync", "bill_sync", "bill_refresh", "ai_summary", "all"):
@@ -159,6 +203,8 @@ async def main(argv: list[str] | None = None) -> int:
 
                 if await trigger_revalidate(settings):
                     print("  · revalidate: 화면 캐시 무효화 완료")
+                elif settings.revalidate_secret:
+                    warnings.append("revalidate 실패 — 화면 캐시가 최대 1시간 늦게 갱신됨")
 
             # 채널 발송은 되돌릴 수 없으므로 'all' 에 넣지 않는다. 스케줄러가 따로 부른다.
             if args.job == "telegram_digest":
@@ -166,6 +212,7 @@ async def main(argv: list[str] | None = None) -> int:
                 from app.notify.telegram import get_telegram
 
                 _report(
+                    reports,
                     "telegram_digest",
                     await telegram_digest(session, get_telegram(settings), settings),
                 )
