@@ -112,7 +112,7 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 | 구성 | 위치 | 비고 |
 |---|---|---|
-| CI | `.github/workflows/ci.yml` | api(ruff · alembic upgrade+check · pytest, postgres 서비스) / web(tsc · build) / API 이미지 빌드 |
+| CI | `.github/workflows/ci.yml` | api(ruff · alembic upgrade+check · pytest, postgres 서비스) / web(tsc · build) / smoke(픽스처로 API · 웹 기동 → Playwright) / API 이미지 빌드 |
 | API 이미지 | `api/Dockerfile` | Cloud Run 서비스(uvicorn)와 Cloud Run Job(배치)이 같은 이미지. 배치는 command 만 덮어씀 |
 | 화면 캐시 무효화 | `web/app/api/revalidate` | 배치가 끝나면 `POST {SITE_URL}/api/revalidate` (헤더 `x-revalidate-secret`). `REVALIDATE_SECRET` 이 비면 건너뜀 |
 
@@ -188,7 +188,7 @@ uv run python -m app.ingest.run --job ai_summary --provider gemini,groq,openrout
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 129개
+cd api && uv run pytest        # 219개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -204,6 +204,18 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 - 모법-하위법령이 **법령명 정확 일치**로만 연결되는지, 하위법령 요약에 모법 맥락이 들어가는지
 - `raw_extra` 에 **인증키 박힌 링크가 저장되지 않는지**
 - 제안이유가 없으면 AI 요약을 **생성하지 않는지** (환각 방지)
+
+### 웹 스모크 (`web/e2e`)
+
+주요 화면 20개를 모바일(390px) · 데스크톱(1440px)으로 열어 **200 · 콘솔 에러 0 · 모바일 가로 넘침 없음**을 보고, sitemap · robots · 공유 이미지 응답도 확인합니다. CI 의 `smoke` 잡이 픽스처 데이터로 API 와 웹 프로덕션 빌드를 띄워 매번 돌립니다. 로컬에서는 빠른 시작대로 API · 웹을 띄운 뒤:
+
+```bash
+cd web
+pnpm exec playwright install chromium   # 처음 한 번 (설치된 크롬을 쓰려면 PW_CHANNEL=chrome)
+pnpm test:smoke                         # 다른 주소면 SMOKE_BASE_URL=http://localhost:3010
+```
+
+없는 법령 주소는 404 화면과 `noindex` 가 붙지만 상태 코드는 200 입니다 — 루트 `loading.tsx` 로 응답이 스트리밍되는 Next.js 동작입니다.
 
 ---
 
@@ -226,12 +238,6 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 ## 아직 안 된 것
 
 법제처·국회 API 는 실호출로 스펙을 확정했고(docs/03, 결과는 docs/08 6절), Gemini 무료 키로 요약 경로도 확인했습니다.
-
-### 코드 작업 (키 불필요)
-
-| 항목 | 메모 |
-|---|---|
-| 웹 스모크 테스트 | 주요 라우트 200 + 콘솔 에러 0 (CI) |
 
 ### 결제 · 키 발급 후
 

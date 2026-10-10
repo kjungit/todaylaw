@@ -66,6 +66,71 @@ jobs:
       - name: Build
         run: pnpm build
 
+  # 픽스처 데이터로 API · 웹(프로덕션 빌드)을 띄우고 주요 화면을 브라우저로 연다 (web/e2e).
+  smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: todaylaw
+          POSTGRES_PASSWORD: todaylaw
+          POSTGRES_DB: todaylaw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U todaylaw -d todaylaw"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw
+      DATA_SOURCE: fixture
+      AI_PROVIDER: stub
+      NEXT_PUBLIC_API_BASE: http://localhost:8000
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: API — 마이그레이션 · 픽스처 수집 · 기동
+        working-directory: api
+        run: |
+          uv sync --frozen
+          uv run alembic upgrade head
+          uv run python -m app.ingest.run --job all
+          nohup uv run uvicorn app.main:app --port 8000 > ../api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/api/health/sync > /dev/null && break; sleep 1; done
+          curl -sf localhost:8000/api/health/sync > /dev/null
+      - name: 웹 — 빌드 · 기동
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          nohup pnpm start > ../web.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:3000 > /dev/null && break; sleep 1; done
+      - name: 브라우저 설치
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: 스모크 테스트
+        working-directory: web
+        run: pnpm test:smoke
+      - name: 실패 시 서버 로그
+        if: failure()
+        run: tail -n 100 api.log web.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: web/test-results
+          retention-days: 7
+
   docker:
     runs-on: ubuntu-latest
     steps:

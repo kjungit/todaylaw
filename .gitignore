@@ -20,6 +20,10 @@ out/
 .turbo/
 *.tsbuildinfo
 
+# playwright
+test-results/
+playwright-report/
+
 # db volume
 postgres_data/
 
