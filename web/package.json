@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test:smoke": "playwright test",
     "gen:api": "openapi-typescript http://localhost:8000/openapi.json -o types/api.d.ts"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.0",
     "@types/diff": "^8.0.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",

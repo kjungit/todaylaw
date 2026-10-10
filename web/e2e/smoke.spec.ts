@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+
+/**
+ * 주요 화면이 200 으로 뜨고, 콘솔 에러 · 런타임 에러가 없고, 모바일 폭에서 가로로 넘치지 않는지.
+ * ID 는 api 픽스처(.fixtures) 기준 — 자동차관리법 901766, 국토교통부 1613000.
+ */
+const PAGES = [
+  "/",
+  "/?tab=bill",
+  "/date/2026-09-21",
+  "/law/901766",
+  "/law/901766/card",
+  "/bills",
+  "/bills?period=month",
+  "/bill/PRC_A2B6C0D1E2F3",
+  "/bill/PRC_D5E9F3G4H6I7", // 제안이유 없음 → ai=null
+  "/calendar",
+  "/dept",
+  "/dept/1613000",
+  "/search",
+  `/search?q=${encodeURIComponent("자동차")}`,
+  `/search?q=${encodeURIComponent("자동차")}&tab=law`,
+  "/keywords",
+  "/login",
+  "/about",
+  "/terms",
+  "/privacy",
+];
+
+/** 서버가 응답하는 파일 · 이미지. 브라우저로 그릴 필요는 없고 상태와 형식만 본다. */
+const FILES: [string, string][] = [
+  ["/sitemap.xml", "xml"],
+  ["/robots.txt", "text/plain"],
+  ["/api/og?type=law&id=901766", "image/png"],
+  ["/api/card?type=law&id=901766", "image/png"],
+];
+
+for (const path of PAGES) {
+  test(`page ${path}`, async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("pageerror", (err) => errors.push(err.message));
+
+    const res = await page.goto(path, { waitUntil: "networkidle" });
+    expect(res?.status(), "HTTP 상태").toBe(200);
+    await expect(page.locator("main")).toBeVisible();
+    expect(errors, "콘솔 에러").toEqual([]);
+
+    if (info.project.name === "mobile") {
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, "가로 넘침(px)").toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+test("데이터가 실제로 보인다", async ({ page }) => {
+  await page.goto("/law/901766");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByText("자동차관리법").first()).toBeVisible();
+
+  await page.goto(`/search?q=${encodeURIComponent("자동차 관리법")}`);
+  await expect(page.getByRole("tab", { name: /법령 3/ })).toBeVisible();
+});
+
+/**
+ * 루트 loading.tsx 때문에 응답이 스트리밍으로 먼저 나가서, notFound() 가 불려도 상태 코드는 200 이다
+ * (Next.js 동작). 대신 404 화면과 noindex 가 붙는지 본다 — 검색엔진에는 이걸로 충분하다.
+ */
+test("없는 법령은 404 화면 + noindex", async ({ page }) => {
+  await page.goto("/law/does-not-exist");
+  await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
+  await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+});
+
+for (const [path, type] of FILES) {
+  test(`file ${path}`, async ({ request }, info) => {
+    test.skip(info.project.name !== "mobile", "뷰포트와 무관 — 한 번만");
+    const res = await request.get(path);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain(type);
+  });
+}
