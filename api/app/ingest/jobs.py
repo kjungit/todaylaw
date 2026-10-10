@@ -235,6 +235,8 @@ async def old_and_new_index(
 ) -> dict[_OldAndNewKey, OldAndNewEntry]:
     """[3] 같은 efYd 범위로 신구법 목록을 받아 (법령ID, 공포번호) 로 색인한다.
 
+    주의: 신구법 **목록**에는 이미 시행된(현행) 개정만 있다. 시행예정 범위로 부르면 0건이다
+    (2026-10-10 실호출 확인). 시행예정분은 `_build_all_diffs` 가 법령일련번호로 본문을 바로 부른다.
     실패해도 배치는 계속한다 — 비교표 없이 개정문 원문 폴백으로 간다.
     """
     index: dict[_OldAndNewKey, OldAndNewEntry] = {}
@@ -273,14 +275,21 @@ async def _build_all_diffs(
     stats: dict[str, int] = {}
     for version in rows.scalars():
         entry = index.get((version.law_id, version.promulgation_no or ""))
+        # 목록에 없으면(시행예정분은 늘 없다) 법령일련번호로 바로 부른다.
+        # 신구법 본문의 MST 가 법령일련번호와 같다.
+        # 시행예정 샘플 20건 중 17건이 이 경로로 비교표를 받았다 (빠진 3건은 제정 · 타법개정).
+        seq = entry.seq if entry is not None else version.serial_no
         source = "none"
         try:
             detail = None
-            if entry is not None:
-                detail = parse_old_and_new_detail(await client.old_and_new_detail(entry.seq))
+            if seq:
+                try:
+                    detail = parse_old_and_new_detail(await client.old_and_new_detail(seq))
+                except FileNotFoundError:
+                    detail = None  # 픽스처 모드 — 그 일련번호의 신구법 파일이 없다
             async with session.begin_nested():
                 if detail is not None and detail.exists:
-                    await repo.replace_diffs_from_api(session, version, entry.seq, detail.articles)
+                    await repo.replace_diffs_from_api(session, version, seq, detail.articles)
                     source = DiffSource.api.value
                 if source == "none" and touched[version.id]:
                     await repo.replace_diffs_from_raw(session, version, touched[version.id])
@@ -288,7 +297,7 @@ async def _build_all_diffs(
         except Exception as exc:  # noqa: BLE001 — 해당 건만 격리
             result.failed += 1
             log.warning("비교표 실패 %s: %s", version.law_id, exc)
-            await _isolate(session, "law_api", version.law_id, {"seq": entry and entry.seq}, exc)
+            await _isolate(session, "law_api", version.law_id, {"seq": seq}, exc)
             source = "failed"
         stats[source] = stats.get(source, 0) + 1
     return stats

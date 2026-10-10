@@ -444,3 +444,46 @@ async def test_new_prompt_version_replaces_old_summary(ingested):
         )
     ).all()
     assert len(versions) == 1 and versions[0][1] == 1
+
+
+class _UpcomingOnlyClient(FixtureLawClient):
+    """신구법 목록이 비어 있는 실제 상황 — 시행예정분은 목록에 없다.
+
+    본문은 법령일련번호(MST)로만 열린다. 픽스처 파일은 신구법일련번호로 저장돼 있어
+    (법령ID, 공포번호) 로 일련번호 → 파일을 다시 잇는다.
+    """
+
+    def __init__(self, base_dir, serial_to_seq):
+        super().__init__(base_dir)
+        self.serial_to_seq = serial_to_seq
+        self.asked: list[str] = []
+
+    async def old_and_new_search(self, ef_yd, page=1, display=100):
+        return {"OldAndNewLawSearch": {"totalCnt": "0", "oldAndNew": []}}
+
+    async def old_and_new_detail(self, seq):
+        self.asked.append(seq)
+        return await super().old_and_new_detail(self.serial_to_seq.get(seq, seq))
+
+
+async def test_diffs_fetched_by_serial_when_list_is_empty(session, fixtures_dir):
+    from app.parsers.law_list import parse_law_search
+    from app.parsers.old_and_new import parse_old_and_new_search
+
+    base = FixtureLawClient(fixtures_dir)
+    seq_by_key = {
+        (e.law_id, e.promulgation_no): e.seq
+        for e in parse_old_and_new_search(await base.old_and_new_search("20260901~20260930"))
+    }
+    serial_to_seq = {
+        r.serial_no: seq_by_key[(r.law_id, r.promulgation_no)]
+        for r in parse_law_search(await base.search("20260901~20260930"))
+        if (r.law_id, r.promulgation_no) in seq_by_key
+    }
+    client = _UpcomingOnlyClient(fixtures_dir, serial_to_seq)
+    await law_sync(session, client, RANGES)
+
+    diffs = await _diffs_of(session, "901766", date(2026, 9, 21))
+    assert {d.article_no for d in diffs} == {"제43조제2항", "제43조의2", "제44조"}
+    assert all(d.source is DiffSource.api for d in diffs)
+    assert "963184" in client.asked  # 자동차관리법 2026-09-21 버전의 법령일련번호

@@ -14,6 +14,14 @@ def test_public_url_has_no_auth_key():
     assert url.startswith("https://www.law.go.kr/법령/")
 
 
+def test_version_url_points_to_promulgation():
+    from datetime import date
+
+    url = build_public_law_url("대한민국재향경찰회법", "21670", date(2026, 5, 19))
+    assert url.endswith("/(21670,20260519)")
+    assert "(" not in build_public_law_url("자동차관리법", None, None)
+
+
 def test_parsed_rows_never_expose_the_raw_link(fixtures_dir):
     payload = json.loads((fixtures_dir / "law_search_202609.json").read_text(encoding="utf-8"))
     rows = parse_law_search(payload)

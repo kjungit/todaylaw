@@ -28,6 +28,7 @@ from app.models import (
 from app.models.enums import DiffSource, ItemType
 from app.parsers.amendment import is_boilerplate
 from app.parsers.assembly import bill_names_for_law, bill_target
+from app.parsers.law_list import build_public_law_url
 from app.schemas.items import (
     AIFields,
     BillDetail,
@@ -101,7 +102,9 @@ def _to_law_item(version: LawVersion, law: Law, summary, counts) -> LawItem:
             promulgation_date=version.promulgation_date,
             expiry_date=version.expiry_date,
             is_current=version.is_current,
-            source_url=law.detail_url,
+            source_url=build_public_law_url(
+                law.name, version.promulgation_no, version.promulgation_date
+            ),
         ),
         ai=_ai_fields(summary),
         reactions=_counts(counts),

@@ -174,6 +174,7 @@ uv run python -m app.tools.coverage --source live                    # 검증 2 
 uv run python -m app.tools.coverage --source live --compare-targets  #        target=law vs eflaw
 uv run python -m app.tools.hierarchy --source live                   # 검증 2-1 모법 매칭 · 같은 날/다른 날
 uv run python -m app.tools.backfill --source live                    # 검증 4 백필 호출량 · 소요일
+uv run python -m app.tools.source_check --source live --sample 40      # 검증 5 원본 대조 (본문 · 비교표 · 원문 링크 · 의안 페이지)
 uv run python -m app.tools.summary_review --provider gemini --out review.md  # 검증 3 요약 검수표
 uv run python -m app.ingest.run --job ai_summary --provider gemini \
   --law-budget 15 --bill-budget 5                                    # 무료 티어: 중요한 것부터

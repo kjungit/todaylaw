@@ -44,13 +44,21 @@ class ParsedLawRow:
     raw_extra: dict[str, Any] | None = None
 
 
-def build_public_law_url(name: str) -> str:
+def build_public_law_url(
+    name: str, promulgation_no: str | None = None, promulgation_date: date | None = None
+) -> str:
     """사용자에게 노출할 원문 링크.
 
     함정 2 대응: 응답의 `법령상세링크` 에는 `OC=test` 처럼 **인증키가 그대로 박혀** 나온다.
     그대로 노출하면 키가 유출되므로 쓰지 않고, 법령명 기반 한글주소로 재구성한다.
+
+    공포번호 · 공포일자가 있으면 그 개정 버전을 가리키는 한글주소 `/법령/이름/(공포번호,공포일자)`.
+    이름만 쓰면 '현행'으로 가서, 시행 전 개정은 오류 페이지가 뜨기도 한다 (2026-10-10 원본 대조).
     """
-    return f"{LAW_PORTAL}/법령/{quote(name.strip(), safe='')}"
+    url = f"{LAW_PORTAL}/법령/{quote(name.strip(), safe='')}"
+    if promulgation_no and promulgation_date:
+        url += f"/({promulgation_no},{promulgation_date:%Y%m%d})"
+    return url
 
 
 def parse_revision_type(value: object) -> RevisionType | None:
