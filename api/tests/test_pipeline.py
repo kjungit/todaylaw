@@ -487,3 +487,50 @@ async def test_diffs_fetched_by_serial_when_list_is_empty(session, fixtures_dir)
     assert {d.article_no for d in diffs} == {"제43조제2항", "제43조의2", "제44조"}
     assert all(d.source is DiffSource.api for d in diffs)
     assert "963184" in client.asked  # 자동차관리법 2026-09-21 버전의 법령일련번호
+
+
+class _ArticleDatesClient(FixtureLawClient):
+    """자동차관리법 2026-09-21 공포의 제44조만 나중에 시행되는 경우."""
+
+    async def detail(self, mst):
+        payload = await super().detail(mst)
+        if mst == "963184":
+            payload["법령"]["기본정보"]["조문시행일자문자열"] = "20270101:제44조"
+        return payload
+
+
+async def test_diffs_keep_only_articles_effective_that_day(session, fixtures_dir):
+    result = await law_sync(session, _ArticleDatesClient(fixtures_dir), RANGES)
+
+    diffs = await _diffs_of(session, "901766", date(2026, 9, 21))
+    assert {d.article_no for d in diffs} == {"제43조제2항", "제43조의2"}
+    assert any("'trimmed': 1" in note for note in result.notes)
+
+
+class _SameDayClient(FixtureLawClient):
+    """같은 날 시행되는 자동차관리법 공포가 하나 더 있는 경우 (실데이터 시행일의 4%)."""
+
+    EXTRA = "963185"
+
+    async def search(self, ef_yd, page=1, display=100):
+        payload = await super().search(ef_yd, page, display)
+        rows = payload["LawSearch"]["law"]
+        for row in list(rows):
+            if row.get("법령일련번호") == "963184":
+                rows.append({**row, "법령일련번호": self.EXTRA, "공포번호": "20999"})
+        return payload
+
+    async def detail(self, mst):
+        return await super().detail("963184" if mst == self.EXTRA else mst)
+
+    async def old_and_new_detail(self, seq):
+        return await super().old_and_new_detail("900600" if seq == self.EXTRA else seq)
+
+
+async def test_same_day_promulgations_are_merged(session, fixtures_dir):
+    await law_sync(session, _SameDayClient(fixtures_dir), RANGES)
+
+    diffs = await _diffs_of(session, "901766", date(2026, 9, 21))
+    seqs = [d.old_and_new_seq for d in diffs]
+    assert seqs[0] == "900184" and seqs[-1] == _SameDayClient.EXTRA
+    assert [d.ordering for d in diffs] == list(range(len(diffs)))

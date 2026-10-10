@@ -4,12 +4,13 @@
 
 수집이 쓰는 경로와 **다른 경로**로 같은 사실을 다시 받아 맞춰 본다.
 
-법령 (샘플 1건당 호출 1~3회)
+법령 (샘플 1건당 호출 2~4회)
   · 목록(lawSearch eflaw) 값 ↔ 그 시행일 기준 본문(lawService eflaw + efYd) 기본정보
     법령명 · 공포일자 · 공포번호 · 제개정구분 · 소관부처코드 · 시행일자
   · 시행일이 다르면 본문 `조문시행일자문자열` 에서 그 날짜를 찾는다 → '조문별 시행'
     (공포 일부 조항만 나중에 시행되는 경우. 비교표는 공포 전체라 그날 바뀌는 범위보다 넓다)
-  · 비교표(oldAndNew)의 '개정 후' 문장이 본문 조문에 실제로 있는지.
+  · 비교표(oldAndNew)의 '개정 후' 문장이 본문 조문에 실제로 있는지. 수집처럼 그 시행일
+    조항만 남긴 뒤 본다 (조문별 시행일은 target=law 본문 — 호출 1회 더)
     수집과 같은 경로 — 목록에 없으면 법령일련번호로 부른다(시행예정분은 목록에 없다)
   · 화면의 원문 링크(공포번호 한글주소)가 열리고 법령명이 보이는지
 
@@ -35,14 +36,13 @@ from app.ingest.factory import make_assembly_client, make_law_client
 from app.ingest.jobs import JobResult, old_and_new_index
 from app.parsers.assembly import parse_bill_list
 from app.parsers.common import clean, parse_date
+from app.parsers.effective import effective_on, parse_article_dates
 from app.parsers.law_article import parse_law_body
 from app.parsers.law_list import ParsedLawRow, build_public_law_url, parse_revision_type
 from app.parsers.old_and_new import parse_old_and_new_detail
 from app.tools._cli import base_parser, default_ef_yd, fetch_rows, pct, settings_from
 
 _SPACE = re.compile(r"\s+")
-# "20270901:제42조20280101:제36조제1항,…" — 날짜 묶음이 구분자 없이 이어 붙어 온다
-_ARTICLE_DATES = re.compile(r"(\d{8}):(.*?)(?=\d{8}:|$)")
 # 개정 표시(<개정 2026.2.19>, <신 설> …). 본문 · 비교표 어느 쪽에 붙을지 일정하지 않다
 _MARK = re.compile(r"<[^<>]{0,40}>")
 # 비교표는 둥근 따옴표, 본문은 곧은 따옴표를 쓴다
@@ -61,6 +61,7 @@ class LawCheck:
     mismatches: list[str] = field(default_factory=list)
     article_effective: str | None = None  # 조문별 시행이면 그 조항
     diff_rows: int = 0
+    diff_trimmed: int = 0  # 그 시행일 조항이 아니라서 뺀 비교표 행
     diff_found: int = 0
     diff_missing: list[str] = field(default_factory=list)
     link_ok: bool | None = None
@@ -101,19 +102,11 @@ def compare_basic(row: ParsedLawRow, basic: dict[str, Any]) -> tuple[list[str], 
         if listed != detailed:
             mismatches.append(f"{label} 목록={listed} 본문={detailed}")
 
-    article_effective = None
     body_effective = parse_date(basic.get("시행일자"))
     if body_effective != row.effective_date:
         mismatches.append(f"시행일자 목록={row.effective_date} 본문={body_effective}")
-    wanted = f"{row.effective_date:%Y%m%d}"
-    spans = [
-        articles.strip(" ,")
-        for day, articles in _ARTICLE_DATES.findall(clean(basic.get("조문시행일자문자열")) or "")
-        if day == wanted
-    ]
-    if spans:
-        article_effective = ", ".join(spans)
-    return mismatches, article_effective
+    spans = parse_article_dates(basic.get("조문시행일자문자열")).get(row.effective_date)
+    return mismatches, ",".join(spans) if spans else None
 
 
 def diff_presence(after_texts: list[str], body_text: str) -> tuple[int, list[str]]:
@@ -180,7 +173,11 @@ async def check_laws(
                 except FileNotFoundError:
                     detail = None
             if seq and detail is not None:
-                afters = [a.after for a in detail.articles if a.after]
+                # 수집과 같이 그 시행일 조항만 — 조문별 시행일은 공포 기준 본문(target=law)에 있다
+                schedule = parse_law_body(await client.detail(row.serial_no or "")).schedule
+                kept = effective_on(detail.articles, row.effective_date, schedule)
+                check.diff_trimmed = len(detail.articles) - len(kept)
+                afters = [a.after for a in kept if a.after]
                 body = "\n".join(a.content for a in parse_law_body(payload).articles)
                 check.diff_rows = len(afters)
                 check.diff_found, check.diff_missing = diff_presence(afters, body)
@@ -239,6 +236,8 @@ def render(report: SourceReport) -> str:
         f" ({pct(len(by_article), len(ok))})",
         f"- 비교표 '개정 후' 문장이 본문에 있음: {found}/{rows} ({pct(found, rows)}),"
         f" 비교표 있는 법령 {len(with_diff)}건",
+        f"- 그 시행일 조항이 아니라서 뺀 비교표 행: {sum(c.diff_trimmed for c in ok)}행"
+        f" ({sum(1 for c in ok if c.diff_trimmed)}건)",
         f"- 원문 링크 열림 + 법령명 보임: {sum(c.link_ok for c in links)}/{len(links)}",
     ]
     if bills:

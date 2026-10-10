@@ -17,6 +17,7 @@ from datetime import date
 from typing import Any
 
 from app.parsers.common import as_list, clean, parse_date
+from app.parsers.effective import ArticleSchedule, parse_article_dates
 
 # (하위 노드 키, 내용 키) — 항 → 호 → 목 순으로 재귀한다.
 _NESTED = (("항", "항내용"), ("호", "호내용"), ("목", "목내용"))
@@ -40,6 +41,8 @@ class ParsedLawBody:
     articles: list[ParsedArticle] = field(default_factory=list)
     # 개정문 원문 줄 목록. 없는 법령도 많다(제정법 등).
     amendment_lines: list[str] = field(default_factory=list)
+    # 조문별 시행일. 비교표를 그 시행일 조항으로 좁히는 데 쓴다 (`parsers/effective.py`).
+    schedule: ArticleSchedule = field(default_factory=lambda: ArticleSchedule(main=None))
 
 
 def _flatten_node(node: dict[str, Any], depth: int = 0) -> list[str]:
@@ -107,6 +110,10 @@ def parse_law_body(payload: dict[str, Any]) -> ParsedLawBody:
         effective_date=parse_date(basic.get("시행일자")),
         articles=articles,
         amendment_lines=amendment_lines,
+        schedule=ArticleSchedule(
+            main=parse_date(basic.get("시행일자")),
+            exceptions=parse_article_dates(basic.get("조문시행일자문자열")),
+        ),
     )
 
 

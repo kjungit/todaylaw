@@ -122,12 +122,12 @@ async def backfill_expiry_dates(session: AsyncSession, law_id: str) -> int:
 async def replace_diffs_from_api(
     session: AsyncSession,
     version: LawVersion,
-    seq: str,
-    articles: list[OldAndNewArticle],
+    parts: list[tuple[str, list[OldAndNewArticle]]],
 ) -> list[ArticleDiff]:
     """신구법 API 결과로 비교표를 교체한다 (source='api').
 
     개정 전/후 조문을 법제처가 직접 주므로 그대로 옮긴다 — 이 서비스의 시그니처.
+    `parts` 는 (신구법일련번호, 행들) — 같은 날 시행되는 공포가 여럿이면 여러 개다.
     버전 단위 전량 교체라 재실행해도 결과가 같다(멱등).
     """
     await session.execute(delete(ArticleDiff).where(ArticleDiff.law_version_id == version.id))
@@ -143,7 +143,9 @@ async def replace_diffs_from_api(
             source=DiffSource.api,
             ordering=ordering,
         )
-        for ordering, article in enumerate(articles)
+        for ordering, (seq, article) in enumerate(
+            (seq, article) for seq, articles in parts for article in articles
+        )
     ]
     session.add_all(diffs)
     await session.flush()
