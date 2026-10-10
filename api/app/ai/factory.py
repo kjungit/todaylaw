@@ -14,6 +14,10 @@ def make_summarizer(settings: Settings | None = None) -> Summarizer:
         from app.ai.gemini import GeminiSummarizer
 
         return GeminiSummarizer(settings)
+    if settings.ai_provider in ("groq", "openrouter"):
+        from app.ai.openai_compat import OpenAICompatSummarizer
+
+        return OpenAICompatSummarizer(settings.ai_provider, settings)
     from app.ai.stub import StubSummarizer
 
     return StubSummarizer()
@@ -30,4 +34,8 @@ def summarizer_meta(settings: Settings | None = None) -> tuple[str, str]:
 
     if settings.ai_provider == "gemini":
         return PROMPT_VERSION, settings.gemini_model
+    if settings.ai_provider in ("groq", "openrouter"):
+        from app.ai.openai_compat import provider_credentials
+
+        return PROMPT_VERSION, provider_credentials(settings, settings.ai_provider)[1]
     return PROMPT_VERSION, settings.anthropic_model

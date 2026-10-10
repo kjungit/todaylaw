@@ -51,7 +51,7 @@ web/          Next.js 15 App Router (TypeScript)
 | `app/models/` | SQLAlchemy 2.0 — **DB 스키마의 진실 소스** |
 | `app/parsers/` | 법제처 목록·본문·**신구법** · 개정문 · 국회 응답 껍데기 |
 | `app/ingest/` | 소스 어댑터(fixture/live) + 적재 + 배치 잡 |
-| `app/ai/` | 요약기 인터페이스 + 스텁 + Gemini·Claude 구현 |
+| `app/ai/` | 요약기 인터페이스 + 스텁 + Gemini·Claude·OpenAI 호환(Groq·OpenRouter) 구현 |
 | `app/routers/` | 조회 API |
 | `alembic/` | 마이그레이션 |
 
@@ -78,7 +78,7 @@ web/          Next.js 15 App Router (TypeScript)
 | 변수 | 기본값 | 다른 값 | 필요한 키 |
 |---|---|---|---|
 | `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
-| `AI_PROVIDER` | `stub` | `gemini` / `claude` | `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` |
+| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude` | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` |
 
 전체 조문은 어디에도 저장하지 않습니다. 비교표에 쓰는 **바뀐 조문만** `law_article_diffs` 에 남고,
 API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Supabase 무료 500MB 대응).
@@ -172,6 +172,7 @@ uv run python -m app.tools.backfill --source live                    # 검증 4 
 uv run python -m app.tools.summary_review --provider gemini --out review.md  # 검증 3 요약 검수표
 uv run python -m app.ingest.run --job ai_summary --provider gemini \
   --law-budget 15 --bill-budget 5                                    # 무료 티어: 중요한 것부터
+uv run python -m app.ingest.run --job ai_summary --provider groq    # Gemini 한도 소진 뒤 이어서
 ```
 
 범위는 `--ef-yd 20261001~20270930` 으로 바꿀 수 있습니다(기본: 오늘~1년 후 시행예정).
