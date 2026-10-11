@@ -524,7 +524,8 @@ class _SameDayClient(FixtureLawClient):
         return await super().detail("963184" if mst == self.EXTRA else mst)
 
     async def old_and_new_detail(self, seq):
-        return await super().old_and_new_detail("900600" if seq == self.EXTRA else seq)
+        # 두 번째 공포도 같은 비교표 — 조항 라벨이 전부 겹친다 (실데이터 약사법 2026-11-12)
+        return await super().old_and_new_detail("900184" if seq == self.EXTRA else seq)
 
 
 async def test_same_day_promulgations_are_merged(session, fixtures_dir):
@@ -534,3 +535,5 @@ async def test_same_day_promulgations_are_merged(session, fixtures_dir):
     seqs = [d.old_and_new_seq for d in diffs]
     assert seqs[0] == "900184" and seqs[-1] == _SameDayClient.EXTRA
     assert [d.ordering for d in diffs] == list(range(len(diffs)))
+    labels = [d.article_no for d in diffs]
+    assert len(set(labels)) == len(labels) and "제44조 (2)" in labels

@@ -131,22 +131,29 @@ async def replace_diffs_from_api(
     버전 단위 전량 교체라 재실행해도 결과가 같다(멱등).
     """
     await session.execute(delete(ArticleDiff).where(ArticleDiff.law_version_id == version.id))
-    diffs = [
-        ArticleDiff(
-            law_version_id=version.id,
-            article_no=article.label,
-            article_title=article.title,
-            before_text=article.before,
-            after_text=article.after,
-            change_type=article.change_type,
-            old_and_new_seq=seq,
-            source=DiffSource.api,
-            ordering=ordering,
-        )
-        for ordering, (seq, article) in enumerate(
-            (seq, article) for seq, articles in parts for article in articles
-        )
-    ]
+    diffs: list[ArticleDiff] = []
+    labels: set[str] = set()
+    for seq, articles in parts:
+        for article in articles:
+            # 공포가 여럿이면 같은 조항이 두 공포에 다 나올 수 있다 — (버전, 조항) 은 유일해야 한다
+            label, n = article.label, 1
+            while label in labels:
+                n += 1
+                label = f"{article.label} ({n})"
+            labels.add(label)
+            diffs.append(
+                ArticleDiff(
+                    law_version_id=version.id,
+                    article_no=label,
+                    article_title=article.title,
+                    before_text=article.before,
+                    after_text=article.after,
+                    change_type=article.change_type,
+                    old_and_new_seq=seq,
+                    source=DiffSource.api,
+                    ordering=len(diffs),
+                )
+            )
     session.add_all(diffs)
     await session.flush()
     return diffs
