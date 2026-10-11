@@ -4,16 +4,17 @@ import Link from "next/link";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { ChangePreview } from "@/components/feed/ChangePreview";
 import { PostActions } from "@/components/feed/PostActions";
+import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { initials, shortDept } from "@/lib/avatar";
 import { lawWhen } from "@/lib/format";
-import { partyColor } from "@/lib/party";
 import { billShare, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawBundle, LawItem } from "@/lib/types";
 
 /**
  * 피드 게시물 골격 (Post 보드).
  *   [아바타 40]  작성자 · 종류 · 언제
+ *                [정당 칩] (의원 발의만)
  *                쉬운 제목 16/700
  *                요약 15
  *                [정식명칭 칩]
@@ -22,6 +23,7 @@ import type { BillItem, LawBundle, LawItem } from "@/lib/types";
 function PostShell({
   avatar,
   meta,
+  badge,
   href,
   title,
   body,
@@ -31,6 +33,7 @@ function PostShell({
 }: {
   avatar: React.ReactNode;
   meta: React.ReactNode;
+  badge?: React.ReactNode;
   href: string;
   title: string;
   body?: React.ReactNode;
@@ -44,6 +47,7 @@ function PostShell({
         {avatar}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-1 text-[14px]">{meta}</div>
+          {badge}
           <Link href={href} className="group flex flex-col gap-1">
             <span className="text-[16px] font-bold leading-[1.4] tracking-[-0.01em] group-hover:underline">
               {title}
@@ -164,18 +168,12 @@ export function BillPost({ item }: { item: BillItem }) {
   return (
     <PostShell
       avatar={
-        <span className="relative h-10 shrink-0 self-start">
+        <span className="h-10 shrink-0 self-start">
           <InitialAvatar text={lead ? lead.name.slice(0, 1) : who.slice(0, 2)} />
-          {lead?.party && (
-            <span
-              className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-bg"
-              style={{ backgroundColor: partyColor(lead.party) }}
-              title={lead.party}
-            />
-          )}
         </span>
       }
       meta={<Meta who={who} rest={stage} />}
+      badge={lead?.party && <PartyBadge party={lead.party} />}
       href={href}
       title={title}
       body={

@@ -11,6 +11,7 @@ import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
+import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { apiSafe } from "@/lib/api";
@@ -113,11 +114,9 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
               {author}
               {co.length > 0 && <span className="font-medium text-muted"> 외 {co.length}인</span>}
             </span>
-            <span className="flex items-center gap-1.5 text-[13px] text-muted">
-              {primary?.party && (
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: partyColor(primary.party) }} aria-hidden />
-              )}
-              {[primary?.party, primary ? "대표발의" : fact.proposer_kind].filter(Boolean).join(" · ")}
+            <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+              {primary?.party && <PartyBadge party={primary.party} />}
+              <span className="shrink-0">{primary ? "대표발의" : fact.proposer_kind}</span>
             </span>
           </span>
           <span className="shrink-0 rounded-full border border-point px-2.5 py-[3px] text-[12px] font-bold text-point">

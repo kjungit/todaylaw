@@ -11,11 +11,11 @@ import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
+import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { billStatusView, formatDot, formatFull, formatSlash, lawBadge, todayIso } from "@/lib/format";
-import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
 import { lawShare } from "@/lib/share-paths";
 import { SITE_URL, jsonLd } from "@/lib/site";
@@ -288,12 +288,12 @@ function BillRow({ item }: { item: BillItem }) {
       href={`/bill/${fact.bill_id}`}
       className="flex flex-col gap-0.5 border-b border-border px-3.5 py-3 last:border-b-0 hover:bg-sunken/60"
     >
-      <span className="flex items-center gap-1.5 text-[13px] text-muted">
-        {lead?.party && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: partyColor(lead.party) }} aria-hidden />}
-        <b className="font-bold text-text">{who}</b>
-        <span>· {formatDot(fact.propose_date)}</span>
+      <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+        <b className="truncate font-bold text-text">{who}</b>
+        <span className="shrink-0">· {formatDot(fact.propose_date)}</span>
         <span className="ml-auto shrink-0">{billStatusView(fact.status).label}</span>
       </span>
+      {lead?.party && <PartyBadge party={lead.party} />}
       <span className="line-clamp-2 text-[15px] font-semibold">
         {item.ai?.one_liner ?? item.reason_preview ?? fact.official_name}
       </span>
