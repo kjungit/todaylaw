@@ -1,6 +1,7 @@
 import { BillSteps, KeywordPromo } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
+import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { BillPost } from "@/components/feed/Post";
 import { StickyBar } from "@/components/feed/Rows";
 import { SiteFooter } from "@/components/feed/SiteFooter";
@@ -8,7 +9,7 @@ import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, formatMonthDay, todayIso } from "@/lib/format";
 import { BILL_PERIODS, periodLabel, type BillPeriod } from "@/lib/periods";
-import type { BillItem, DateGroup } from "@/lib/types";
+import type { BillCounts, BillItem, DateGroup } from "@/lib/types";
 
 export const revalidate = 3600;
 export const metadata = { title: "발의 법안" };
@@ -20,19 +21,36 @@ const TAB_LABEL: Record<BillPeriod, string> = { today: "최근", week: "이번�
 export default async function BillsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string }>;
+  searchParams: Promise<{ period?: string; page?: string }>;
 }) {
   const params = await searchParams;
+  const page = pageOf(params.page);
+  const slice = `offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
   const period: BillPeriod = BILL_PERIODS.some((p) => p.value === params.period)
     ? (params.period as BillPeriod)
     : "today";
   const today = todayIso();
 
-  const groups =
+  // PAGE_SIZE 건씩 받는다 — 한 달이면 700건이 넘는다. 전체 건수는 따로(counts) 받는다.
+  const [groups, counts] = await Promise.all([
     period === "today"
-      ? await apiSafe<DateGroup | null>(`/api/bills/latest`, null).then((g) => (g ? [g] : []))
-      : await apiSafe<DateGroup[]>(`/api/bills/grouped?period=${period}`, []);
-  const total = groups.reduce((n, g) => n + g.count, 0);
+      ? apiSafe<DateGroup | null>(`/api/bills/latest?${slice}`, null).then((g) => (g ? [g] : []))
+      : apiSafe<DateGroup[]>(`/api/bills/grouped?period=${period}&${slice}`, []),
+    period === "today" ? null : apiSafe<BillCounts | null>(`/api/bills/counts`, null),
+  ]);
+  const total =
+    period === "today"
+      ? (groups[0]?.count ?? 0)
+      : period === "week"
+        ? (counts?.week ?? 0)
+        : (counts?.month ?? 0);
+  const pageHref = (n: number) => {
+    const q = new URLSearchParams();
+    if (period !== "today") q.set("period", period);
+    if (n > 1) q.set("page", String(n));
+    const s = q.toString();
+    return s ? `/bills?${s}` : "/bills";
+  };
   const subtitle =
     period === "today" ? (groups[0] ? `${formatMonthDay(groups[0].date)} 발의` : "최근 발의") : periodLabel(period, today);
 
@@ -73,6 +91,7 @@ export default async function BillsPage({
           </section>
         ))
       )}
+      <Pager page={page} total={total} href={pageHref} />
       <SiteFooter source="bill" />
     </Columns>
   );

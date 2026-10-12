@@ -35,7 +35,8 @@ export interface paths {
          * Day
          * @description 하루치 시행 목록 — 홈의 주 표현.
          *
-         *     법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령과 직제 규정은 `folded` 로 접는다.
+         *     법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령은 답글(`children`), 타법개정과
+         *     직제 규정은 묶음(`bundles`)으로 접는다. `total` 은 자르기 전 전체 건수다.
          */
         get: operations["day_api_laws_day_get"];
         put?: never;
@@ -95,7 +96,8 @@ export interface paths {
          * @description 날짜별로 묶은 목록.
          *
          *     시행일은 매월 1일에 몰리는 경향이 강해서 히트맵만으로는 정보량이 부족하다.
-         *     날짜별 리스트를 주(主) 표현으로 쓰기 위한 엔드포인트다.
+         *     날짜별 리스트를 주(主) 표현으로 쓰기 위한 엔드포인트다. 캘린더처럼 날짜마다 몇 건만
+         *     보여 주는 화면은 `per_day` 로 자른다 — 한 달 전체(1일에만 수백 건)를 받을 필요가 없다.
          */
         get: operations["effective_grouped_api_laws_effective_grouped_get"];
         put?: never;
@@ -204,7 +206,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Proposed Grouped */
+        /**
+         * Proposed Grouped
+         * @description 발의일별 묶음 (최신 날짜 먼저). `count` 는 잘라도 그날 전체 건수다.
+         */
         get: operations["proposed_grouped_api_bills_grouped_get"];
         put?: never;
         post?: never;
@@ -320,6 +325,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/upcoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Upcoming Days
+         * @description 곧 시행 — 가까운 시행일 `limit` 개와 그날 대표 1건 (피드 첫 게시물과 같은 기준).
+         *
+         *     위젯이 날짜마다 하루치 목록을 통째로 받던 것을 대신한다.
+         */
+        get: operations["upcoming_days_api_calendar_upcoming_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar/{year}/{month}": {
         parameters: {
             query?: never;
@@ -366,6 +393,29 @@ export interface paths {
          * @description 띄어쓰기는 무시한다. 정확히 일치 → 앞부분 일치 → 포함 순, 같으면 최근 날짜 순.
          */
         get: operations["search_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sitemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sitemap
+         * @description 검색엔진 사이트맵 재료 — 주소만. 목록 API 로 전체 항목을 받던 것을 대신한다.
+         *
+         *     법령은 `law_id` 당 한 줄 (기간 안 버전이 여럿이면 가장 늦은 시행일). 예전에는 버전마다
+         *     한 줄이라 같은 주소가 겹쳤다.
+         */
+        get: operations["sitemap_api_sitemap_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -450,20 +500,37 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * AIFields
+         * AIBrief
          * @description AI가 생성한 것. 전부 면책 표기 대상.
+         *
+         *     목록용이라 쉬운 이름과 한 줄만 싣는다. 해설 본문(`summary`)은 수백 자라 목록에 실으면
+         *     하루 수백 건이 몰리는 날 응답이 MB 단위가 된다 — 상세(`AIFields`)에만.
+         */
+        AIBrief: {
+            /** Easy Name */
+            easy_name: string;
+            /** One Liner */
+            one_liner: string;
+            /** Model */
+            model: string;
+            /** Prompt Version */
+            prompt_version: string;
+        };
+        /**
+         * AIFields
+         * @description 상세용 — 해설 본문까지.
          */
         AIFields: {
             /** Easy Name */
             easy_name: string;
             /** One Liner */
             one_liner: string;
-            /** Summary */
-            summary: string;
             /** Model */
             model: string;
             /** Prompt Version */
             prompt_version: string;
+            /** Summary */
+            summary: string;
         };
         /** BillCounts */
         BillCounts: {
@@ -548,7 +615,7 @@ export interface components {
             /** @default bill */
             type: components["schemas"]["ItemType"];
             fact: components["schemas"]["BillFact"];
-            ai?: components["schemas"]["AIFields"] | null;
+            ai?: components["schemas"]["AIBrief"] | null;
             /**
              * @default {
              *       "likes": 0,
@@ -734,6 +801,11 @@ export interface components {
             /** Title */
             title: string;
             /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /**
              * Items
              * @default []
              */
@@ -741,7 +813,11 @@ export interface components {
         };
         /**
          * LawDay
-         * @description 하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령·직제는 접는다 (docs/06 4절).
+         * @description 하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령은 답글, 타법개정·직제는 묶음
+         *     (docs/06 4절).
+         *
+         *     같은 법령은 한 번만 싣는다 — 예전에는 `main`/`folded` 에 같은 항목을 한 벌 더 실어
+         *     하루 300건이 몰린 날 응답이 1MB 를 넘었다 (Next 데이터 캐시 한도 2MB 초과, 2026-10-11).
          */
         LawDay: {
             /**
@@ -751,16 +827,6 @@ export interface components {
             date: string;
             /** Total */
             total: number;
-            /**
-             * Main
-             * @default []
-             */
-            main: components["schemas"]["LawItem"][];
-            /**
-             * Folded
-             * @default []
-             */
-            folded: components["schemas"]["LawItem"][];
             /**
              * Posts
              * @default []
@@ -792,6 +858,11 @@ export interface components {
              * @default []
              */
             diff: components["schemas"]["DiffRow"][];
+            /**
+             * Diff Count
+             * @default 0
+             */
+            diff_count: number;
             diff_source?: components["schemas"]["DiffSource"] | null;
             /**
              * Raw Clauses
@@ -874,7 +945,7 @@ export interface components {
             /** @default law */
             type: components["schemas"]["ItemType"];
             fact: components["schemas"]["LawFact"];
-            ai?: components["schemas"]["AIFields"] | null;
+            ai?: components["schemas"]["AIBrief"] | null;
             /**
              * @default {
              *       "likes": 0,
@@ -1022,6 +1093,52 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** SitemapBill */
+        SitemapBill: {
+            /** Bill Id */
+            bill_id: string;
+            /**
+             * Propose Date
+             * Format: date
+             */
+            propose_date: string;
+        };
+        /** SitemapLaw */
+        SitemapLaw: {
+            /** Law Id */
+            law_id: string;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+        };
+        /**
+         * SitemapOut
+         * @description 사이트맵 재료 — 주소를 만들 키만.
+         */
+        SitemapOut: {
+            /**
+             * Laws
+             * @default []
+             */
+            laws: components["schemas"]["SitemapLaw"][];
+            /**
+             * Dates
+             * @default []
+             */
+            dates: string[];
+            /**
+             * Bills
+             * @default []
+             */
+            bills: components["schemas"]["SitemapBill"][];
+            /**
+             * Depts
+             * @default []
+             */
+            depts: string[];
+        };
         /** SyncHealth */
         SyncHealth: {
             /** Data Source */
@@ -1065,6 +1182,23 @@ export interface components {
             name: string;
             /** Kind */
             kind: string;
+            /** Law Id */
+            law_id?: string | null;
+        };
+        /**
+         * UpcomingDay
+         * @description 곧 시행 위젯 한 줄 — 시행일 · 건수 · 그날 대표 법령 이름.
+         */
+        UpcomingDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Count */
+            count: number;
+            /** Title */
+            title?: string | null;
             /** Law Id */
             law_id?: string | null;
         };
@@ -1117,6 +1251,8 @@ export interface operations {
                 date?: string | null;
                 /** @description 소관부처코드 */
                 dept?: string | null;
+                /** @description 게시물 · 묶음 항목을 앞에서 이만큼만. 곁가지 위젯용 */
+                limit?: number | null;
             };
             header?: never;
             path?: never;
@@ -1215,6 +1351,11 @@ export interface operations {
         parameters: {
             query?: {
                 period?: "today" | "week" | "month" | "next_month";
+                /** @description 주면 period 대신 */
+                from?: string | null;
+                to?: string | null;
+                /** @description 날짜마다 앞에서 이만큼만 (법률 먼저). count 는 전체 */
+                per_day?: number | null;
                 /** @description 소관부처코드 */
                 dept?: string | null;
             };
@@ -1384,6 +1525,10 @@ export interface operations {
         parameters: {
             query?: {
                 period?: "today" | "week" | "month" | "next_month";
+                /** @description 최신순 법안 목록에서 건너뛸 수 */
+                offset?: number;
+                /** @description 이만큼만. 날짜 묶음은 그 안에서 */
+                limit?: number | null;
             };
             header?: never;
             path?: never;
@@ -1433,7 +1578,10 @@ export interface operations {
     };
     latest_day_api_bills_latest_get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+                limit?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1447,6 +1595,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DateGroup"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1547,6 +1704,39 @@ export interface operations {
             };
         };
     };
+    upcoming_days_api_calendar_upcoming_get: {
+        parameters: {
+            query?: {
+                /** @description 이 날짜 다음부터. 기본값: 오늘 */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingDay"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     month_calendar_path_api_calendar__year___month__get: {
         parameters: {
             query?: never;
@@ -1581,7 +1771,14 @@ export interface operations {
     };
     detail_api_items__item_type___item_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 법령: 이날 시행 버전 (기본: 현행) */
+                on?: string | null;
+                /** @description 법령 비교표 시작 행 */
+                diff_offset?: number;
+                /** @description 법령 비교표 행 수 */
+                diff_limit?: number | null;
+            };
             header?: never;
             path: {
                 item_type: components["schemas"]["ItemType"];
@@ -1616,6 +1813,7 @@ export interface operations {
             query: {
                 q: string;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -1639,6 +1837,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sitemap_api_sitemap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitemapOut"];
                 };
             };
         };

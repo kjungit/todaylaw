@@ -8,7 +8,7 @@ import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { initials, shortDept } from "@/lib/avatar";
 import { lawWhen } from "@/lib/format";
-import { billShare, lawShare } from "@/lib/share-paths";
+import { billShare, lawPath, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawBundle, LawItem } from "@/lib/types";
 
 /**
@@ -89,7 +89,7 @@ export function LawPost({
   linkDept?: boolean;
 }) {
   const { fact } = item;
-  const href = `/law/${fact.law_id}`;
+  const href = lawPath(fact);
   const title = item.ai?.easy_name ?? fact.official_name;
   const deptCode = fact.dept_code?.split(",")[0];
   const kind = [fact.law_type, lawWhen(fact.effective_date, today)].filter(Boolean).join(" · ");
@@ -144,7 +144,7 @@ function Thread({ items }: { items: LawItem[] }) {
         {items.map((child) => (
           <Link
             key={child.fact.law_id}
-            href={`/law/${child.fact.law_id}`}
+            href={lawPath(child.fact)}
             className="flex items-center gap-2 rounded-lg px-2 py-2 text-[14px] hover:bg-sunken"
           >
             <span className="shrink-0 text-[12px] text-muted">{child.fact.law_type}</span>
@@ -211,7 +211,7 @@ export function BundlePost({ bundle }: { bundle: LawBundle }) {
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="text-[14px]">
-            <span className="font-bold">묶음</span> <span className="text-muted">· {bundle.items.length}건</span>
+            <span className="font-bold">묶음</span> <span className="text-muted">· {bundle.count}건</span>
           </div>
           <p className="text-[16px] font-bold leading-[1.4] tracking-[-0.01em]">{bundle.title}</p>
           <p className="text-[15px] leading-[1.55] text-muted">{BUNDLE_NOTE[bundle.kind]}</p>
@@ -225,7 +225,7 @@ export function BundlePost({ bundle }: { bundle: LawBundle }) {
                 {bundle.items.map((item) => (
                   <li key={item.fact.law_id}>
                     <Link
-                      href={`/law/${item.fact.law_id}`}
+                      href={lawPath(item.fact)}
                       className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[14px] hover:bg-sunken"
                     >
                       <span className="shrink-0 text-[12px] text-muted">{item.fact.law_type}</span>
@@ -248,7 +248,7 @@ export function CompactRow({ item, today }: { item: LawItem; today?: string }) {
   const status = lawWhen(fact.effective_date, today).replace(/^\d+\/\d+ /, "");
   return (
     <Link
-      href={`/law/${fact.law_id}`}
+      href={lawPath(fact)}
       className="flex gap-3 border-b border-border px-4 py-3 hover:bg-sunken/60"
     >
       <InitialAvatar text={initials(fact.dept_name)} size={36} />

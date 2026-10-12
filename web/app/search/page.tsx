@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { KeywordPromo, UpcomingList } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
+import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { BillPost, LawPost } from "@/components/feed/Post";
 import { AccentRow, StickyBar } from "@/components/feed/Rows";
 import { SiteFooter } from "@/components/feed/SiteFooter";
@@ -16,12 +17,11 @@ type Tab = "all" | "law" | "bill";
 
 /** '전체' 탭에서 종류별로 보여 줄 개수. 나머지는 각 탭에서. */
 const PREVIEW = 5;
-/** 종류별 탭의 최대 개수. 그 이상은 검색어를 좁혀 달라고 안내한다. */
-const FULL = 100;
+/** 종류별 탭은 PAGE_SIZE 건씩 쪽을 나눈다. */
 
 const EXAMPLES = ["주택임대차보호법", "최저임금", "자동차", "개인정보"];
 
-type Params = Promise<{ q?: string; tab?: string }>;
+type Params = Promise<{ q?: string; tab?: string; page?: string }>;
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
   const q = (await searchParams).q?.trim();
@@ -34,14 +34,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Param
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 50) ?? "";
   const tab: Tab = params.tab === "law" || params.tab === "bill" ? params.tab : "all";
+  const page = tab === "all" ? 1 : pageOf(params.page);
 
   const result = q
     ? await apiSafe<SearchOut | null>(
-        `/api/search?q=${encodeURIComponent(q)}&limit=${tab === "all" ? PREVIEW : FULL}`,
+        `/api/search?q=${encodeURIComponent(q)}&limit=${tab === "all" ? PREVIEW : PAGE_SIZE}&offset=${(page - 1) * PAGE_SIZE}`,
         null,
       )
     : null;
-  const href = (t: Tab) => `/search?q=${encodeURIComponent(q)}${t === "all" ? "" : `&tab=${t}`}`;
+  const href = (t: Tab, n = 1) =>
+    `/search?q=${encodeURIComponent(q)}${t === "all" ? "" : `&tab=${t}`}${n > 1 ? `&page=${n}` : ""}`;
 
   return (
     <Columns
@@ -101,7 +103,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Param
           정식 명칭의 일부(예: &lsquo;임대차&rsquo;)로 찾아보세요.
         </Empty>
       ) : (
-        <Results result={result} tab={tab} href={href} />
+        <Results result={result} tab={tab} href={href} page={page} />
       )}
 
       <SiteFooter />
@@ -109,7 +111,17 @@ export default async function SearchPage({ searchParams }: { searchParams: Param
   );
 }
 
-function Results({ result, tab, href }: { result: SearchOut; tab: Tab; href: (t: Tab) => string }) {
+function Results({
+  result,
+  tab,
+  href,
+  page,
+}: {
+  result: SearchOut;
+  tab: Tab;
+  href: (t: Tab, n?: number) => string;
+  page: number;
+}) {
   const today = todayIso();
   const laws = tab !== "bill" && result.laws.length > 0 && (
     <section>
@@ -117,7 +129,11 @@ function Results({ result, tab, href }: { result: SearchOut; tab: Tab; href: (t:
       {result.laws.map((item) => (
         <LawPost key={item.fact.law_id} item={item} today={today} linkDept />
       ))}
-      <More shown={result.laws.length} total={result.law_total} tab={tab} href={href("law")} label="법령" />
+      {tab === "all" ? (
+        <More shown={result.laws.length} total={result.law_total} href={href("law")} label="법령" />
+      ) : (
+        <Pager page={page} total={result.law_total} href={(n) => href("law", n)} />
+      )}
     </section>
   );
   const bills = tab !== "law" && result.bills.length > 0 && (
@@ -126,7 +142,11 @@ function Results({ result, tab, href }: { result: SearchOut; tab: Tab; href: (t:
       {result.bills.map((item) => (
         <BillPost key={item.fact.bill_id} item={item} />
       ))}
-      <More shown={result.bills.length} total={result.bill_total} tab={tab} href={href("bill")} label="법안" />
+      {tab === "all" ? (
+        <More shown={result.bills.length} total={result.bill_total} href={href("bill")} label="법안" />
+      ) : (
+        <Pager page={page} total={result.bill_total} href={(n) => href("bill", n)} />
+      )}
     </section>
   );
   const none = (tab === "law" && !result.laws.length) || (tab === "bill" && !result.bills.length);
@@ -140,10 +160,9 @@ function Results({ result, tab, href }: { result: SearchOut; tab: Tab; href: (t:
   );
 }
 
-function More({ shown, total, tab, href, label }: { shown: number; total: number; tab: Tab; href: string; label: string }) {
+function More({ shown, total, href, label }: { shown: number; total: number; href: string; label: string }) {
   if (shown >= total) return null;
-  if (tab === "all") return <AccentRow href={href}>{`${label} ${total}건 모두 보기`}</AccentRow>;
-  return <p className="px-4 py-4 text-[13px] text-muted">앞의 {shown}건만 보여요. 검색어를 더 구체적으로 적어 보세요.</p>;
+  return <AccentRow href={href}>{`${label} ${total}건 모두 보기`}</AccentRow>;
 }
 
 function Intro() {

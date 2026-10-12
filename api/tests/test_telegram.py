@@ -191,3 +191,13 @@ async def test_failed_send_releases_claim(webhook):
     await session.refresh(version)
     assert version.posted_at is None, "실패하면 다시 누를 수 있어야 한다"
     assert version.is_featured, "선별 기록은 남긴다 (나중에 자동 분류 학습 데이터)"
+
+
+def test_links_point_to_that_days_version_when_not_current():
+    """조항별로 나중에 시행되는 버전이 있으면 오늘 버전은 현행이 아니다 — 링크가 오늘 버전으로."""
+    current = _item(1, "법률")
+    later = _item(2, "법률")
+    later.is_current = False
+    text = digest_text(DAY, [current, later], "https://x.kr")
+    assert "https://x.kr/law/000001\n" in text + "\n"
+    assert f"https://x.kr/law/000002?on={DAY.isoformat()}" in text

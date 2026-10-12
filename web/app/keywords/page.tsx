@@ -12,7 +12,11 @@ export const metadata = { title: "관심 키워드 알림" };
 /** 관심 키워드 알림 (Keywords / DeskKeywords). */
 export default async function KeywordsPage() {
   const day = await apiSafe<LawDay | null>(`/api/laws/day?date=${todayIso()}`, null);
-  const items: Searchable[] = [...(day?.main ?? []), ...(day?.folded ?? [])].map((i) => ({
+  const all = [
+    ...(day?.posts ?? []).flatMap((p) => [p.item, ...p.children]),
+    ...(day?.bundles ?? []).flatMap((b) => b.items),
+  ];
+  const items: Searchable[] = all.map((i) => ({
     title: i.ai?.easy_name ?? i.fact.official_name,
     text: [i.fact.official_name, i.ai?.easy_name, i.ai?.one_liner].filter(Boolean).join(" "),
   }));

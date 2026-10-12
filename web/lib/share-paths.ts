@@ -12,10 +12,18 @@ export function imageFileName(officialName: string, isoDate: string, suffix = ""
   return `오늘의법_${safe}_${isoDate.replaceAll("-", "")}${suffix}.png`;
 }
 
+/**
+ * 법령 상세 주소. 현행이 아닌 버전(지난 시행 · 조항별로 나중에 시행되는 날)은 `?on=` 으로 그 버전을
+ * 가리킨다 — 날짜 화면의 카드를 누르면 그날 바뀐 내용이 나와야 한다.
+ */
+export function lawPath(fact: Pick<LawItem["fact"], "law_id" | "effective_date" | "is_current">): string {
+  return fact.is_current ? `/law/${fact.law_id}` : `/law/${fact.law_id}?on=${fact.effective_date}`;
+}
+
 export function lawShare(item: LawItem): ShareInfo {
   const { fact } = item;
   return {
-    path: `/law/${fact.law_id}`,
+    path: lawPath(fact),
     title: item.ai?.easy_name ?? fact.official_name,
     text: item.ai?.one_liner,
     imagePath: cardImagePath("law", fact.law_id, "summary"),

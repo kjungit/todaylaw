@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
-from app.curation import build_feed, split_day
+from app.curation import build_feed
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
 from app.schemas.items import DateGroup, DeptOut, DeptSummary, LawDay, LawDetail, LawItem, Shortcut
@@ -25,18 +25,23 @@ async def day(
     session: SessionDep,
     date_: date | None = Query(None, alias="date", description="기본값: 오늘"),
     dept: str | None = Query(None, description="소관부처코드"),
+    limit: int | None = Query(
+        None, ge=1, le=500, description="게시물 · 묶음 항목을 앞에서 이만큼만. 곁가지 위젯용"
+    ),
 ) -> LawDay:
     """하루치 시행 목록 — 홈의 주 표현.
 
-    법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령과 직제 규정은 `folded` 로 접는다.
+    법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령은 답글(`children`), 타법개정과
+    직제 규정은 묶음(`bundles`)으로 접는다. `total` 은 자르기 전 전체 건수다.
     """
     target = date_ or date.today()
     items = await queries.laws_effective_between(session, target, target, dept_code=dept)
-    main, folded = split_day(items)
     posts, bundles = build_feed(items)
-    return LawDay(
-        date=target, total=len(items), main=main, folded=folded, posts=posts, bundles=bundles
-    )
+    if limit is not None:
+        posts = posts[:limit]
+        for bundle in bundles:
+            bundle.items = bundle.items[:limit]
+    return LawDay(date=target, total=len(items), posts=posts, bundles=bundles)
 
 
 # 홈 바로가기: 오늘 / 3일 후 / 일주일 후 (docs/06 4절)
@@ -81,21 +86,36 @@ async def effective_range(
 async def effective_grouped(
     session: SessionDep,
     period: Period = "month",
+    from_: date | None = Query(None, alias="from", description="주면 period 대신"),
+    to: date | None = None,
+    per_day: int | None = Query(
+        None, ge=1, le=100, description="날짜마다 앞에서 이만큼만 (법률 먼저). count 는 전체"
+    ),
     dept: str | None = Query(None, description="소관부처코드"),
 ) -> list[DateGroup]:
     """날짜별로 묶은 목록.
 
     시행일은 매월 1일에 몰리는 경향이 강해서 히트맵만으로는 정보량이 부족하다.
-    날짜별 리스트를 주(主) 표현으로 쓰기 위한 엔드포인트다.
+    날짜별 리스트를 주(主) 표현으로 쓰기 위한 엔드포인트다. 캘린더처럼 날짜마다 몇 건만
+    보여 주는 화면은 `per_day` 로 자른다 — 한 달 전체(1일에만 수백 건)를 받을 필요가 없다.
     """
-    start, end = resolve_period(period)
+    if from_ is not None and to is not None:
+        start, end = from_, to
+        check_range(start, end)
+    else:
+        start, end = resolve_period(period)
     items = await queries.laws_effective_between(session, start, end, dept_code=dept)
     grouped: dict[date, list[LawItem]] = {}
     for item in items:
         grouped.setdefault(item.fact.effective_date, []).append(item)
-    return [
-        DateGroup(date=day, count=len(rows), items=rows) for day, rows in sorted(grouped.items())
-    ]
+    out: list[DateGroup] = []
+    for day, rows in sorted(grouped.items()):
+        shown = rows
+        if per_day is not None:
+            # 법률을 앞으로 (같은 종류 안에서는 이름순 유지)
+            shown = sorted(rows, key=lambda item: item.fact.law_type != "법률")[:per_day]
+        out.append(DateGroup(date=day, count=len(rows), items=shown))
+    return out
 
 
 @router.get("/departments", response_model=list[DeptOut])

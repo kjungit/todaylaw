@@ -3,8 +3,9 @@ import Link from "next/link";
 import { AsideCard } from "@/components/feed/Columns";
 import { MonthGrid } from "@/components/MonthGrid";
 import { apiSafe } from "@/lib/api";
+import { lawPath } from "@/lib/share-paths";
 import { addDays, formatDayHeader, todayIso } from "@/lib/format";
-import type { CalendarOut, DeptSummary, LawDay } from "@/lib/types";
+import type { CalendarOut, DeptSummary, LawDay, UpcomingDay } from "@/lib/types";
 
 /** aside 카드 맨 아래 포인트색 링크. */
 export function CardLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -38,36 +39,20 @@ export async function MiniCalendar() {
 
 /** W2 — 곧 시행: 오늘 이후 가장 가까운 시행일 4개와 그날 대표 1건. */
 export async function UpcomingList() {
-  const today = todayIso();
-  const [y, m] = today.split("-").map(Number);
-  const next = m === 12 ? [y + 1, 1] : [y, m + 1];
-  const months = await Promise.all([
-    apiSafe<CalendarOut | null>(`/api/calendar?year=${y}&month=${m}`, null),
-    apiSafe<CalendarOut | null>(`/api/calendar?year=${next[0]}&month=${next[1]}`, null),
-  ]);
-  const days = months
-    .flatMap((c) => c?.days ?? [])
-    .filter((d) => d.date > today && d.count > 0)
-    .slice(0, 4);
-  const heads = await Promise.all(
-    days.map((d) => apiSafe<LawDay | null>(`/api/laws/day?date=${d.date}`, null)),
-  );
+  // 날짜마다 하루치 목록을 통째로 받지 않는다 — 대표 1건 이름만 주는 전용 API
+  const days = await apiSafe<UpcomingDay[]>(`/api/calendar/upcoming?after=${todayIso()}&limit=4`, []);
   if (days.length === 0) return null;
   return (
     <AsideCard title="곧 시행" footer={<CardLink href="/calendar">이번 달 전체 보기</CardLink>}>
       <div>
-        {days.map((d, i) => {
-          const h = heads[i];
-          const top = h?.posts?.[0]?.item ?? h?.main?.[0] ?? h?.folded?.[0];
-          return (
-            <ListRow
-              key={d.date}
-              href={`/date/${d.date}`}
-              meta={`${formatDayHeader(d.date)} · ${d.count}건`}
-              title={top ? (top.ai?.easy_name ?? top.fact.official_name) : `${d.count}건 시행`}
-            />
-          );
-        })}
+        {days.map((d) => (
+          <ListRow
+            key={d.date}
+            href={`/date/${d.date}`}
+            meta={`${formatDayHeader(d.date)} · ${d.count}건`}
+            title={d.title ?? `${d.count}건 시행`}
+          />
+        ))}
       </div>
     </AsideCard>
   );
@@ -121,7 +106,8 @@ export function BillSteps() {
 
 /** 같은 날 시행 — 법령 상세 오른쪽. */
 export async function SameDay({ date, exclude }: { date: string; exclude: string }) {
-  const day = await apiSafe<LawDay | null>(`/api/laws/day?date=${date}`, null);
+  // 앞의 몇 건만 쓴다 (자기 자신을 빼고 4건) — total 은 자르기 전 전체 건수
+  const day = await apiSafe<LawDay | null>(`/api/laws/day?date=${date}&limit=5`, null);
   const items = (day?.posts ?? []).map((p) => p.item).filter((i) => i.fact.law_id !== exclude);
   if (!day || items.length === 0) return null;
   const isToday = date === todayIso();
@@ -138,7 +124,7 @@ export async function SameDay({ date, exclude }: { date: string; exclude: string
         {items.slice(0, 4).map((i) => (
           <ListRow
             key={i.fact.law_id}
-            href={`/law/${i.fact.law_id}`}
+            href={lawPath(i.fact)}
             meta={[i.fact.dept_name?.split(",")[0], i.fact.law_type].filter(Boolean).join(" · ")}
             title={i.ai?.easy_name ?? i.fact.official_name}
           />

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -117,19 +117,21 @@ async def test_day_folds_same_day_subordinates_and_org_rules(client):
     """9/21: 자동차관리법(법률)만 노출, 같은 날 시행규칙과 직제 규정은 접힌다."""
     body = (await client.get("/api/laws/day", params={"date": "2026-09-21"})).json()
     assert body["total"] == 3
-    assert [i["fact"]["law_id"] for i in body["main"]] == ["901766"]
-    assert {i["fact"]["law_id"] for i in body["folded"]} == {"905766", "906100"}
-    folded_rule = next(i for i in body["folded"] if i["fact"]["law_id"] == "905766")
-    assert folded_rule["parent"]["law_id"] == "901766"
+    assert [p["item"]["fact"]["law_id"] for p in body["posts"]] == ["901766"]
+    child = body["posts"][0]["children"][0]
+    assert (child["fact"]["law_id"], child["parent"]["law_id"]) == ("905766", "901766")
+    org = next(b for b in body["bundles"] if b["kind"] == "organization")
+    assert [i["fact"]["law_id"] for i in org["items"]] == ["906100"] and org["count"] == 1
+    assert "main" not in body and "folded" not in body  # 같은 항목을 두 벌 싣지 않는다
 
 
 async def test_day_keeps_subordinate_when_parent_is_another_day(client):
     """시행령(10/15)은 모법(9/21)과 날짜가 달라 접지 않고, 모법 한 줄을 달고 노출된다."""
     body = (await client.get("/api/laws/day", params={"date": "2026-10-15"})).json()
-    assert [i["fact"]["law_id"] for i in body["main"]] == ["904766"]
-    parent = body["main"][0]["parent"]
+    assert [p["item"]["fact"]["law_id"] for p in body["posts"]] == ["904766"]
+    parent = body["posts"][0]["item"]["parent"]
     assert (parent["law_id"], parent["effective_date"]) == ("901766", "2026-09-21")
-    assert body["folded"] == []
+    assert body["posts"][0]["children"] == [] and body["bundles"] == []
 
 
 async def test_shortcuts_today_3_7_days(client):
@@ -283,7 +285,11 @@ async def test_day_list_is_not_truncated(client, session):
 
     body = (await client.get("/api/laws/day", params={"date": day.isoformat()})).json()
     assert body["total"] == 250
-    assert len(body["main"]) + len(body["folded"]) == 250
+    assert len(body["posts"]) + sum(len(b["items"]) for b in body["bundles"]) == 250
+    limited = (
+        await client.get("/api/laws/day", params={"date": day.isoformat(), "limit": 5})
+    ).json()
+    assert limited["total"] == 250 and len(limited["posts"]) == 5
     shortcut = (await client.get("/api/laws/shortcuts", params={"date": day.isoformat()})).json()
     assert shortcut[0]["count"] == body["total"]
 
@@ -297,7 +303,9 @@ async def test_dept_filter_matches_joint_ministries(client, session):
     body = (
         await client.get("/api/laws/day", params={"date": "2026-09-21", "dept": "1613000"})
     ).json()
-    ids = {i["fact"]["law_id"] for i in body["main"] + body["folded"]}
+    ids = {p["item"]["fact"]["law_id"] for p in body["posts"]} | {
+        c["fact"]["law_id"] for p in body["posts"] for c in p["children"]
+    }
     assert "959999" in ids
 
 
@@ -325,3 +333,101 @@ async def test_bill_feed_lead(client):
     if "PRC_A2B6C0D1E2F3" in by_id:  # 픽스처 날짜가 이번 달일 때만
         lead = by_id["PRC_A2B6C0D1E2F3"]["lead"]
         assert lead == {"name": "홍길동", "party": "가나당", "count": 3}
+
+
+async def test_lists_carry_brief_ai_and_detail_carries_summary(client):
+    """해설 본문(summary)은 상세에만 — 목록에 실으면 하루 수백 건인 날 응답이 MB 단위가 된다."""
+    day = (await client.get("/api/laws/day", params={"date": "2026-09-21"})).json()
+    listed = day["posts"][0]["item"]["ai"]
+    assert listed["easy_name"] and "summary" not in listed
+    bills = (await client.get("/api/bills", params={"period": "month"})).json()
+    assert all("summary" not in (b["ai"] or {}) for b in bills)
+    detail = (await client.get("/api/items/law/901766")).json()
+    assert detail["ai"]["summary"]
+
+
+async def test_upcoming_days_give_headline_only(client):
+    body = (await client.get("/api/calendar/upcoming", params={"after": "2026-09-01"})).json()
+    assert [d["date"] for d in body][:2] == ["2026-09-21", "2026-09-25"]
+    first = body[0]
+    # 그날 피드 첫 게시물과 같다 — 하위법령 · 직제가 아니라 자동차관리법
+    assert (first["count"], first["law_id"]) == (3, "901766")
+    assert first["title"]
+    assert len(body) <= 4
+
+
+async def test_grouped_per_day_trims_items_but_keeps_count(client, session):
+    from app.models import Law, LawVersion
+
+    day = date(2026, 11, 2)
+    for n in range(7):
+        session.add(Law(law_id=f"97{n:04d}", name=f"가 시행령 {n}", law_type="대통령령"))
+        session.add(LawVersion(law_id=f"97{n:04d}", effective_date=day))
+    session.add(Law(law_id="979999", name="하 법률", law_type="법률"))
+    session.add(LawVersion(law_id="979999", effective_date=day))
+    await session.flush()
+    params = {"from": "2026-11-01", "to": "2026-11-30", "per_day": 3}
+    groups = (await client.get("/api/laws/effective/grouped", params=params)).json()
+    group = next(g for g in groups if g["date"] == day.isoformat())
+    assert group["count"] == 8 and len(group["items"]) == 3
+    assert group["items"][0]["fact"]["law_type"] == "법률"  # 법률 먼저
+
+
+async def test_sitemap_lists_each_law_once(client, session):
+    from app.models import LawVersion
+
+    today = date.today()
+    # 같은 법령의 버전 두 개가 기간 안에 — 주소는 한 번만
+    session.add(LawVersion(law_id="901766", effective_date=today + timedelta(days=3)))
+    session.add(LawVersion(law_id="901766", effective_date=today + timedelta(days=30)))
+    await session.flush()
+    body = (await client.get("/api/sitemap")).json()
+    ids = [law["law_id"] for law in body["laws"]]
+    assert ids.count("901766") == 1
+    entry = next(law for law in body["laws"] if law["law_id"] == "901766")
+    assert entry["effective_date"] == (today + timedelta(days=30)).isoformat()
+    assert len(body["dates"]) == len(set(body["dates"]))
+    assert all("," not in code for code in body["depts"])
+
+
+async def test_law_detail_picks_version_by_date(client):
+    """?on= 이면 그날 시행 버전 — 날짜 화면에서 누른 카드는 그날 바뀐 내용을 보여야 한다."""
+    old = (await client.get("/api/items/law/901766", params={"on": "2024-03-01"})).json()
+    assert (old["fact"]["effective_date"], old["fact"]["is_current"]) == ("2024-03-01", False)
+    current = (await client.get("/api/items/law/901766")).json()
+    fact = current["fact"]
+    assert (fact["effective_date"], fact["is_current"]) == ("2026-09-21", True)
+    # 없는 날짜면 현행으로
+    missing = (await client.get("/api/items/law/901766", params={"on": "2020-01-01"})).json()
+    assert missing["fact"]["effective_date"] == "2026-09-21"
+
+
+async def test_law_detail_diff_is_paged(client):
+    full = (await client.get("/api/items/law/901766")).json()
+    assert full["diff_count"] == len(full["diff"]) == 3
+    first = (await client.get("/api/items/law/901766", params={"diff_limit": 1})).json()
+    assert len(first["diff"]) == 1 and first["diff_count"] == 3
+    last = (
+        await client.get("/api/items/law/901766", params={"diff_offset": 2, "diff_limit": 5})
+    ).json()
+    assert [d["article_label"] for d in last["diff"]] == [full["diff"][2]["article_label"]]
+
+
+async def test_bills_grouped_and_latest_are_paged(client):
+    whole = (await client.get("/api/bills", params={"from": "2026-01-01", "to": "2026-03-31"}))
+    assert whole.status_code == 200
+    latest = (await client.get("/api/bills/latest")).json()
+    total = latest["count"]
+    one = (await client.get("/api/bills/latest", params={"limit": 1})).json()
+    assert len(one["items"]) == 1 and one["count"] == total  # 잘라도 그날 전체 건수
+    if total > 1:
+        second = (await client.get("/api/bills/latest", params={"offset": 1, "limit": 1})).json()
+        assert second["items"][0]["fact"]["bill_id"] != one["items"][0]["fact"]["bill_id"]
+
+
+async def test_search_offset_pages_without_overlap(client):
+    first = (await client.get("/api/search", params={"q": "법", "limit": 2})).json()
+    second = (await client.get("/api/search", params={"q": "법", "limit": 2, "offset": 2})).json()
+    ids = lambda body: [i["fact"]["law_id"] for i in body["laws"]]  # noqa: E731
+    assert first["law_total"] == second["law_total"]
+    assert not set(ids(first)) & set(ids(second))

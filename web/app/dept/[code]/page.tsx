@@ -4,6 +4,7 @@ import { OtherDepts } from "@/components/aside/Widgets";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
+import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { LawPost } from "@/components/feed/Post";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
@@ -34,11 +35,13 @@ export default async function DeptPage({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string }>;
 }) {
   const { code } = await params;
   if (!/^\d{1,10}$/.test(code)) notFound();
-  const tab = (await searchParams).tab === "upcoming" ? "upcoming" : "recent";
+  const query = await searchParams;
+  const tab = query.tab === "upcoming" ? "upcoming" : "recent";
+  const page = pageOf(query.page);
   const today = todayIso();
   const dept = await getDept(code);
   if (!dept) notFound();
@@ -85,8 +88,15 @@ export default async function DeptPage({
           {tab === "upcoming" ? "앞으로 3달 안에 시행될 법령이 없어요." : "최근 3달 동안 시행된 법령이 없어요."}
         </p>
       ) : (
-        items.map((item) => <LawPost key={`${item.fact.law_id}-${item.fact.effective_date}`} item={item} today={today} />)
+        items
+          .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+          .map((item) => <LawPost key={`${item.fact.law_id}-${item.fact.effective_date}`} item={item} today={today} />)
       )}
+      <Pager
+        page={page}
+        total={items.length}
+        href={(n) => `/dept/${code}?${new URLSearchParams({ ...(tab === "upcoming" ? { tab } : {}), ...(n > 1 ? { page: String(n) } : {}) })}`}
+      />
       <SiteFooter source="law" />
     </Columns>
   );

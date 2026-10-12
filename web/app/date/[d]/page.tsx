@@ -5,11 +5,12 @@ import { notFound } from "next/navigation";
 import { KeywordPromo, MiniCalendar } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { HeaderIconLink, PageHeader } from "@/components/feed/PageHeader";
+import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { BundlePost, LawPost } from "@/components/feed/Post";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
 import { apiSafe } from "@/lib/api";
 import { addDays, daysBetween, formatDayHeader, formatSlash, isIsoDate, todayIso } from "@/lib/format";
-import type { CalendarDay, LawDay } from "@/lib/types";
+import type { CalendarDay, LawBundle, LawDay, LawPostData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
@@ -20,8 +21,15 @@ export async function generateMetadata({ params }: { params: Promise<{ d: string
 }
 
 /** 날짜별 시행 (DateFeed / DeskDate) — 그날 시행되는 법 전부. */
-export default async function DatePage({ params }: { params: Promise<{ d: string }> }) {
+export default async function DatePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ d: string }>;
+  searchParams: Promise<{ page?: string }>;
+}) {
   const { d: date } = await params;
+  const page = pageOf((await searchParams).page);
   if (!isIsoDate(date)) notFound();
   const today = todayIso();
   const day = await apiSafe<LawDay | null>(`/api/laws/day?date=${date}`, null);
@@ -29,6 +37,13 @@ export default async function DatePage({ params }: { params: Promise<{ d: string
   const posts = day?.posts ?? [];
   const laws = posts.filter((p) => p.item.fact.law_type === "법률");
   const others = posts.filter((p) => p.item.fact.law_type !== "법률");
+  // 법률 → 묶음(타법개정 · 직제) → 나머지 순서로 세우고 PAGE_SIZE 개씩 나눈다
+  const blocks: Block[] = [
+    ...laws.map((post) => ({ kind: "post" as const, post })),
+    ...(day?.bundles ?? []).map((bundle) => ({ kind: "bundle" as const, bundle })),
+    ...others.map((post) => ({ kind: "post" as const, post })),
+  ];
+  const shown = blocks.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const diff = daysBetween(today, date);
   const badge =
@@ -93,19 +108,28 @@ export default async function DatePage({ params }: { params: Promise<{ d: string
         <NoLaws date={date} />
       ) : (
         <>
-          {laws.map((p) => (
-            <LawPost key={p.item.fact.law_id} item={p.item} children={p.children} today={today} linkDept />
-          ))}
-          {(day?.bundles ?? []).map((b) => <BundlePost key={b.kind} bundle={b} />)}
-          {others.map((p) => (
-            <LawPost key={p.item.fact.law_id} item={p.item} children={p.children} today={today} linkDept />
-          ))}
+          {shown.map((block) =>
+            block.kind === "bundle" ? (
+              <BundlePost key={block.bundle.kind} bundle={block.bundle} />
+            ) : (
+              <LawPost
+                key={block.post.item.fact.law_id}
+                item={block.post.item}
+                children={block.post.children}
+                today={today}
+                linkDept
+              />
+            ),
+          )}
+          <Pager page={page} total={blocks.length} href={(n) => `/date/${date}${n > 1 ? `?page=${n}` : ""}`} />
         </>
       )}
       <SiteFooter />
     </Columns>
   );
 }
+
+type Block = { kind: "post"; post: LawPostData } | { kind: "bundle"; bundle: LawBundle };
 
 /** 빈 날 — 다음 시행일로 안내. */
 async function NoLaws({ date }: { date: string }) {
