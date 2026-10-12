@@ -10,7 +10,7 @@ from __future__ import annotations
 import calendar
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -39,6 +39,7 @@ from app.parsers.assembly import (
     parse_proposers,
     parse_summary,
 )
+from app.parsers.effective import ArticleSchedule, effective_on
 from app.parsers.law_article import parse_law_body
 from app.parsers.law_list import parse_law_search
 from app.parsers.old_and_new import (
@@ -153,7 +154,9 @@ async def law_sync(
     """
     async with run_tracked(session, "law_sync") as tracker:
         result = tracker.result
-        touched: dict[int, list[str]] = {}  # version_id → 개정문 줄 (raw 폴백용)
+        # version_id → 그 시행일에 걸린 공포들. 같은 날 시행되는 공포가 여럿일 수 있다
+        # (시행예정 1년치 740개 시행일 중 32개, 2026-10-11 실호출).
+        touched: dict[int, list[_Promulgation]] = {}
         law_ids: set[str] = set()
 
         # [1][6][7] 시행일 목록 + 본문(개정문만 추출) + 버전 적재
@@ -171,7 +174,9 @@ async def law_sync(
                             await repo.upsert_law(session, row)
                             version = await repo.upsert_law_version(session, row)
                         law_ids.add(row.law_id)
-                        touched[version.id] = await _amendment_lines(client, row, result)
+                        promulgations = touched.setdefault(version.id, [])
+                        if all(p.serial_no != row.serial_no for p in promulgations):
+                            promulgations.append(await _read_body(client, row, result))
                         result.upserted += 1
                     except Exception as exc:  # noqa: BLE001 — 한 건 실패로 배치를 죽이지 않는다
                         result.failed += 1
@@ -209,21 +214,34 @@ async def _isolate(
     )
 
 
-async def _amendment_lines(client: LawClient, row, result: JobResult) -> list[str]:
-    """[6] 법령 본문 — 신구법 데이터가 없을 때 보여줄 개정문만 뽑는다.
+@dataclass(slots=True)
+class _Promulgation:
+    """시행일 목록 한 행 = 공포 1건. 비교표를 만들 때 필요한 것만 들고 있다."""
+
+    serial_no: str | None
+    promulgation_no: str | None
+    amendment_lines: list[str] = field(default_factory=list)  # 신구법이 없을 때의 폴백
+    schedule: ArticleSchedule = field(default_factory=lambda: ArticleSchedule(main=None))
+
+
+async def _read_body(client: LawClient, row, result: JobResult) -> _Promulgation:
+    """[6] 법령 본문 — 개정문(폴백용)과 조문별 시행일만 뽑는다.
 
     전체 조문은 저장하지 않는다. 본문 조회는 법령 1건당 1회다.
     """
+    found = _Promulgation(row.serial_no, row.promulgation_no)
     if not row.serial_no:
         result.notes.append(f"{row.law_id}: 법령일련번호 없음 → 본문 생략")
-        return []
+        return found
     try:
         payload = await client.detail(row.serial_no)
     except FileNotFoundError:
         # 픽스처 모드에서 본문 파일이 없는 경우 — 목록만으로도 서비스는 동작한다.
         result.notes.append(f"{row.serial_no}: 본문 픽스처 없음")
-        return []
-    return parse_law_body(payload).amendment_lines
+        return found
+    body = parse_law_body(payload)
+    found.amendment_lines, found.schedule = body.amendment_lines, body.schedule
+    return found
 
 
 # 신구법 목록 매칭 키. 신구법은 '공포 단위'라 공포번호로 잇는다.
@@ -261,45 +279,63 @@ async def _build_all_diffs(
     session: AsyncSession,
     client: LawClient,
     index: dict[_OldAndNewKey, OldAndNewEntry],
-    touched: dict[int, list[str]],
+    touched: dict[int, list[_Promulgation]],
     result: JobResult,
 ) -> dict[str, int]:
-    """[4][5] 버전마다 비교표를 만든다. 반환값은 출처별 버전 수.
+    """[4][5] 버전마다 비교표를 만든다. 반환값은 출처별 버전 수 (+ 좁힌 버전 수 `trimmed`).
 
-    신구법은 공포 단위라, 공포 1건이 시행일 여러 개로 쪼개진 경우 같은 비교표가
-    여러 버전에 붙을 수 있다(docs/03 2-5절 주의 2).
+    신구법은 공포 단위라 조항마다 시행일이 다르면 그날 바뀌지 않는 조항까지 들어 있다.
+    본문의 조문별 시행일로 그 시행일 조항만 남긴다 (`parsers/effective.py`).
+    같은 날 시행되는 공포가 여럿이면 각각 좁혀서 이어 붙인다.
     """
     if not touched:
         return {}
     rows = await session.execute(select(LawVersion).where(LawVersion.id.in_(touched)))
     stats: dict[str, int] = {}
     for version in rows.scalars():
-        entry = index.get((version.law_id, version.promulgation_no or ""))
-        # 목록에 없으면(시행예정분은 늘 없다) 법령일련번호로 바로 부른다.
-        # 신구법 본문의 MST 가 법령일련번호와 같다.
-        # 시행예정 샘플 20건 중 17건이 이 경로로 비교표를 받았다 (빠진 3건은 제정 · 타법개정).
-        seq = entry.seq if entry is not None else version.serial_no
+        promulgations = touched[version.id]
+        parts: list[tuple[str, list]] = []
+        raw_lines: list[str] = []
+        trimmed = False
         source = "none"
         try:
-            detail = None
-            if seq:
-                try:
-                    detail = parse_old_and_new_detail(await client.old_and_new_detail(seq))
-                except FileNotFoundError:
-                    detail = None  # 픽스처 모드 — 그 일련번호의 신구법 파일이 없다
-            async with session.begin_nested():
+            for promulgation in promulgations:
+                entry = index.get((version.law_id, promulgation.promulgation_no or ""))
+                # 목록에 없으면(시행예정분은 늘 없다) 법령일련번호로 바로 부른다.
+                # 신구법 본문의 MST 가 법령일련번호와 같다.
+                # 시행예정 샘플 20건 중 17건이 이 경로로 비교표를 받았다
+                # (빠진 3건은 제정 · 타법개정).
+                seq = entry.seq if entry is not None else promulgation.serial_no
+                detail = None
+                if seq:
+                    try:
+                        detail = parse_old_and_new_detail(await client.old_and_new_detail(seq))
+                    except FileNotFoundError:
+                        detail = None  # 픽스처 모드 — 그 일련번호의 신구법 파일이 없다
                 if detail is not None and detail.exists:
-                    await repo.replace_diffs_from_api(session, version, seq, detail.articles)
+                    kept = effective_on(
+                        detail.articles, version.effective_date, promulgation.schedule
+                    )
+                    trimmed = trimmed or len(kept) < len(detail.articles)
+                    parts.append((seq, kept))
+                else:
+                    raw_lines.extend(promulgation.amendment_lines)
+            async with session.begin_nested():
+                if parts:
+                    await repo.replace_diffs_from_api(session, version, parts)
                     source = DiffSource.api.value
-                if source == "none" and touched[version.id]:
-                    await repo.replace_diffs_from_raw(session, version, touched[version.id])
+                elif raw_lines:
+                    await repo.replace_diffs_from_raw(session, version, raw_lines)
                     source = DiffSource.raw.value
         except Exception as exc:  # noqa: BLE001 — 해당 건만 격리
             result.failed += 1
             log.warning("비교표 실패 %s: %s", version.law_id, exc)
-            await _isolate(session, "law_api", version.law_id, {"seq": seq}, exc)
+            serials = [p.serial_no for p in promulgations]
+            await _isolate(session, "law_api", version.law_id, {"serials": serials}, exc)
             source = "failed"
         stats[source] = stats.get(source, 0) + 1
+        if trimmed and source == DiffSource.api.value:
+            stats["trimmed"] = stats.get("trimmed", 0) + 1
     return stats
 
 
