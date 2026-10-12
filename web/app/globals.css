@@ -39,12 +39,15 @@
   --diff-ins-fg: 22 101 52;
 
   --radius: 0.75rem;
+  /* 정당색을 흰색으로 얼마나 띄울지 — 다크에서 남색 점이 검정 배경에 묻히지 않게 (PartyBadge) */
+  --party-lift: 0%;
 }
 
 /* 시스템이 다크이고, 사용자가 라이트를 명시적으로 고르지 않았을 때 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --party-lift: 40%;
     --bg: 0 0 0;
     --surface: 0 0 0;
     --surface-sunken: 22 24 28;
@@ -74,6 +77,7 @@
 /* 사용자가 다크를 명시적으로 고른 경우 */
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --party-lift: 40%;
   --bg: 0 0 0;
   --surface: 0 0 0;
   --surface-sunken: 22 24 28;
