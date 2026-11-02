@@ -36,6 +36,9 @@ def _settings(**kw) -> Settings:
         groq_model="groq-test",
         openrouter_api_key="ok",
         openrouter_model="or-test:free",
+        local_llm_url="http://gateway.test:8080/v1/",
+        local_llm_api_key="lk",
+        local_llm_model="local-test",
         **kw,
     )
 
@@ -145,3 +148,77 @@ def test_factory_and_meta():
     assert summarizer.provider.name == "openrouter"
     assert summarizer_meta(s)[1] == "or-test:free"
     assert summarizer_meta(_settings(ai_provider="groq"))[1] == "groq-test"
+
+
+# ── 로컬 AI 관문 서버 ────────────────────────────────────────
+
+
+def test_local_request_shape():
+    summarizer, seen = _summarizer("local", lambda n: _reply(json.dumps(GOOD, ensure_ascii=False)))
+    result = summarizer.summarize(_ctx())
+    assert result is not None
+    assert result.model == "local-test"
+    assert seen[0]["url"] == "http://gateway.test:8080/v1/chat/completions"
+    assert seen[0]["headers"]["authorization"] == "Bearer lk"
+    body = seen[0]["body"]
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["max_tokens"] == 1024
+    assert body["metadata"] == {"label": "오늘의 법 / 자동차관리법"}
+
+
+def test_local_down_stops_further_calls():
+    def handler(n):
+        raise httpx.ConnectError("데스크탑 꺼짐")
+
+    summarizer, seen = _summarizer("local", handler)
+    assert summarizer.summarize(_ctx()) is None
+    assert summarizer.summarize(_ctx()) is None
+    assert summarizer.exhausted
+    assert len(seen) == 1
+
+
+def test_local_daily_quota():
+    quota = {"error": {"message": "오늘 쓸 수 있는 토큰을 다 썼어요", "code": "rate_limit"}}
+    summarizer, seen = _summarizer("local", lambda n: httpx.Response(429, json=quota))
+    assert summarizer.summarize(_ctx()) is None
+    assert summarizer.exhausted
+    assert len(seen) == 1
+
+
+def test_local_busy_is_retried():
+    busy = {"error": {"message": "기다리는 요청이 너무 많아요", "code": "rate_limit_exceeded"}}
+
+    def handler(n):
+        return httpx.Response(429, json=busy) if n == 1 else _reply(json.dumps(GOOD))
+
+    summarizer, seen = _summarizer("local", handler)
+    assert summarizer.summarize(_ctx()) is not None
+    assert not summarizer.exhausted
+    assert len(seen) == 2
+
+
+def test_remote_connection_error_is_retried():
+    def handler(n):
+        if n == 1:
+            raise httpx.ConnectError("잠깐 끊김")
+        return _reply(json.dumps(GOOD))
+
+    summarizer, seen = _summarizer("groq", handler)
+    assert summarizer.summarize(_ctx()) is not None
+    assert len(seen) == 2
+
+
+def test_local_requires_url_and_key():
+    with pytest.raises(ValueError, match="LOCAL_LLM_URL"):
+        Settings(_env_file=None, ai_provider="local", local_llm_api_key="lk")
+    with pytest.raises(ValueError, match="LOCAL_LLM_URL"):
+        Settings(_env_file=None, ai_provider="local", local_llm_url="http://x/v1")
+
+
+def test_local_factory_and_chain_meta():
+    s = _settings(ai_provider="local,groq")
+    assert summarizer_meta(s)[1] == "local-test"
+    assert summarizer_meta(_settings(ai_provider="local"))[1] == "local-test"
+    summarizer = make_summarizer(_settings(ai_provider="local"))
+    assert isinstance(summarizer, OpenAICompatSummarizer)
+    assert summarizer.is_local

@@ -25,6 +25,7 @@ _SECRET_FIELDS = (
     "gemini_api_key",
     "groq_api_key",
     "openrouter_api_key",
+    "local_llm_api_key",
     "telegram_bot_token",
     "telegram_webhook_secret",
     "revalidate_secret",

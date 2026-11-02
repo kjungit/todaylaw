@@ -79,7 +79,7 @@ web/          Next.js 15 App Router (TypeScript)
 | 변수 | 기본값 | 다른 값 | 필요한 키 |
 |---|---|---|---|
 | `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
-| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude`, 쉼표 체인(`gemini,groq,openrouter`) | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` |
+| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude` / `local`, 쉼표 체인(`local,gemini,groq`) | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` / `LOCAL_LLM_URL`+`LOCAL_LLM_API_KEY` |
 
 전체 조문은 어디에도 저장하지 않습니다. 비교표에 쓰는 **바뀐 조문만** `law_article_diffs` 에 남고,
 API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Supabase 무료 500MB 대응).

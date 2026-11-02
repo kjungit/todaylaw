@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-AI_PROVIDERS = ("stub", "claude", "gemini", "groq", "openrouter")
+AI_PROVIDERS = ("stub", "claude", "gemini", "groq", "openrouter", "local")
 
 
 def parse_providers(value: str) -> list[str]:
@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-oss-20b:free"
+    # 팀 데스크탑의 로컬 AI 관문 서버(OpenAI 호환 /v1). Tailscale 안에서만 열려 있다.
+    # 모델은 관문 서버 config.json 이 정한다. 여기 값은 요약 기록(model 열)에 남기는 이름이다.
+    local_llm_url: str | None = None  # 예: http://100.89.51.24:8080/v1
+    local_llm_api_key: str | None = None  # 관문 서버 service_keys 의 키
+    local_llm_model: str = "qwen3.5:9b"
+    # 그래픽카드가 한 장이라 앞 요청이 끝나길 최대 30분 기다린다(관문 서버 proxy_wait_sec).
+    local_llm_timeout: float = 2400.0
     # 배치 1회에 AI 를 부를 최대 횟수. 비우면 제한 없음(유료). 무료 티어(하루 20건)는 15 + 5.
     ai_law_budget: int | None = None
     ai_bill_budget: int | None = None
@@ -125,6 +132,10 @@ class Settings(BaseSettings):
             "gemini": ("GEMINI_API_KEY", self.gemini_api_key),
             "groq": ("GROQ_API_KEY", self.groq_api_key),
             "openrouter": ("OPENROUTER_API_KEY", self.openrouter_api_key),
+            "local": (
+                "LOCAL_LLM_URL / LOCAL_LLM_API_KEY",
+                self.local_llm_url and self.local_llm_api_key,
+            ),
         }
         for provider in parse_providers(self.ai_provider):
             if provider == "stub":

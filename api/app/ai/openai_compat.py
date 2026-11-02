@@ -1,4 +1,4 @@
-"""OpenAI 호환(Chat Completions) 요약기 — Groq · OpenRouter.
+"""OpenAI 호환(Chat Completions) 요약기 — Groq · OpenRouter · 로컬 AI 관문 서버.
 
 두 곳 모두 무료로 쓸 수 있는 모델이 있어 Gemini 무료 한도(모델당 하루 20건)를 넘는 날의 대안이 된다.
 API 모양이 같으니 주소·키·모델만 바꿔 끼운다. 프롬프트·JSON 파싱·재시도 정책은 Claude 요약기와 같다.
@@ -7,6 +7,12 @@ Gemini 요약기와 마찬가지로 SDK 대신 httpx 로 REST 를 직접 부른�
   · 429 중 '하루 한도' 는 그날 더 부르지 않는다(`exhausted`) — 배치가 그 자리에서 멈춘다.
   · 그 밖의 429 · 5xx 는 잠깐 쉬고 다시 시도한다. 끝내 실패해도 예외를 던지지 않는다.
   · 무료 모델 목록은 자주 바뀐다. 모델은 .env 의 GROQ_MODEL / OPENROUTER_MODEL 로 고른다.
+
+로컬(`local`)은 팀 데스크탑의 관문 서버(ai-gateway)다. 다른 점:
+  · 주소는 .env 의 LOCAL_LLM_URL. 그래픽카드 대기 때문에 타임아웃이 길다(LOCAL_LLM_TIMEOUT).
+  · 데스크탑이 꺼져 있거나 응답이 없으면(연결 실패·시간 초과) 그 배치에서는 더 부르지 않는다
+    (`exhausted`) — 체인(`local,gemini`)이면 남은 항목은 다음 공급자가 요약한다.
+  · 관문 서버의 하루 토큰 한도 429("오늘 쓸 수 있는 토큰을 다 썼어요")도 한도 소진으로 본다.
 """
 
 from __future__ import annotations
@@ -45,6 +51,10 @@ PROVIDERS = {
     "openrouter": Provider(
         "openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "openrouter.ai", False
     ),
+    # 주소는 .env 의 LOCAL_LLM_URL. 관문 서버가 json_object 를 Ollama format=json 으로 넘긴다.
+    "local": Provider(
+        "local", "", "LOCAL_LLM_API_KEY", "관문 서버 config.json service_keys", True
+    ),
 }
 
 
@@ -52,13 +62,16 @@ def provider_credentials(settings: Settings, name: str) -> tuple[str | None, str
     """(api_key, model)"""
     if name == "groq":
         return settings.groq_api_key, settings.groq_model
+    if name == "local":
+        return settings.local_llm_api_key, settings.local_llm_model
     return settings.openrouter_api_key, settings.openrouter_model
 
 
 def _is_daily_quota(response: httpx.Response) -> bool:
     # Groq: "... on requests per day (RPD) ..." / OpenRouter: "... free-models-per-day ..."
+    # 로컬 관문 서버: "오늘 쓸 수 있는 토큰을 다 썼어요"
     text = response.text.lower()
-    return "per day" in text or "per-day" in text
+    return "per day" in text or "per-day" in text or "오늘 쓸 수 있는" in text
 
 
 class OpenAICompatSummarizer:
@@ -77,10 +90,18 @@ class OpenAICompatSummarizer:
             raise RuntimeError(
                 f"{self.provider.key_env} 가 필요합니다. {self.provider.signup} 에서 발급하세요."
             )
+        self.is_local = provider == "local"
+        self.base_url = self.provider.base_url
+        timeout = 90.0
+        if self.is_local:
+            if not self.settings.local_llm_url:
+                raise RuntimeError("LOCAL_LLM_URL 이 필요합니다 (예: http://100.89.51.24:8080/v1).")
+            self.base_url = self.settings.local_llm_url.rstrip("/")
+            timeout = self.settings.local_llm_timeout
         self.max_retries = max_retries
         self.wait = wait
         self.exhausted = False
-        self._client = client or httpx.Client(timeout=httpx.Timeout(90.0, connect=10.0))
+        self._client = client or httpx.Client(timeout=httpx.Timeout(timeout, connect=10.0))
 
     def _headers(self) -> dict[str, str]:
         headers = {"Authorization": f"Bearer {self.api_key}"}
@@ -99,7 +120,7 @@ class OpenAICompatSummarizer:
             wait = self.wait
         time.sleep(min(wait, MAX_RETRY_AFTER))
 
-    def _generate(self, prompt: str) -> str | None:
+    def _generate(self, prompt: str, label: str | None = None) -> str | None:
         body: dict = {
             "model": self.model,
             "messages": [
@@ -110,9 +131,23 @@ class OpenAICompatSummarizer:
         }
         if self.provider.json_mode:
             body["response_format"] = {"type": "json_object"}
-        response = self._client.post(
-            f"{self.provider.base_url}/chat/completions", headers=self._headers(), json=body
-        )
+        if self.is_local:
+            body["max_tokens"] = 1024  # 관문 서버 기본값(2048)보다 짧게 — 출력이 짧은 JSON 이다
+            if label:
+                body["metadata"] = {"label": label}  # 관문 서버 관리자 화면에 보이는 이름
+        try:
+            response = self._client.post(
+                f"{self.base_url}/chat/completions", headers=self._headers(), json=body
+            )
+        except httpx.TransportError as error:  # 연결 실패 · 시간 초과
+            if self.is_local:
+                log.warning("로컬 AI 연결 실패 — 이번 배치에서는 더 부르지 않음: %r", error)
+                self.exhausted = True
+            else:
+                log.warning("%s 연결 오류 — 재시도: %r", self.provider.name, error)
+                if self.wait:
+                    time.sleep(self.wait)
+            return None
         if response.status_code == 429 and _is_daily_quota(response):
             log.warning("%s 일일 한도 소진 — 오늘은 더 요약하지 않음", self.provider.name)
             self.exhausted = True
@@ -135,7 +170,7 @@ class OpenAICompatSummarizer:
         for _ in range(self.max_retries + 1):
             if self.exhausted:
                 return None
-            text = self._generate(prompt)
+            text = self._generate(prompt, label=f"오늘의 법 / {ctx.official_name}")
             data = parse_response(text) if text else None
             if data is not None:
                 return SummaryResult(
