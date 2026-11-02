@@ -19,6 +19,7 @@ from datetime import date
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clock import today_kst
 from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
 from app.models import AISummary, Law, LawVersion
@@ -80,7 +81,7 @@ async def telegram_digest(
     settings: Settings,
     day: date | None = None,
 ) -> JobResult:
-    day = day or date.today()
+    day = day or today_kst()
     async with run_tracked(session, "telegram_digest") as tracker:
         result = tracker.result
         items = await load_items(session, day=day)
@@ -131,7 +132,7 @@ async def publish(
     sent = await telegram.send_photo(
         settings.telegram_channel_id,
         capture_url(settings.site_url, item.law_id),
-        post_caption(item, date.today(), settings.site_url),
+        post_caption(item, today_kst(), settings.site_url),
     )
     if sent is None:
         # 발송 실패 → 선점을 풀어 다시 누를 수 있게 한다 (선별 기록 is_featured 는 남긴다)

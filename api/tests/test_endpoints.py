@@ -9,6 +9,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.ai.stub import PROMPT_VERSION as STUB_VERSION
 from app.ai.stub import StubSummarizer
+from app.clock import today_kst
 from app.db import get_session
 from app.ingest.fixture import FixtureAssemblyClient, FixtureLawClient
 from app.ingest.jobs import ai_summary, bill_sync, law_sync
@@ -260,7 +261,7 @@ async def test_next_effective_day_for_empty_state(client):
     """빈 화면에서 '다음 시행일은 ○월 ○일입니다'를 보여주기 위한 값."""
     body = (await client.get("/api/calendar/next-effective")).json()
     if body is not None:
-        assert date.fromisoformat(body["date"]) > date.today()
+        assert date.fromisoformat(body["date"]) > today_kst()
 
     # 날짜별 화면의 빈 날: 그 날짜 다음 시행일 (픽스처는 2026-09 에 몰려 있다)
     body = (await client.get("/api/calendar/next-effective?after=2026-09-01")).json()
@@ -376,7 +377,7 @@ async def test_grouped_per_day_trims_items_but_keeps_count(client, session):
 async def test_sitemap_lists_each_law_once(client, session):
     from app.models import LawVersion
 
-    today = date.today()
+    today = today_kst()
     # 같은 법령의 버전 두 개가 기간 안에 — 주소는 한 번만
     session.add(LawVersion(law_id="901766", effective_date=today + timedelta(days=3)))
     session.add(LawVersion(law_id="901766", effective_date=today + timedelta(days=30)))
@@ -431,3 +432,28 @@ async def test_search_offset_pages_without_overlap(client):
     ids = lambda body: [i["fact"]["law_id"] for i in body["laws"]]  # noqa: E731
     assert first["law_total"] == second["law_total"]
     assert not set(ids(first)) & set(ids(second))
+
+
+async def test_reactions_disabled_returns_403(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "reactions_enabled", False)
+    resp = await client.post(
+        "/api/reactions",
+        json={"target_type": "law", "target_id": "901766", "reaction": 1},
+        headers={"X-Dev-User": "tester"},
+    )
+    assert resp.status_code == 403
+
+
+async def test_reaction_rejects_odd_target_id(client):
+    resp = await client.post(
+        "/api/reactions",
+        json={"target_type": "law", "target_id": "x" * 51, "reaction": 1},
+        headers={"X-Dev-User": "tester"},
+    )
+    assert resp.status_code == 422
+
+
+async def test_healthz(client):
+    assert (await client.get("/healthz")).json() == {"status": "ok"}

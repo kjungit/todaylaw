@@ -201,3 +201,12 @@ def test_links_point_to_that_days_version_when_not_current():
     text = digest_text(DAY, [current, later], "https://x.kr")
     assert "https://x.kr/law/000001\n" in text + "\n"
     assert f"https://x.kr/law/000002?on={DAY.isoformat()}" in text
+
+
+async def test_prod_stub_mode_refuses_webhook(webhook, monkeypatch):
+    """운영에서 stub 이면 발송 없이 '발송됨'만 찍히므로 받지 않는다."""
+    press, stub, session = webhook
+    monkeypatch.setattr(get_settings(), "app_env", "prod")
+    vid = await _version_id(session, "901766")
+    assert (await press(vid)).status_code == 503
+    assert stub.sent == []

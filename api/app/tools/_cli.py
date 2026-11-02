@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, timedelta
 
+from app.clock import today_kst
 from app.config import Settings, get_settings
 from app.ingest.client import LawClient
 from app.parsers.law_list import ParsedLawRow, parse_law_search
@@ -34,7 +35,7 @@ def settings_from(args: argparse.Namespace) -> Settings:
 def default_ef_yd(settings: Settings, today: date | None = None) -> str:
     if settings.data_source == "fixture":
         return FIXTURE_RANGE
-    today = today or date.today()
+    today = today or today_kst()
     return f"{today:%Y%m%d}~{today + timedelta(days=365):%Y%m%d}"
 
 

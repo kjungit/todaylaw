@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
+from app.clock import today_kst
 from app.curation import summary_rank
 from app.ingest import repository as repo
 from app.ingest.client import AssemblyClient, LawClient
@@ -127,7 +128,7 @@ BILL_LOOKBACK_DAYS = 14
 
 def default_bill_since(today: date | None = None) -> date:
     """기본 의안 수집 범위: 최근 2주 발의분 (그사이 접수·회부된 단계 변화도 반영된다)."""
-    return (today or date.today()) - timedelta(days=BILL_LOOKBACK_DAYS)
+    return (today or today_kst()) - timedelta(days=BILL_LOOKBACK_DAYS)
 
 
 def default_law_ranges(today: date | None = None) -> list[str]:
@@ -135,7 +136,7 @@ def default_law_ranges(today: date | None = None) -> list[str]:
 
     `efYd` 범위 조회가 지원되므로 한 달치가 **호출 1회**다.
     """
-    today = today or date.today()
+    today = today or today_kst()
     if today.month == 12:
         next_year, next_month = today.year + 1, 1
     else:
@@ -486,7 +487,7 @@ async def ai_summary(
         }
 
         calls = 0
-        for version, law in await prioritized_laws(session, today or date.today()):
+        for version, law in await prioritized_laws(session, today or today_kst()):
             if law_budget is not None and calls >= law_budget:
                 break
             if (ItemType.law, law.law_id) in existing:
@@ -603,7 +604,7 @@ async def prioritized_laws(
 
 async def law_contexts(session: AsyncSession, limit: int) -> list[SummaryContext]:
     """요약 재료 목록 (검수 도구용) — 요약 배치와 같은 순서."""
-    rows = (await prioritized_laws(session, date.today()))[:limit]
+    rows = (await prioritized_laws(session, today_kst()))[:limit]
     return [await _law_context(session, version, law) for version, law in rows]
 
 

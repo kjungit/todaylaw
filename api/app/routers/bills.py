@@ -5,6 +5,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
+from app.clock import today_kst
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
 from app.schemas.items import BillCounts, BillDetail, BillItem, DateGroup
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/api/bills", tags=["bills"])
 @router.get("/today", response_model=list[BillItem])
 async def proposed_today(session: SessionDep) -> list[BillItem]:
     """오늘 발의된 법안."""
-    today = date.today()
+    today = today_kst()
     return await queries.bills_proposed_between(session, today, today)
 
 
@@ -59,7 +60,7 @@ async def counts(session: SessionDep) -> BillCounts:
     """오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄."""
     week_start, _ = resolve_period("week")
     month_start, _ = resolve_period("month")
-    today = date.today()
+    today = today_kst()
     rows = dict(await queries.bill_calendar(session, min(week_start, month_start), today))
     latest = await queries.latest_bill_date(session, today)
     latest_count = rows.get(latest, 0) if latest else 0
@@ -85,7 +86,7 @@ async def latest_day(
     국회 오픈 API 는 그날 발의분을 다음 날에야 내려준다(의안정보시스템에는 당일 등록).
     아침 화면에 '오늘 발의 0건'만 보이지 않게, 홈과 발의 목록의 첫 탭은 이 날짜를 쓴다.
     """
-    latest = await queries.latest_bill_date(session, date.today())
+    latest = await queries.latest_bill_date(session, today_kst())
     if latest is None:
         return None
     items = await queries.bills_proposed_between(

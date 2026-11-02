@@ -37,6 +37,9 @@ async def webhook(
     expected = settings.telegram_webhook_secret
     if not expected or not secret or not hmac.compare_digest(secret, expected):
         raise HTTPException(403, "invalid secret")
+    if settings.is_prod and settings.telegram_mode == "stub":
+        # stub 은 발송 없이 성공을 돌려준다 — 운영에서 받으면 '발송됨'만 찍히고 채널엔 안 나간다
+        raise HTTPException(503, "TELEGRAM_MODE=stub")
 
     callback = update.get("callback_query")
     if not callback:
