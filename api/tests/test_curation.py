@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from app.curation import split_day
-from app.schemas.items import LawFact, LawItem, ParentRef
+from app.schemas.items import DeptLaw, LawFact, LawItem, ParentRef
 
 DAY = date(2026, 9, 21)
 
@@ -162,12 +162,8 @@ def test_summary_order_follows_feed():
     assert set(order[7:]) == {"오늘 타법개정", "오늘 직제", "오늘 답글 하위법령"}
 
 
-def _on(law_id: str, day: date) -> LawItem:
-    return LawItem(
-        fact=LawFact(
-            law_id=law_id, official_name=f"법령{law_id}", effective_date=day, is_current=True
-        )
-    )
+def _on(law_id: str, day: date) -> DeptLaw:
+    return DeptLaw(law_id=law_id, title=f"법령{law_id}", effective_date=day)
 
 
 def test_summarize_departments_counts_and_latest():

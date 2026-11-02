@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base, TimestampMixin, squash_trgm_index
 from app.models.enums import BillStatus
 
 
@@ -61,6 +61,7 @@ class Bill(Base, TimestampMixin):
         Index("idx_bills_propose_date", text("propose_date DESC")),
         Index("idx_bills_status", "status"),
         Index("idx_bills_committee", "committee"),
+        squash_trgm_index("idx_bills_name_trgm", "name"),
     )
 
 

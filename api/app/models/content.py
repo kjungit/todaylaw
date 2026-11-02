@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base, TimestampMixin, squash_trgm_index
 from app.models.enums import ItemType
 
 _item_type = Enum(ItemType, name="item_type", values_callable=lambda e: [m.value for m in e])
@@ -48,6 +48,7 @@ class AISummary(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("target_type", "target_id", "prompt_version", name="uq_summary"),
         Index("idx_summaries_target", "target_type", "target_id"),
+        squash_trgm_index("idx_summaries_easy_name_trgm", "easy_name"),
     )
 
 
