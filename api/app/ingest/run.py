@@ -18,6 +18,7 @@ import time
 from datetime import date, timedelta
 
 from app.ai.factory import make_summarizer, provider_chain, summarizer_meta
+from app.clock import today_kst
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.ingest.client import close_if_needed
@@ -191,7 +192,7 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                         bill_budget=bill_budget,
                         bill_since=None
                         if settings.data_source == "fixture"
-                        else date.today() - timedelta(days=BILL_SUMMARY_DAYS),
+                        else today_kst() - timedelta(days=BILL_SUMMARY_DAYS),
                     ),
                 )
                 usage_note = getattr(summarizer, "usage_note", lambda: None)()

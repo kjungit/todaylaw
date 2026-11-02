@@ -21,7 +21,7 @@ def _make_one(name: str, settings: Settings) -> Summarizer:
         from app.ai.gemini import GeminiSummarizer
 
         return GeminiSummarizer(settings)
-    if name in ("groq", "openrouter"):
+    if name in ("groq", "openrouter", "local"):
         from app.ai.openai_compat import OpenAICompatSummarizer
 
         return OpenAICompatSummarizer(name, settings)
@@ -55,7 +55,7 @@ def summarizer_meta(settings: Settings | None = None) -> tuple[str, str]:
 
     if first == "gemini":
         return PROMPT_VERSION, settings.gemini_model
-    if first in ("groq", "openrouter"):
+    if first in ("groq", "openrouter", "local"):
         from app.ai.openai_compat import provider_credentials
 
         return PROMPT_VERSION, provider_credentials(settings, first)[1]

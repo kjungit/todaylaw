@@ -45,10 +45,15 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((parseDate(b).getTime() - parseDate(a).getTime()) / 86_400_000);
 }
 
+/** 한국 날짜 `YYYY-MM-DD`. Vercel 은 UTC 라 `new Date()` 그대로면 00~09시(KST)에 어제가 된다. */
 export function todayIso(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  // en-CA 는 YYYY-MM-DD 로 찍는다
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 export type StatusTone = "proposed" | "effective" | "upcoming" | "discarded" | "neutral";

@@ -6,7 +6,7 @@ import { DiffList } from "@/components/feed/DiffView";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { Pager, pageCount, pageOf } from "@/components/feed/Pager";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { apiSafe } from "@/lib/api";
+import { apiOrNull } from "@/lib/api";
 import { formatFull, isIsoDate } from "@/lib/format";
 import { lawPath } from "@/lib/share-paths";
 import type { LawDetail } from "@/lib/types";
@@ -20,7 +20,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ page?: s
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const law = await apiSafe<LawDetail | null>(`/api/items/law/${id}?diff_limit=1`, null);
+  const law = await apiOrNull<LawDetail>(`/api/items/law/${id}?diff_limit=1`);
   // 상세 화면과 같은 내용 — 색인은 상세 하나로
   return { title: law ? `${law.fact.official_name} 비교표` : "비교표", robots: { index: false } };
 }
@@ -33,9 +33,8 @@ export default async function LawDiffPage({ params, searchParams }: Props) {
   // ?on= — 상세에서 본 그 버전의 비교표 (없으면 현행)
   const on = query.on && isIsoDate(query.on) ? query.on : null;
   const offset = (page - 1) * DIFF_PAGE;
-  const law = await apiSafe<LawDetail | null>(
+  const law = await apiOrNull<LawDetail>(
     `/api/items/law/${id}?diff_offset=${offset}&diff_limit=${DIFF_PAGE}${on ? `&on=${on}` : ""}`,
-    null,
   );
   if (!law || law.diff_count === 0 || page > pageCount(law.diff_count, DIFF_PAGE)) notFound();
   const { fact } = law;

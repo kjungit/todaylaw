@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 import { revalidateTag } from "next/cache";
 
 import { API_CACHE_TAG } from "@/lib/api";
@@ -14,9 +16,16 @@ import { API_CACHE_TAG } from "@/lib/api";
 export async function POST(request: Request) {
   const expected = process.env.REVALIDATE_SECRET;
   const given = request.headers.get("x-revalidate-secret");
-  if (!expected || given !== expected) {
+  if (!expected || !given || !sameSecret(given, expected)) {
     return Response.json({ revalidated: false }, { status: 401 });
   }
   revalidateTag(API_CACHE_TAG);
   return Response.json({ revalidated: true, tag: API_CACHE_TAG, at: new Date().toISOString() });
+}
+
+/** 길이가 다르면 바로 거짓, 같으면 시간 차 없이 비교한다. */
+function sameSecret(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
 }

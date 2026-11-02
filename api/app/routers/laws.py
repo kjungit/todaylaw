@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
+from app.clock import today_kst
 from app.curation import build_feed
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
@@ -16,7 +17,7 @@ router = APIRouter(prefix="/api/laws", tags=["laws"])
 @router.get("/effective/today", response_model=list[LawItem])
 async def effective_today(session: SessionDep) -> list[LawItem]:
     """오늘부터 시행되는 법."""
-    today = date.today()
+    today = today_kst()
     return await queries.laws_effective_between(session, today, today)
 
 
@@ -34,7 +35,7 @@ async def day(
     법률을 앞에 두고, 같은 날 모법이 함께 시행되는 하위법령은 답글(`children`), 타법개정과
     직제 규정은 묶음(`bundles`)으로 접는다. `total` 은 자르기 전 전체 건수다.
     """
-    target = date_ or date.today()
+    target = date_ or today_kst()
     items = await queries.laws_effective_between(session, target, target, dept_code=dept)
     posts, bundles = build_feed(items)
     if limit is not None:
@@ -53,7 +54,7 @@ async def shortcuts(
     session: SessionDep,
     date_: date | None = Query(None, alias="date", description="기준일. 기본값: 오늘"),
 ) -> list[Shortcut]:
-    base = date_ or date.today()
+    base = date_ or today_kst()
     rows = await queries.law_calendar(
         session, base, base + timedelta(days=max(SHORTCUT_OFFSETS))
     )
@@ -130,7 +131,7 @@ async def department_summary(
     date_: date | None = Query(None, alias="date", description="기준일. 기본값: 오늘"),
 ) -> list[DeptSummary]:
     """부처 목록 — 이번 달 시행 많은 순, 부처마다 최근·다음 시행 1건."""
-    return await queries.department_summaries(session, date_ or date.today())
+    return await queries.department_summaries(session, date_ or today_kst())
 
 
 @router.get("/{law_id}", response_model=LawDetail)

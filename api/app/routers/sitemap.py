@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app import queries
+from app.clock import today_kst
 from app.db import SessionDep
 from app.models import Bill, Law, LawVersion
 from app.routers.common import resolve_period
@@ -24,7 +25,7 @@ async def sitemap(session: SessionDep) -> SitemapOut:
     법령은 `law_id` 당 한 줄 (기간 안 버전이 여럿이면 가장 늦은 시행일). 예전에는 버전마다
     한 줄이라 같은 주소가 겹쳤다.
     """
-    today = date.today()
+    today = today_kst()
     start, end = today - timedelta(days=WINDOW_DAYS), today + timedelta(days=WINDOW_DAYS)
     law_rows = await session.execute(
         select(LawVersion.law_id, func.max(LawVersion.effective_date))

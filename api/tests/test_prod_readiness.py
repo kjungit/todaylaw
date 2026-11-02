@@ -1,0 +1,91 @@
+"""운영 배포 전 점검 — KST 날짜, 운영 기본값 거부, DB 접속 문자열, 좋아요 끄기."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+import pytest
+from pydantic import ValidationError
+
+from app import clock
+from app.config import DEV_JWT_SECRET, Settings, normalize_db_url
+from app.db import engine_options
+
+PROD_OK = {
+    "app_env": "prod",
+    "jwt_secret": "s3cret-for-prod",
+    "site_url": "https://todaylaw.kr",
+    "cors_origins": "https://todaylaw.kr,https://www.todaylaw.kr",
+}
+
+
+def _settings(**kw) -> Settings:
+    return Settings(_env_file=None, **kw)
+
+
+def test_today_is_korean_date_even_when_utc_is_yesterday(monkeypatch):
+    # UTC 10/31 23:30 = KST 11/1 08:30 — 텔레그램 아침 요약 시각
+    fixed = datetime(2026, 10, 31, 23, 30, tzinfo=UTC)
+
+    class FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz else fixed
+
+    monkeypatch.setattr(clock, "datetime", FakeDatetime)
+    assert clock.today_kst() == date(2026, 11, 1)
+
+
+def test_prod_accepts_real_values():
+    s = _settings(**PROD_OK)
+    assert s.is_prod
+    assert s.cors_origin_list == ["https://todaylaw.kr", "https://www.todaylaw.kr"]
+    assert s.reactions_on is False  # 로그인 전까지 운영에서는 끈다
+
+
+@pytest.mark.parametrize(
+    "override, needle",
+    [
+        ({"jwt_secret": DEV_JWT_SECRET}, "JWT_SECRET"),
+        ({"site_url": "http://localhost:3000"}, "SITE_URL"),
+        ({"cors_origins": "http://localhost:3000"}, "CORS_ORIGINS"),
+        ({"cors_origins": ""}, "CORS_ORIGINS"),
+        ({"reactions_enabled": True}, "REACTIONS_ENABLED"),
+    ],
+)
+def test_prod_rejects_dev_defaults(override, needle):
+    with pytest.raises(ValidationError, match=needle):
+        _settings(**{**PROD_OK, **override})
+
+
+def test_dev_keeps_defaults():
+    s = _settings()
+    assert not s.is_prod
+    assert s.reactions_on is True
+    assert "http://localhost:3000" in s.cors_origin_list
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (
+            "postgresql://u:p@host:5432/postgres?sslmode=require",
+            "postgresql+asyncpg://u:p@host:5432/postgres?ssl=require",
+        ),
+        ("postgres://u:p@host/db", "postgresql+asyncpg://u:p@host/db"),
+        ("postgresql+asyncpg://u:p@host/db?ssl=require", "postgresql+asyncpg://u:p@host/db?ssl=require"),
+    ],
+)
+def test_normalize_db_url(raw, expected):
+    assert normalize_db_url(raw) == expected
+
+
+def test_transaction_pooler_disables_prepared_statement_cache():
+    pooler = _settings(database_url="postgresql://u:p@x.pooler.supabase.com:6543/postgres")
+    args = engine_options(pooler)["connect_args"]
+    assert args["statement_cache_size"] == 0
+    assert args["prepared_statement_cache_size"] == 0
+    assert args["prepared_statement_name_func"]() != args["prepared_statement_name_func"]()
+
+    session = _settings(database_url="postgresql://u:p@x.pooler.supabase.com:5432/postgres")
+    assert "connect_args" not in engine_options(session)

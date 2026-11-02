@@ -6,6 +6,8 @@ import calendar
 from datetime import date, timedelta
 from typing import Literal
 
+from app.clock import today_kst
+
 Period = Literal["today", "week", "month", "next_month"]
 
 # 목록 API 는 상한 없이 전부 돌려준다. 대신 임의 범위(from/to)는 이 길이로 막는다.
@@ -22,7 +24,7 @@ def check_range(start: date, end: date) -> None:
 
 
 def resolve_period(period: Period, today: date | None = None) -> tuple[date, date]:
-    today = today or date.today()
+    today = today or today_kst()
     if period == "today":
         return today, today
     if period == "week":

@@ -6,6 +6,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
+from app.clock import today_kst
 from app.curation import build_feed
 from app.db import SessionDep
 from app.schemas.items import CalendarDay, CalendarOut, UpcomingDay
@@ -45,7 +46,7 @@ async def next_effective_day(
     빈 상태 문구("오늘 시행되는 법은 없습니다. 다음 시행일은 9월 25일입니다.")에 쓴다.
     빈 화면에서 다음 행동을 알려주기 위한 것.
     """
-    base = after or date.today()
+    base = after or today_kst()
     rows = await queries.law_calendar(session, base, date(base.year + 1, 12, 31))
     for day, count in rows:
         if day > base:
@@ -63,7 +64,7 @@ async def upcoming_days(
 
     위젯이 날짜마다 하루치 목록을 통째로 받던 것을 대신한다.
     """
-    base = after or date.today()
+    base = after or today_kst()
     rows = await queries.law_calendar(session, base, date(base.year + 1, 12, 31))
     out: list[UpcomingDay] = []
     for day, count in [(d, c) for d, c in rows if d > base][:limit]:

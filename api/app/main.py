@@ -37,15 +37,18 @@ app = FastAPI(
     title="오늘의 법 API",
     version="0.1.0",
     description=DESCRIPTION,
+    # 운영에서는 API 문서를 닫는다 (내부 구조 노출 최소화)
+    docs_url=None if settings.is_prod else "/docs",
+    redoc_url=None if settings.is_prod else "/redoc",
+    openapi_url=None if settings.is_prod else "/openapi.json",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    # 로컬 개발용. 배포 시 실제 도메인으로 좁힐 것.
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # CORS_ORIGINS — 운영은 웹 도메인만. 쿠키를 쓰지 않으므로 credentials 는 끈다.
+    allow_origins=settings.cors_origin_list,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Dev-User"],
 )
 
 for router in (
@@ -64,6 +67,9 @@ for router in (
 
 @app.get("/", tags=["meta"])
 async def root() -> dict[str, str]:
+    if settings.is_prod:
+        # 운영에서는 수집 모드 · AI 공급자 같은 내부 설정을 내보내지 않는다
+        return {"service": "오늘의 법"}
     return {
         "service": "오늘의 법",
         "docs": "/docs",
@@ -71,3 +77,9 @@ async def root() -> dict[str, str]:
         "data_source": settings.data_source,
         "ai_provider": settings.ai_provider,
     }
+
+
+@app.get("/healthz", tags=["meta"])
+async def healthz() -> dict[str, str]:
+    """생존 확인 (DB 를 보지 않음). 데이터 신선도는 /api/health/sync."""
+    return {"status": "ok"}

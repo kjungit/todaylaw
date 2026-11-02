@@ -9,6 +9,14 @@ import { API_BASE } from "@/lib/api";
 import type { ReactionOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+/**
+ * 좋아요/싫어요는 로그인 전이라 개발용 스텁 인증이다 — 운영 빌드에서는 기본으로 숨긴다
+ * (API 의 REACTIONS_ENABLED 와 짝). 켜려면 NEXT_PUBLIC_REACTIONS_ENABLED=true.
+ */
+const REACTIONS_ENABLED = process.env.NEXT_PUBLIC_REACTIONS_ENABLED
+  ? process.env.NEXT_PUBLIC_REACTIONS_ENABLED === "true"
+  : process.env.NODE_ENV !== "production";
+
 type Target = { targetType: "law" | "bill"; targetId: string; likes: number; dislikes: number };
 
 /** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인 전이라 개발용 `X-Dev-User` 헤더를 쓴다. */
@@ -51,26 +59,30 @@ export function PostActions({ share, href, ...target }: Target & { share: ShareI
 
   return (
     <div className="-mx-2.5 mt-0.5 flex items-center justify-between">
-      <button
-        type="button"
-        onClick={() => react(1)}
-        aria-pressed={mine === 1}
-        aria-label="좋아요"
-        className={cn(btn, "hover:text-point", mine === 1 && "text-point")}
-      >
-        <ThumbsUp className={cn("h-[18px] w-[18px]", mine === 1 && "fill-current")} strokeWidth={1.8} />
-        <span className="tnum">{likes}</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => react(-1)}
-        aria-pressed={mine === -1}
-        aria-label="싫어요"
-        className={cn(btn, "hover:text-discarded", mine === -1 && "text-discarded")}
-      >
-        <ThumbsDown className={cn("h-[18px] w-[18px]", mine === -1 && "fill-current")} strokeWidth={1.8} />
-        <span className="tnum">{dislikes}</span>
-      </button>
+      {REACTIONS_ENABLED && (
+        <>
+          <button
+            type="button"
+            onClick={() => react(1)}
+            aria-pressed={mine === 1}
+            aria-label="좋아요"
+            className={cn(btn, "hover:text-point", mine === 1 && "text-point")}
+          >
+            <ThumbsUp className={cn("h-[18px] w-[18px]", mine === 1 && "fill-current")} strokeWidth={1.8} />
+            <span className="tnum">{likes}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => react(-1)}
+            aria-pressed={mine === -1}
+            aria-label="싫어요"
+            className={cn(btn, "hover:text-discarded", mine === -1 && "text-discarded")}
+          >
+            <ThumbsDown className={cn("h-[18px] w-[18px]", mine === -1 && "fill-current")} strokeWidth={1.8} />
+            <span className="tnum">{dislikes}</span>
+          </button>
+        </>
+      )}
       <Link href={href} aria-label="상세 보기" className={cn(btn, "hover:text-text")}>
         <FileText className="h-[18px] w-[18px]" strokeWidth={1.8} />
         상세
@@ -108,33 +120,39 @@ export function DetailActions({
 
   return (
     <>
-      <div className="flex gap-4 border-t border-border py-3 text-[14px] text-muted">
-        <span>
-          <b className="tnum font-bold text-text">{likes}</b> 좋아요
-        </span>
-        <span>
-          <b className="tnum font-bold text-text">{dislikes}</b> 싫어요
-        </span>
-      </div>
+      {REACTIONS_ENABLED && (
+        <div className="flex gap-4 border-t border-border py-3 text-[14px] text-muted">
+          <span>
+            <b className="tnum font-bold text-text">{likes}</b> 좋아요
+          </span>
+          <span>
+            <b className="tnum font-bold text-text">{dislikes}</b> 싫어요
+          </span>
+        </div>
+      )}
       <div className="flex justify-around border-y border-border">
-        <button
-          type="button"
-          onClick={() => react(1)}
-          aria-pressed={mine === 1}
-          aria-label="좋아요"
-          className={cn(btn, "hover:text-point", mine === 1 && "text-point")}
-        >
-          <ThumbsUp className={cn("h-5 w-5", mine === 1 && "fill-current")} strokeWidth={1.8} />
-        </button>
-        <button
-          type="button"
-          onClick={() => react(-1)}
-          aria-pressed={mine === -1}
-          aria-label="싫어요"
-          className={cn(btn, "hover:text-discarded", mine === -1 && "text-discarded")}
-        >
-          <ThumbsDown className={cn("h-5 w-5", mine === -1 && "fill-current")} strokeWidth={1.8} />
-        </button>
+        {REACTIONS_ENABLED && (
+          <>
+            <button
+              type="button"
+              onClick={() => react(1)}
+              aria-pressed={mine === 1}
+              aria-label="좋아요"
+              className={cn(btn, "hover:text-point", mine === 1 && "text-point")}
+            >
+              <ThumbsUp className={cn("h-5 w-5", mine === 1 && "fill-current")} strokeWidth={1.8} />
+            </button>
+            <button
+              type="button"
+              onClick={() => react(-1)}
+              aria-pressed={mine === -1}
+              aria-label="싫어요"
+              className={cn(btn, "hover:text-discarded", mine === -1 && "text-discarded")}
+            >
+              <ThumbsDown className={cn("h-5 w-5", mine === -1 && "fill-current")} strokeWidth={1.8} />
+            </button>
+          </>
+        )}
         {sourceUrl && (
           <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label={sourceLabel} title={sourceLabel} className={btn}>
             <ExternalLink className="h-5 w-5" strokeWidth={1.8} />

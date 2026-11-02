@@ -13,7 +13,7 @@ import { SiteFooter } from "@/components/feed/SiteFooter";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
-import { apiSafe } from "@/lib/api";
+import { apiOrNull } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { billStatusView, formatDot, formatFull, formatSlash, isIsoDate, lawBadge, todayIso } from "@/lib/format";
 import { ogImagePath } from "@/lib/share-image";
@@ -35,7 +35,7 @@ async function versionOf(searchParams: Props["searchParams"]): Promise<string | 
 async function getLaw(id: string, on: string | null): Promise<LawDetail | null> {
   // 비교표는 앞의 DIFF_INLINE 행만 — 나머지는 /law/[id]/diff 에서 쪽을 나눠 본다
   const version = on ? `&on=${on}` : "";
-  return apiSafe<LawDetail | null>(`/api/items/law/${id}?diff_limit=${DIFF_INLINE}${version}`, null);
+  return apiOrNull<LawDetail>(`/api/items/law/${id}?diff_limit=${DIFF_INLINE}${version}`);
 }
 
 /**

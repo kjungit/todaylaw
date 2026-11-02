@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CardMaker } from "@/components/CardMaker";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
-import { apiSafe } from "@/lib/api";
+import { apiOrNull } from "@/lib/api";
 import { cardImagePath, imageFileName } from "@/lib/share-paths";
 import type { LawDetail } from "@/lib/types";
 
@@ -13,7 +13,7 @@ export const metadata = { title: "카드뉴스 만들기", robots: { index: fals
 /** 카드뉴스 만들기 (CardMaker / DeskCardMaker). */
 export default async function CardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const law = await apiSafe<LawDetail | null>(`/api/items/law/${id}?diff_limit=1`, null);
+  const law = await apiOrNull<LawDetail>(`/api/items/law/${id}?diff_limit=1`);
   if (!law) notFound();
   const { fact } = law;
   const title = law.ai?.easy_name ?? fact.official_name;

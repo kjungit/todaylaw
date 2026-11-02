@@ -79,7 +79,7 @@ web/          Next.js 15 App Router (TypeScript)
 | 변수 | 기본값 | 다른 값 | 필요한 키 |
 |---|---|---|---|
 | `DATA_SOURCE` | `fixture` | `live` | `LAW_API_OC`, `ASSEMBLY_API_KEY` |
-| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude`, 쉼표 체인(`gemini,groq,openrouter`) | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` |
+| `AI_PROVIDER` | `stub` | `gemini` / `groq` / `openrouter` / `claude` / `local`, 쉼표 체인(`local,gemini,groq`) | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` / `LOCAL_LLM_URL`+`LOCAL_LLM_API_KEY` |
 
 전체 조문은 어디에도 저장하지 않습니다. 비교표에 쓰는 **바뀐 조문만** `law_article_diffs` 에 남고,
 API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Supabase 무료 500MB 대응).
@@ -115,6 +115,24 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 | CI | `.github/workflows/ci.yml` | api(ruff · alembic upgrade+check · pytest, postgres 서비스) / web(tsc · build) / smoke(픽스처로 API · 웹 기동 → Playwright) / API 이미지 빌드 |
 | API 이미지 | `api/Dockerfile` | Cloud Run 서비스(uvicorn)와 Cloud Run Job(배치)이 같은 이미지. 배치는 command 만 덮어씀 |
 | 화면 캐시 무효화 | `web/app/api/revalidate` | 배치가 끝나면 `POST {SITE_URL}/api/revalidate` (헤더 `x-revalidate-secret`). `REVALIDATE_SECRET` 이 비면 건너뜀 |
+
+### 운영 환경변수 체크리스트
+
+`APP_ENV=prod` 면 아래 개발용 기본값이 남아 있을 때 API 가 **기동하지 않습니다** (`config.py` `_reject_dev_defaults_in_prod`).
+
+| 어디 | 변수 | 운영 값 |
+|---|---|---|
+| API · Job | `APP_ENV` | `prod` (`/docs` 닫힘, 좋아요/싫어요 꺼짐) |
+| API · Job | `DATABASE_URL` | Supabase **풀러** 주소. API 는 6543(트랜잭션)도 되고, `alembic` 은 5432(세션)로 |
+| API · Job | `SITE_URL` · `REVALIDATE_SECRET` | 웹 주소 · 웹과 같은 비밀값 |
+| API | `CORS_ORIGINS` | `https://todaylaw.kr,https://www.todaylaw.kr` |
+| API · Job | `JWT_SECRET` | 임의의 긴 값 |
+| Job | `LAW_API_OC` · `ASSEMBLY_API_KEY` · AI 키 · 텔레그램 | 수집 · 요약 · 발송용 (이미지에 `DATA_SOURCE=live` 가 박혀 있어 API 서비스에도 공공 API 키는 필요) |
+| Vercel | `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_API_BASE` | **첫 빌드 전에.** 비면 localhost 로 굳은 채 빌드가 "성공"한다 |
+| Vercel | `NEXT_PUBLIC_SITE_DOMAIN` · `NEXT_PUBLIC_CONTACT_EMAIL` · `NEXT_PUBLIC_OPERATOR_NAME` · `REVALIDATE_SECRET` | 카드 하단 도메인 · 문의 메일 · 운영자 |
+
+"오늘"은 서버 시간대와 무관하게 **한국 날짜**입니다 (`app/clock.py` `today_kst`, `web/lib/format.ts` `todayIso`).
+Cloud Scheduler 트리거는 시간대를 `Asia/Seoul` 로 만드세요.
 
 Cloud Run Job 예시 (Cloud Scheduler 가 트리거):
 
@@ -189,7 +207,7 @@ uv run python -m app.ingest.run --job ai_summary --provider gemini,groq,openrout
 ## 테스트
 
 ```bash
-cd api && uv run pytest        # 219개
+cd api && uv run pytest        # 268개
 ```
 
 DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다(개발 DB는 건드리지 않음).
@@ -245,7 +263,7 @@ pnpm test:smoke                         # 다른 주소면 SMOKE_BASE_URL=http:/
 | 항목 | 막고 있는 것 |
 |---|---|
 | AI 요약 전체 실행 (예산 없이 `--job ai_summary`) | 유료 AI 키 (Gemini 또는 Claude) |
-| 소셜 로그인 + JWT, 반응 실인증, 키워드 서버 저장 | 카카오 · 네이버 · 구글 OAuth 앱키 + 도메인 (현재는 `X-Dev-User` 스텁) |
+| 소셜 로그인 + JWT, 반응 실인증, 키워드 서버 저장 | 카카오 · 네이버 · 구글 OAuth 앱키 + 도메인 (현재는 `X-Dev-User` 스텁 — 운영에서는 좋아요/싫어요를 끔) |
 | 카카오톡 공유 버튼 | 카카오 JS 키 (현재는 기기 공유 시트 → 링크 복사) |
 | 키워드 알림 발송 (08:00 매칭 + Web Push) | 로그인 + HTTPS 배포 |
 | 텔레그램 채널 포스팅 · 운영 보고 DM | 봇 토큰 (@BotFather) + 관리자 chat_id |
@@ -254,7 +272,9 @@ pnpm test:smoke                         # 다른 주소면 SMOKE_BASE_URL=http:/
 
 | 항목 | 메모 |
 |---|---|
-| Supabase · Cloud Run + Scheduler · Vercel + 도메인 · Sentry | CI · 도커 이미지는 준비됨 |
+| Supabase · Cloud Run + Scheduler · Vercel + 도메인 · Sentry | CI · 도커 이미지는 준비됨. 배포(CD)·인프라 스크립트는 없음 — 콘솔에서 수동 |
+| Sentry | `SENTRY_DSN` 자리만 있고 SDK 미설치. `/privacy` 처리위탁 목록에는 올라가 있음 — 설치하거나 문구에서 빼기 |
+| 백업 · 모니터링 | Supabase 무료 티어는 PITR 없음 → `pg_dump` 주기 실행. `/api/health/sync` 업타임 체크 · Job 실패 알림 |
 | 문의 이메일 · 서비스 도메인 | `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_SITE_DOMAIN`, `NEXT_PUBLIC_SITE_URL` |
 | 이용약관 · 개인정보 처리방침 | 초안은 `/terms` · `/privacy` 에 있음 (docs/10). 공개 전에 운영자 이름 · 시행일만 채우면 됨 |
 | 법제처 운영계정 트래픽 상향 | 출시 전 |

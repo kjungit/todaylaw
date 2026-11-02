@@ -7,16 +7,19 @@ API 키는 전부 Optional 이다. 키가 없어도 fixture/stub 모드로 전�
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-AI_PROVIDERS = ("stub", "claude", "gemini", "groq", "openrouter")
+DEV_JWT_SECRET = "dev-only-not-for-production"
+
+AI_PROVIDERS = ("stub", "claude", "gemini", "groq", "openrouter", "local")
 
 
 def parse_providers(value: str) -> list[str]:
@@ -44,12 +47,21 @@ class Settings(BaseSettings):
     )
 
     # --- 동작 모드 ---
+    # prod: 기동 시 개발용 기본값(JWT 비밀값 · localhost 주소 · CORS)이 남아 있으면 실패하고,
+    #       /docs 를 닫고, 개발용 스텁 인증을 쓰는 좋아요/싫어요를 기본으로 끈다.
+    app_env: Literal["dev", "prod"] = "dev"
     data_source: Literal["fixture", "live"] = "fixture"
     # 하나 또는 쉼표 체인 (예: gemini,groq,openrouter). parse_providers 참고.
     ai_provider: str = "stub"
 
     # --- DB ---
+    # Supabase 접속 문자열(postgresql://…?sslmode=require)을 그대로 넣어도 된다
+    # (normalize_db_url 참고).
+    # Cloud Run 은 IPv4 라 Supabase 풀러 주소를 쓴다. 6543(트랜잭션 모드)도 지원(db.engine_options).
     database_url: str = "postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw"
+    # 인스턴스당 연결 수. Cloud Run 인스턴스 수 × (pool + overflow) 가 Supabase 한도를 넘지 않게.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
 
     # --- 공공 API ---
     law_api_oc: str | None = None
@@ -72,13 +84,27 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-oss-20b:free"
+    # 팀 데스크탑의 로컬 AI 관문 서버(OpenAI 호환 /v1). Tailscale 안에서만 열려 있다.
+    # 모델은 관문 서버 config.json 이 정한다. 여기 값은 요약 기록(model 열)에 남기는 이름이다.
+    local_llm_url: str | None = None  # 예: http://100.89.51.24:8080/v1
+    local_llm_api_key: str | None = None  # 관문 서버 service_keys 의 키
+    local_llm_model: str = "qwen3.5:9b"
+    # 그래픽카드가 한 장이라 앞 요청이 끝나길 최대 30분 기다린다(관문 서버 proxy_wait_sec).
+    local_llm_timeout: float = 2400.0
     # 배치 1회에 AI 를 부를 최대 횟수. 비우면 제한 없음(유료). 무료 티어(하루 20건)는 15 + 5.
     ai_law_budget: int | None = None
     ai_bill_budget: int | None = None
 
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None
-    jwt_secret: str = "dev-only-not-for-production"
+    jwt_secret: str = DEV_JWT_SECRET
+    # 좋아요/싫어요. 로그인 전이라 X-Dev-User 스텁 인증이다 — 헤더만 바꾸면 표를 늘릴 수 있다.
+    # 비우면 dev 에서만 켠다. 운영에서 켜려면 소셜 로그인이 먼저 붙어야 한다.
+    reactions_enabled: bool | None = None
+
+    # --- API 서버 ---
+    # 브라우저가 API 를 직접 부르는 출처(쉼표 구분). 운영은 웹 도메인으로 바꾼다.
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # --- 텔레그램 채널 (docs/07 11절) ---
     # stub: 실제 발송 없이 로그만 / live: Bot API 호출 (토큰·채널·관리자·시크릿 필요)
@@ -104,6 +130,42 @@ class Settings(BaseSettings):
     # --- 경로 ---
     fixtures_dir: Path = Field(default_factory=lambda: REPO_ROOT / ".fixtures")
 
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        return normalize_db_url(value)
+
+    @property
+    def is_prod(self) -> bool:
+        return self.app_env == "prod"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def reactions_on(self) -> bool:
+        return self.reactions_enabled if self.reactions_enabled is not None else not self.is_prod
+
+    @model_validator(mode="after")
+    def _reject_dev_defaults_in_prod(self) -> Settings:
+        if not self.is_prod:
+            return self
+        problems = []
+        if self.jwt_secret == DEV_JWT_SECRET:
+            problems.append("JWT_SECRET 이 개발용 기본값")
+        if _is_local(self.site_url):
+            problems.append(f"SITE_URL 이 {self.site_url}")
+        if not self.cors_origin_list or any(_is_local(o) for o in self.cors_origin_list):
+            problems.append(f"CORS_ORIGINS 가 {self.cors_origins!r}")
+        if self.reactions_enabled:
+            problems.append("REACTIONS_ENABLED=true (로그인 없이 X-Dev-User 스텁 인증)")
+        if problems:
+            raise ValueError(
+                "APP_ENV=prod 인데 " + " · ".join(problems) + " 입니다. 운영 값을 채우세요."
+            )
+        return self
+
     @model_validator(mode="after")
     def _require_keys_for_live_modes(self) -> Settings:
         if self.data_source == "live":
@@ -125,6 +187,10 @@ class Settings(BaseSettings):
             "gemini": ("GEMINI_API_KEY", self.gemini_api_key),
             "groq": ("GROQ_API_KEY", self.groq_api_key),
             "openrouter": ("OPENROUTER_API_KEY", self.openrouter_api_key),
+            "local": (
+                "LOCAL_LLM_URL / LOCAL_LLM_API_KEY",
+                self.local_llm_url and self.local_llm_api_key,
+            ),
         }
         for provider in parse_providers(self.ai_provider):
             if provider == "stub":
@@ -151,6 +217,24 @@ class Settings(BaseSettings):
                     "값을 채우거나 TELEGRAM_MODE=stub 으로 두세요."
                 )
         return self
+
+
+def normalize_db_url(url: str) -> str:
+    """복사한 접속 문자열을 asyncpg 용으로 맞춘다.
+
+    - `postgres://` · `postgresql://` → `postgresql+asyncpg://`
+      (드라이버가 없으면 설치 안 된 psycopg2 를 찾는다)
+    - `sslmode=require` → `ssl=require` (asyncpg 는 sslmode 를 모른다)
+    """
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            url = "postgresql+asyncpg://" + url[len(prefix) :]
+            break
+    return re.sub(r"([?&])sslmode=", r"\1ssl=", url)
+
+
+def _is_local(url: str) -> bool:
+    return any(h in url for h in ("localhost", "127.0.0.1", "0.0.0.0"))
 
 
 @lru_cache

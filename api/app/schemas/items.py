@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import BillStatus, ChangeType, DiffSource, ItemType, LawRelation
 
@@ -331,7 +331,7 @@ class DeptSummary(BaseModel):
 
 class ReactionIn(BaseModel):
     target_type: ItemType
-    target_id: str
+    target_id: str = Field(min_length=1, max_length=50, pattern=r"^[\w-]+$")
     reaction: int  # 1 | -1 | 0(취소)
 
 
