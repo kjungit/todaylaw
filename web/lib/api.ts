@@ -48,4 +48,18 @@ export async function apiSafe<T>(path: string, fallback: T, options?: FetchOptio
   }
 }
 
+/**
+ * 상세 화면용 — 없는 항목(404 · 잘못된 id 422)만 `null` 로 돌려주고, 그 밖의 실패는 던진다.
+ * `apiSafe` 로 감싸면 API 장애가 "없는 페이지 + noindex" 로 보이고 ISR 에 그대로 캐시된다.
+ * 던지면 error.tsx 가 보이고 캐시되지 않는다.
+ */
+export async function apiOrNull<T>(path: string, options?: FetchOptions): Promise<T | null> {
+  try {
+    return await api<T>(path, options);
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 422)) return null;
+    throw e;
+  }
+}
+
 export { BASE as API_BASE };

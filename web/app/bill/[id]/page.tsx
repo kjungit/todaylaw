@@ -14,7 +14,7 @@ import { ExpandText } from "@/components/ExpandText";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { apiSafe } from "@/lib/api";
+import { apiOrNull } from "@/lib/api";
 import { billStatusView, formatDot, formatFull, formatShort } from "@/lib/format";
 import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 export const revalidate = 3600;
 
 async function getBill(id: string): Promise<BillDetail | null> {
-  return apiSafe<BillDetail | null>(`/api/items/bill/${id}`, null);
+  return apiOrNull<BillDetail>(`/api/items/bill/${id}`);
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
