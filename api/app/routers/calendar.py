@@ -6,8 +6,9 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
+from app.curation import build_feed
 from app.db import SessionDep
-from app.schemas.items import CalendarDay, CalendarOut
+from app.schemas.items import CalendarDay, CalendarOut, UpcomingDay
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 
@@ -50,6 +51,33 @@ async def next_effective_day(
         if day > base:
             return CalendarDay(date=day, count=count)
     return None
+
+
+@router.get("/upcoming", response_model=list[UpcomingDay])
+async def upcoming_days(
+    session: SessionDep,
+    after: date | None = Query(None, description="이 날짜 다음부터. 기본값: 오늘"),
+    limit: int = Query(4, ge=1, le=10),
+) -> list[UpcomingDay]:
+    """곧 시행 — 가까운 시행일 `limit` 개와 그날 대표 1건 (피드 첫 게시물과 같은 기준).
+
+    위젯이 날짜마다 하루치 목록을 통째로 받던 것을 대신한다.
+    """
+    base = after or date.today()
+    rows = await queries.law_calendar(session, base, date(base.year + 1, 12, 31))
+    out: list[UpcomingDay] = []
+    for day, count in [(d, c) for d, c in rows if d > base][:limit]:
+        posts, bundles = build_feed(await queries.laws_effective_between(session, day, day))
+        top = posts[0].item if posts else next((b.items[0] for b in bundles if b.items), None)
+        out.append(
+            UpcomingDay(
+                date=day,
+                count=count,
+                title=(top.ai.easy_name if top.ai else top.fact.official_name) if top else None,
+                law_id=top.fact.law_id if top else None,
+            )
+        )
+    return out
 
 
 @router.get("/{year}/{month}", response_model=CalendarOut)

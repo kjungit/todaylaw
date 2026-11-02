@@ -115,10 +115,12 @@ async function LawTab({ today }: { today: string }) {
 async function BillTab({ today }: { today: string }) {
   // 국회 오픈 API 는 그날 발의분을 다음 날 내려준다 → '오늘' 대신 가장 최근 발의일을 보여준다.
   const [latest, counts] = await Promise.all([
-    apiSafe<DateGroup | null>(`/api/bills/latest`, null),
+    // 앞의 HOME_BILLS 건만 받는다. count 는 그날 전체 건수
+    apiSafe<DateGroup | null>(`/api/bills/latest?limit=${HOME_BILLS}`, null),
     apiSafe<BillCounts>(`/api/bills/counts`, { today: 0, week: 0, month: 0, latest_count: 0 }),
   ]);
   const items = (latest?.items ?? []) as BillItem[];
+  const total = latest?.count ?? 0;
   const isToday = latest?.date === today;
 
   return (
@@ -128,7 +130,7 @@ async function BillTab({ today }: { today: string }) {
         left={<span className="text-[17px] font-bold">{formatDayHeader(latest?.date ?? today)}</span>}
         right={
           <>
-            {isToday ? "오늘 발의" : "최근 발의"} <b className="tnum font-bold text-point">{items.length}건</b>
+            {isToday ? "오늘 발의" : "최근 발의"} <b className="tnum font-bold text-point">{total}건</b>
           </>
         }
       />
@@ -142,11 +144,11 @@ async function BillTab({ today }: { today: string }) {
           발의된 법안 정보가 아직 없어요.
         </p>
       ) : (
-        items.slice(0, HOME_BILLS).map((item) => <BillPost key={item.fact.bill_id} item={item} />)
+        items.map((item) => <BillPost key={item.fact.bill_id} item={item} />)
       )}
-      {items.length > HOME_BILLS && (
+      {total > items.length && (
         <AccentRow href="/bills" indent>
-          발의 법안 {items.length - HOME_BILLS}건 더 보기
+          발의 법안 {total - items.length}건 더 보기
         </AccentRow>
       )}
       <UpcomingRow href="/bills?period=week" title="이번주" sub={`${periodLabel("week", today)} 발의`} count={counts.week} />

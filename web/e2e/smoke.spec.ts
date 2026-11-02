@@ -9,9 +9,12 @@ const PAGES = [
   "/?tab=bill",
   "/date/2026-09-21",
   "/law/901766",
+  "/law/901766?on=2024-03-01", // 현행이 아닌 버전
+  "/law/901766/diff", // 비교표 전체 (쪽 나눔)
   "/law/901766/card",
   "/bills",
   "/bills?period=month",
+  "/bills?period=month&page=2", // 쪽 나눔 — 넘어간 쪽은 빈 목록이어도 200
   "/bill/PRC_A2B6C0D1E2F3",
   "/bill/PRC_D5E9F3G4H6I7", // 제안이유 없음 → ai=null
   "/calendar",
@@ -20,6 +23,7 @@ const PAGES = [
   "/search",
   `/search?q=${encodeURIComponent("자동차")}`,
   `/search?q=${encodeURIComponent("자동차")}&tab=law`,
+  `/search?q=${encodeURIComponent("법")}&tab=law&page=2`,
   "/keywords",
   "/login",
   "/about",
@@ -62,6 +66,14 @@ test("데이터가 실제로 보인다", async ({ page }) => {
 
   await page.goto(`/search?q=${encodeURIComponent("자동차 관리법")}`);
   await expect(page.getByRole("tab", { name: /법령 3/ })).toBeVisible();
+});
+
+test("지난 버전 화면은 그 버전을 보여 주고 현행으로 가는 링크가 있다", async ({ page }) => {
+  await page.goto("/law/901766?on=2024-03-01");
+  await expect(page.getByText("보고 있는 버전")).toBeVisible();
+  await expect(page.locator('a[href="/law/901766"]').first()).toBeAttached();
+  // 검색엔진에는 버전 주소가 아니라 법령 하나로
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/law\/901766$/);
 });
 
 /**

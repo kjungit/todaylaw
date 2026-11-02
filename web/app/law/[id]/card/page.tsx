@@ -13,7 +13,7 @@ export const metadata = { title: "카드뉴스 만들기", robots: { index: fals
 /** 카드뉴스 만들기 (CardMaker / DeskCardMaker). */
 export default async function CardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const law = await apiSafe<LawDetail | null>(`/api/items/law/${id}`, null);
+  const law = await apiSafe<LawDetail | null>(`/api/items/law/${id}?diff_limit=1`, null);
   if (!law) notFound();
   const { fact } = law;
   const title = law.ai?.easy_name ?? fact.official_name;

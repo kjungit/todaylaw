@@ -10,9 +10,21 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import bills, calendar, health, items, laws, reactions, search, telegram
+from app.redact import install_log_redaction
+from app.routers import (
+    bills,
+    calendar,
+    health,
+    items,
+    laws,
+    reactions,
+    search,
+    sitemap,
+    telegram,
+)
 
 settings = get_settings()
+install_log_redaction()
 
 DESCRIPTION = """발의·시행되는 법을 날짜별로 보여주고 AI가 쉬운 말로 풀어주는 서비스의 API.
 
@@ -42,6 +54,7 @@ for router in (
     calendar.router,
     items.router,
     search.router,
+    sitemap.router,
     reactions.router,
     health.router,
     telegram.router,

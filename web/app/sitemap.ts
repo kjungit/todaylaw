@@ -1,26 +1,18 @@
 import type { MetadataRoute } from "next";
 
 import { apiSafe } from "@/lib/api";
-import { addDays, todayIso } from "@/lib/format";
 import { SITE_URL } from "@/lib/site";
-import type { BillItem, DeptSummary, LawItem } from "@/lib/types";
+import type { SitemapOut } from "@/lib/types";
 
 export const revalidate = 3600;
 
 /**
  * 검색엔진용 목록 — 오늘 기준 앞뒤 석 달의 법령·날짜, 이번 달 발의 법안, 부처.
- * API 는 한 번에 92일까지라 법령은 과거·미래로 나눠 받는다.
+ * 주소 재료만 주는 `/api/sitemap` 을 쓴다 (목록 API 로 항목 전체를 받으면 MB 단위였다).
+ * 법령은 law_id 당 한 줄 — 기간 안 버전이 여럿이어도 주소가 겹치지 않는다.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const today = todayIso();
-  const [past, future, bills, depts] = await Promise.all([
-    apiSafe<LawItem[]>(`/api/laws/effective?from=${addDays(today, -90)}&to=${addDays(today, -1)}`, []),
-    apiSafe<LawItem[]>(`/api/laws/effective?from=${today}&to=${addDays(today, 90)}`, []),
-    apiSafe<BillItem[]>(`/api/bills?period=month`, []),
-    apiSafe<DeptSummary[]>(`/api/laws/departments/summary`, []),
-  ]);
-  const laws = [...past, ...future];
-  const dates = [...new Set(laws.map((l) => l.fact.effective_date))];
+  const data = await apiSafe<SitemapOut>(`/api/sitemap`, { laws: [], dates: [], bills: [], depts: [] });
   const url = (path: string) => `${SITE_URL}${path}`;
 
   return [
@@ -31,9 +23,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: url("/about"), changeFrequency: "monthly", priority: 0.3 },
     { url: url("/terms"), changeFrequency: "yearly", priority: 0.1 },
     { url: url("/privacy"), changeFrequency: "yearly", priority: 0.1 },
-    ...dates.map((d) => ({ url: url(`/date/${d}`), lastModified: d, priority: 0.6 })),
-    ...laws.map((l) => ({ url: url(`/law/${l.fact.law_id}`), lastModified: l.fact.effective_date, priority: 0.7 })),
-    ...bills.map((b) => ({ url: url(`/bill/${b.fact.bill_id}`), lastModified: b.fact.propose_date, priority: 0.5 })),
-    ...depts.map((d) => ({ url: url(`/dept/${d.dept_code}`), changeFrequency: "weekly" as const, priority: 0.4 })),
+    ...data.dates.map((d) => ({ url: url(`/date/${d}`), lastModified: d, priority: 0.6 })),
+    ...data.laws.map((l) => ({ url: url(`/law/${l.law_id}`), lastModified: l.effective_date, priority: 0.7 })),
+    ...data.bills.map((b) => ({ url: url(`/bill/${b.bill_id}`), lastModified: b.propose_date, priority: 0.5 })),
+    ...data.depts.map((d) => ({ url: url(`/dept/${d}`), changeFrequency: "weekly" as const, priority: 0.4 })),
   ];
 }

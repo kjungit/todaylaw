@@ -10,7 +10,7 @@ import { AccentRow, StickyBar } from "@/components/feed/Rows";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, relDay, todayIso } from "@/lib/format";
-import type { CalendarOut, LawItem } from "@/lib/types";
+import type { CalendarOut, DateGroup, LawItem } from "@/lib/types";
 
 export const revalidate = 3600;
 export const metadata = { title: "캘린더" };
@@ -31,29 +31,25 @@ export default async function CalendarPage({
   const start = `${year}-${pad(month)}-01`;
   const end = `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
 
-  const [calendar, items] = await Promise.all([
+  // 날짜마다 앞의 PER_DAY 건만 받는다 (법률 먼저, count 는 그날 전체). 한 달 전체를 받으면
+  // 1일에만 수백 건이라 응답이 MB 단위가 된다.
+  const [calendar, groups] = await Promise.all([
     apiSafe<CalendarOut | null>(`/api/calendar?year=${year}&month=${month}`, null),
-    apiSafe<LawItem[]>(`/api/laws/effective?from=${start}&to=${end}`, []),
+    apiSafe<DateGroup[]>(`/api/laws/effective/grouped?from=${start}&to=${end}&per_day=${PER_DAY}`, []),
   ]);
 
-  const byDay = new Map<string, LawItem[]>();
-  for (const item of items) {
-    const list = byDay.get(item.fact.effective_date) ?? [];
-    list.push(item);
-    byDay.set(item.fact.effective_date, list);
-  }
+  const byDay = new Map(groups.map((g) => [g.date, g]));
   // 오늘 이후(가까운 순) → 지난 날(최근 순)
   const dates = [...byDay.keys()].sort();
   const ordered = [...dates.filter((d) => d >= today), ...dates.filter((d) => d < today).reverse()];
 
   const sections: CalendarSection[] = ordered.map((date) => {
-    const list = byDay.get(date)!;
-    // 법률을 앞으로
-    const top = [...list].sort((a, b) => Number(b.fact.law_type === "법률") - Number(a.fact.law_type === "법률")).slice(0, PER_DAY);
+    const group = byDay.get(date)!;
+    const top = group.items as LawItem[];
     const rel = date === today ? "오늘" : date < today ? "시행됨" : relDay(date, today);
     return {
       date,
-      count: list.length,
+      count: group.count,
       node: (
         <section>
           <StickyBar
@@ -62,14 +58,14 @@ export default async function CalendarPage({
                 {formatDayHeader(date)} <span className="text-[13px] font-medium text-muted">· {rel}</span>
               </span>
             }
-            right={<b className={date === today ? "tnum font-bold text-point" : "tnum font-bold"}>{list.length}건</b>}
+            right={<b className={date === today ? "tnum font-bold text-point" : "tnum font-bold"}>{group.count}건</b>}
           />
           {top.map((item) => (
             <CompactRow key={item.fact.law_id} item={item} today={today} />
           ))}
-          {list.length > PER_DAY && (
+          {group.count > PER_DAY && (
             <div className="[&>a]:pl-16">
-              <AccentRow href={`/date/${date}`}>{list.length - PER_DAY}건 더 보기</AccentRow>
+              <AccentRow href={`/date/${date}`}>{group.count - PER_DAY}건 더 보기</AccentRow>
             </div>
           )}
         </section>

@@ -72,7 +72,7 @@ export async function loadShareModel(type: string, id: string): Promise<ShareMod
   if (!/^[\w-]{1,40}$/.test(id)) return null;
   try {
     if (type === "law") {
-      const law = await api<LawDetail>(`/api/items/law/${id}`);
+      const law = await api<LawDetail>(`/api/items/law/${id}?diff_limit=1`); // 첫 행만 쓴다
       const { fact } = law;
       const first = law.diff?.[0] ?? null;
       return {

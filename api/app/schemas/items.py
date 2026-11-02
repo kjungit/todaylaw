@@ -19,14 +19,23 @@ class ReactionCounts(BaseModel):
     dislikes: int = 0
 
 
-class AIFields(BaseModel):
-    """AI가 생성한 것. 전부 면책 표기 대상."""
+class AIBrief(BaseModel):
+    """AI가 생성한 것. 전부 면책 표기 대상.
+
+    목록용이라 쉬운 이름과 한 줄만 싣는다. 해설 본문(`summary`)은 수백 자라 목록에 실으면
+    하루 수백 건이 몰리는 날 응답이 MB 단위가 된다 — 상세(`AIFields`)에만.
+    """
 
     easy_name: str
     one_liner: str
-    summary: str
     model: str
     prompt_version: str
+
+
+class AIFields(AIBrief):
+    """상세용 — 해설 본문까지."""
+
+    summary: str
 
 
 class LawFact(BaseModel):
@@ -146,7 +155,7 @@ class ChangeInfo(BaseModel):
 class LawItem(BaseModel):
     type: ItemType = ItemType.law
     fact: LawFact
-    ai: AIFields | None = None
+    ai: AIBrief | None = None
     reactions: ReactionCounts = ReactionCounts()
     # 하위법령이면 모법. 법률이거나 매칭 실패면 null.
     parent: ParentRef | None = None
@@ -165,17 +174,20 @@ class LawBundle(BaseModel):
 
     kind: str  # other_amendment(타법개정) | organization(직제)
     title: str
+    count: int = 0  # 묶음 전체 건수. `limit` 으로 items 를 잘라도 그대로다
     items: list[LawItem] = []
 
 
 class LawDay(BaseModel):
-    """하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령·직제는 접는다 (docs/06 4절)."""
+    """하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령은 답글, 타법개정·직제는 묶음
+    (docs/06 4절).
+
+    같은 법령은 한 번만 싣는다 — 예전에는 `main`/`folded` 에 같은 항목을 한 벌 더 실어
+    하루 300건이 몰린 날 응답이 1MB 를 넘었다 (Next 데이터 캐시 한도 2MB 초과, 2026-10-11).
+    """
 
     date: date
     total: int
-    main: list[LawItem] = []
-    folded: list[LawItem] = []
-    # 피드형 화면용 — main/folded 와 같은 항목을 게시물·묶음 단위로 다시 짠 것
     posts: list[LawPost] = []
     bundles: list[LawBundle] = []
 
@@ -199,15 +211,17 @@ class BillLead(BaseModel):
 class BillItem(BaseModel):
     type: ItemType = ItemType.bill
     fact: BillFact
-    ai: AIFields | None = None
+    ai: AIBrief | None = None
     reactions: ReactionCounts = ReactionCounts()
     lead: BillLead | None = None  # 의원 발의만. 정부·위원장 제출은 fact.proposer 로 표시
     reason_preview: str | None = None  # 제안이유 앞부분 (원문 발췌)
 
 
 class LawDetail(LawItem):
+    ai: AIFields | None = None
     # 신구법 데이터가 없으면 비어 있다. 빈 배열이 정상 경로다.
     diff: list[DiffRow] = []
+    diff_count: int = 0  # 비교표 전체 행 수. `diff_limit` 으로 diff 를 잘라도 그대로다
     # 'api' 면 "법제처 자동생성·참고용" 고지를 붙인다. 'raw' 면 비교표 대신 개정문 원문.
     diff_source: DiffSource | None = None
     raw_clauses: list[str] = []
@@ -226,6 +240,7 @@ class TargetLaw(BaseModel):
 
 
 class BillDetail(BillItem):
+    ai: AIFields | None = None
     target: TargetLaw | None = None  # 제정법률안이면 없음
     proposers: list[ProposerOut] = []
     proposal_reason: str | None = None
@@ -243,6 +258,34 @@ class DateGroup(BaseModel):
 class CalendarDay(BaseModel):
     date: date
     count: int
+
+
+class UpcomingDay(BaseModel):
+    """곧 시행 위젯 한 줄 — 시행일 · 건수 · 그날 대표 법령 이름."""
+
+    date: date
+    count: int
+    title: str | None = None  # 쉬운 이름, 없으면 정식 명칭
+    law_id: str | None = None
+
+
+class SitemapLaw(BaseModel):
+    law_id: str
+    effective_date: date
+
+
+class SitemapBill(BaseModel):
+    bill_id: str
+    propose_date: date
+
+
+class SitemapOut(BaseModel):
+    """사이트맵 재료 — 주소를 만들 키만."""
+
+    laws: list[SitemapLaw] = []
+    dates: list[date] = []
+    bills: list[SitemapBill] = []
+    depts: list[str] = []
 
 
 class CalendarOut(BaseModel):

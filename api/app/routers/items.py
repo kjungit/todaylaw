@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from datetime import date
+
+from fastapi import APIRouter, HTTPException, Query
 
 from app import queries
 from app.db import SessionDep
@@ -13,9 +15,18 @@ router = APIRouter(prefix="/api/items", tags=["items"])
 
 
 @router.get("/{item_type}/{item_id}", response_model=LawDetail | BillDetail)
-async def detail(session: SessionDep, item_type: ItemType, item_id: str):
+async def detail(
+    session: SessionDep,
+    item_type: ItemType,
+    item_id: str,
+    on: date | None = Query(None, description="법령: 이날 시행 버전 (기본: 현행)"),
+    diff_offset: int = Query(0, ge=0, description="법령 비교표 시작 행"),
+    diff_limit: int | None = Query(None, ge=1, le=500, description="법령 비교표 행 수"),
+):
     if item_type is ItemType.law:
-        item = await queries.law_detail(session, item_id)
+        item = await queries.law_detail(
+            session, item_id, on=on, diff_offset=diff_offset, diff_limit=diff_limit
+        )
     else:
         item = await queries.bill_detail(session, item_id)
     if item is None:

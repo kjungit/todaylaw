@@ -32,6 +32,7 @@ from app.ingest.jobs import (
     law_sync,
     live_data_present,
 )
+from app.redact import install_log_redaction
 
 log = logging.getLogger("ingest")
 
@@ -96,6 +97,7 @@ async def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    install_log_redaction()
 
     settings = get_settings()
     if args.source:

@@ -17,6 +17,7 @@ import logging
 from app.config import Settings
 from app.ingest.jobs import JobResult
 from app.notify.telegram import Telegram, _e
+from app.redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -61,10 +62,10 @@ def run_report(
         lines.append(
             f"[{_e(name)}] 수집 {result.fetched} · 반영 {result.upserted} · 실패 {result.failed}"
         )
-        lines.extend(f"  · {_e(note)}" for note in result.notes)
-    lines.extend(f"⚠️ {_e(note)}" for note in warnings or [])
+        lines.extend(f"  · {_e(redact(note))}" for note in result.notes)
+    lines.extend(f"⚠️ {_e(redact(note))}" for note in warnings or [])
     if error is not None:
-        message = f"{type(error).__name__}: {error}"
+        message = redact(f"{type(error).__name__}: {error}")
         if len(message) > ERROR_LIMIT:
             message = message[:ERROR_LIMIT] + "…"
         lines += ["", _e(message)]

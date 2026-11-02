@@ -89,6 +89,7 @@ def build_feed(items: list[LawItem]) -> tuple[list[LawPost], list[LawBundle]]:
             LawBundle(
                 kind="other_amendment",
                 title=f"다른 법 개정에 따른 정비 {len(amendments)}건",
+                count=len(amendments),
                 items=amendments,
             )
         )
@@ -97,6 +98,7 @@ def build_feed(items: list[LawItem]) -> tuple[list[LawPost], list[LawBundle]]:
             LawBundle(
                 kind="organization",
                 title=f"직제·조직 개편 {len(organization)}건",
+                count=len(organization),
                 items=organization,
             )
         )

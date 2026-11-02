@@ -29,6 +29,7 @@ from app.parsers.amendment import AmendOp, format_article_label, parse_amendment
 from app.parsers.assembly import ParsedBill, ParsedProposer
 from app.parsers.law_list import ParsedLawRow
 from app.parsers.old_and_new import OldAndNewArticle
+from app.redact import redact
 
 # --- 법령 ------------------------------------------------------------------
 
@@ -358,7 +359,7 @@ async def record_failure(
             source_id=source_id,
             raw_payload=raw_payload[:20000],
             error_type=type(error).__name__,
-            error_message=str(error)[:2000],
+            error_message=redact(error)[:2000],
         )
     )
     await session.flush()

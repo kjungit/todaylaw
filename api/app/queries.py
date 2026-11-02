@@ -30,6 +30,7 @@ from app.parsers.amendment import is_boilerplate
 from app.parsers.assembly import bill_names_for_law, bill_target
 from app.parsers.law_list import build_public_law_url
 from app.schemas.items import (
+    AIBrief,
     AIFields,
     BillDetail,
     BillFact,
@@ -54,7 +55,19 @@ from app.schemas.items import (
 )
 
 
+def _ai_brief(summary: AISummary | None) -> AIBrief | None:
+    if summary is None:
+        return None
+    return AIBrief(
+        easy_name=summary.easy_name,
+        one_liner=summary.one_liner,
+        model=summary.model,
+        prompt_version=summary.prompt_version,
+    )
+
+
 def _ai_fields(summary: AISummary | None) -> AIFields | None:
+    """상세 전용 — 해설 본문까지."""
     if summary is None:
         return None
     return AIFields(
@@ -106,7 +119,7 @@ def _to_law_item(version: LawVersion, law: Law, summary, counts) -> LawItem:
                 law.name, version.promulgation_no, version.promulgation_date
             ),
         ),
-        ai=_ai_fields(summary),
+        ai=_ai_brief(summary),
         reactions=_counts(counts),
     )
 
@@ -217,27 +230,62 @@ async def _attach_parents(session: AsyncSession, items: list[LawItem]) -> None:
         item.parent = parents.get(item.fact.law_id)
 
 
-async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
-    stmt = (
-        _law_select()
-        .where(Law.law_id == law_id, LawVersion.is_current.is_(True))
-        .limit(1)
-    )
-    row = (await session.execute(stmt)).first()
+async def law_detail(
+    session: AsyncSession,
+    law_id: str,
+    *,
+    on: date | None = None,
+    diff_offset: int = 0,
+    diff_limit: int | None = None,
+) -> LawDetail | None:
+    """법령 상세. 기본은 현행(체인의 마지막) 버전, `on` 을 주면 그날 시행 버전.
+
+    공포 하나가 조항별로 여러 날 시행되면 버전이 날마다 따로라 비교표도 다르다
+    (공소청사건사무규칙: 10-02 627행, 2027-02-05 3행). 날짜 화면에서 누른 카드는 그날 버전을
+    보여야 한다. 그 날짜 버전이 없으면 현행으로.
+
+    비교표는 `diff_offset`/`diff_limit` 로 자른다 — 통째로 실으면 화면이 MB 단위가 된다.
+    `diff_count` 는 전체.
+    """
+    row = None
+    if on is not None:
+        stmt = _law_select().where(Law.law_id == law_id, LawVersion.effective_date == on)
+        row = (await session.execute(stmt.limit(1))).first()
+    if row is None:
+        stmt = _law_select().where(Law.law_id == law_id, LawVersion.is_current.is_(True))
+        row = (await session.execute(stmt.limit(1))).first()
     if row is None:
         return None
     version, law, summary, counts = row
     base = _to_law_item(version, law, summary, counts)
 
-    diff_rows = await session.execute(
+    diff_count = (
+        await session.execute(
+            select(func.count())
+            .select_from(ArticleDiff)
+            .where(
+                ArticleDiff.law_version_id == version.id, ArticleDiff.source != DiffSource.raw
+            )
+        )
+    ).scalar_one()
+    own_rows = (
         select(ArticleDiff)
         .where(ArticleDiff.law_version_id == version.id)
         .order_by(ArticleDiff.ordering)
     )
+    # 비교표(api)만 자른다. 개정문 원문(raw)은 몇 줄이라 그대로 둔다.
+    api_stmt = own_rows.where(ArticleDiff.source != DiffSource.raw).offset(diff_offset)
+    if diff_limit is not None:
+        api_stmt = api_stmt.limit(diff_limit)
+    raw_stmt = own_rows.where(ArticleDiff.source == DiffSource.raw)
+    diff_rows = [
+        *(await session.execute(api_stmt)).scalars(),
+        *(await session.execute(raw_stmt)).scalars(),
+    ]
     diff: list[DiffRow] = []
     raw_clauses: list[str] = []
     diff_source: DiffSource | None = None
-    for d in diff_rows.scalars():
+    for d in diff_rows:
         diff_source = d.source  # 한 버전의 비교표는 출처가 하나다(버전 단위 전량 교체)
         if d.source is DiffSource.raw:
             # 신구법 데이터가 없다 → 비교표 대신 개정문 원문(폴백은 정상 경로).
@@ -270,8 +318,10 @@ async def law_detail(session: AsyncSession, law_id: str) -> LawDetail | None:
 
     bills, bill_count = await _bills_for_law(session, law)
     return LawDetail(
-        **base.model_dump(),
+        **base.model_dump(exclude={"ai"}),
+        ai=_ai_fields(summary),
         diff=diff,
+        diff_count=diff_count,
         diff_source=diff_source,
         raw_clauses=raw_clauses,
         history=history,
@@ -362,7 +412,7 @@ async def department_summaries(session: AsyncSession, today: date) -> list[DeptS
         .where(Law.dept_code.is_not(None))
     )
     items = [_to_law_item(*row) for row in (await session.execute(stmt)).all()]
-    names = await _dept_names(session)
+    names = await dept_names(session)
     rows = []
     for item in items:
         for code in _split(item.fact.dept_code):
@@ -375,7 +425,7 @@ def _split(value: str | None) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 
 
-async def _dept_names(session: AsyncSession) -> dict[str, str]:
+async def dept_names(session: AsyncSession) -> dict[str, str]:
     """소관부처코드 → 부처명.
 
     공동 소관은 코드와 이름이 **각자 정렬돼** 온다("1160100,1320000" / "경찰청,금융위원회").
@@ -436,7 +486,7 @@ def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
             proposer=bill.proposer,
             proposer_kind=bill.proposer_kind,
         ),
-        ai=_ai_fields(summary),
+        ai=_ai_brief(summary),
         reactions=_counts(counts),
         reason_preview=_reason_preview(bill.proposal_reason),
     )
@@ -450,14 +500,24 @@ def _reason_preview(text: str | None) -> str | None:
 
 
 async def bills_proposed_between(
-    session: AsyncSession, start: date, end: date
+    session: AsyncSession,
+    start: date,
+    end: date,
+    *,
+    offset: int = 0,
+    limit: int | None = None,
 ) -> list[BillItem]:
-    """기간 안의 발의 법안 전부 (2주에 280건 남짓 — 상한을 두면 '이번 달' 이 잘린다)."""
-    rows = await session.execute(
+    """기간 안의 발의 법안 (최신순). 기본은 전부 — 화면은 `offset`/`limit` 으로 나눠 받는다
+    (한 달 700건이면 카드만 수 MB)."""
+    stmt = (
         _bill_select()
         .where(Bill.propose_date.between(start, end))
-        .order_by(Bill.propose_date.desc(), Bill.bill_no.desc())
+        .order_by(Bill.propose_date.desc(), Bill.bill_no.desc(), Bill.bill_id)
+        .offset(offset)
     )
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    rows = await session.execute(stmt)
     items = [_to_bill_item(*row) for row in rows]
     await _attach_leads(session, items)
     return items
@@ -513,7 +573,8 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
         for e in log_rows.scalars()
     ]
     return BillDetail(
-        **base.model_dump(),
+        **base.model_dump(exclude={"ai"}),
+        ai=_ai_fields(summary),
         target=await _bill_target(session, bill.name),
         proposers=proposers,
         proposal_reason=bill.proposal_reason,
@@ -578,7 +639,10 @@ def _summary_join(item_type: ItemType, id_col):
     return (AISummary.target_type == item_type) & (AISummary.target_id == id_col)
 
 
-async def search(session: AsyncSession, q: str, limit: int, today: date) -> SearchOut:
+async def search(
+    session: AsyncSession, q: str, limit: int, today: date, offset: int = 0
+) -> SearchOut:
+    """`offset` 은 법령 · 법안 목록에 똑같이 건다 (종류별 탭의 쪽 나눔)."""
     q = "".join(q.split())
     law_cond, law_rank = _match(q, Law.name, Law.short_name, AISummary.easy_name)
     bill_cond, bill_rank = _match(q, Bill.name, AISummary.easy_name)
@@ -603,7 +667,14 @@ async def search(session: AsyncSession, q: str, limit: int, today: date) -> Sear
             _law_select()
             .where(LawVersion.id.in_(picked))
             # 같은 순위면 짧은 이름 먼저 — '자동차' 에 법률이 시행령보다 앞선다
-            .order_by(law_rank, func.length(Law.name), LawVersion.effective_date.desc(), Law.name)
+            .order_by(
+                law_rank,
+                func.length(Law.name),
+                LawVersion.effective_date.desc(),
+                Law.name,
+                Law.law_id,  # 쪽을 나눠도 순서가 흔들리지 않게
+            )
+            .offset(offset)
             .limit(limit)
         )
     ).all()
@@ -614,7 +685,8 @@ async def search(session: AsyncSession, q: str, limit: int, today: date) -> Sear
     bill_rows = await session.execute(
         _bill_select()
         .where(bill_cond)
-        .order_by(bill_rank, Bill.propose_date.desc(), Bill.bill_no.desc())
+        .order_by(bill_rank, Bill.propose_date.desc(), Bill.bill_no.desc(), Bill.bill_id)
+        .offset(offset)
         .limit(limit)
     )
     bills = [_to_bill_item(*row) for row in bill_rows]

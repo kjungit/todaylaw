@@ -47,6 +47,7 @@ from app.parsers.old_and_new import (
     parse_old_and_new_detail,
     parse_old_and_new_search,
 )
+from app.redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -86,12 +87,13 @@ class run_tracked:  # noqa: N801 — 컨텍스트 매니저로 쓰는 이름
         self.run.items_failed = self.result.failed
         if exc is not None:
             self.run.status = "failed"
-            self.run.error_message = f"{type(exc).__name__}: {exc}"[:2000]
+            self.run.error_message = redact(f"{type(exc).__name__}: {exc}")[:2000]
         elif self.result.failed:
             self.run.status = "partial"
         else:
             self.run.status = "success"
         if self.result.notes:
+            self.result.notes = [redact(note) for note in self.result.notes]
             self.run.cursor_state = {"notes": self.result.notes}
         await self.session.commit()
         return False  # 예외를 삼키지 않는다

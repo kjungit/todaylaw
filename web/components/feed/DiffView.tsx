@@ -1,4 +1,5 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import Link from "next/link";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { wordDiff } from "@/lib/word-diff";
@@ -12,8 +13,10 @@ import type { DiffRow } from "@/lib/types";
  * 절반 넘게 바뀐 행은 단어별로 칠해도 읽기만 어려워 원문 그대로 둔다.
  */
 const PREVIEW = 3;
+/** 상세 화면에 싣는 비교표 행 수. 넘으면 전체 비교표 화면(`/law/[id]/diff`)으로 보낸다. */
+export const DIFF_INLINE = 30;
 
-export function DiffView({ rows }: { rows: DiffRow[] }) {
+export function DiffView({ rows, total, moreHref }: { rows: DiffRow[]; total: number; moreHref: string }) {
   const head = rows.slice(0, PREVIEW);
   const rest = rows.slice(PREVIEW);
   return (
@@ -32,8 +35,23 @@ export function DiffView({ rows }: { rows: DiffRow[] }) {
           </CollapsibleTrigger>
         </Collapsible>
       )}
+      {total > rows.length && (
+        // 수백 곳이 바뀌는 개정은 상세에 다 실으면 화면이 MB 단위가 된다 — 전체는 따로
+        <Link
+          href={moreHref}
+          className="flex h-11 items-center justify-center gap-1 rounded-full border border-border text-[14px] font-semibold text-point hover:bg-sunken"
+        >
+          비교표 전체 {total}곳 보기
+          <ChevronRight className="h-4 w-4" strokeWidth={2} />
+        </Link>
+      )}
     </div>
   );
+}
+
+/** 전체 비교표 화면용 — 접지 않고 그대로. `start` 는 쪽 첫 행의 번호(키 중복 방지). */
+export function DiffList({ rows, start = 0 }: { rows: DiffRow[]; start?: number }) {
+  return <ol className="flex flex-col gap-3">{rows.map((row, i) => renderRow(row, start + i))}</ol>;
 }
 
 function renderRow(row: DiffRow, i: number) {

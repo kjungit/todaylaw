@@ -35,14 +35,21 @@ async def proposed_range(
 
 
 @router.get("/grouped", response_model=list[DateGroup])
-async def proposed_grouped(session: SessionDep, period: Period = "month") -> list[DateGroup]:
+async def proposed_grouped(
+    session: SessionDep,
+    period: Period = "month",
+    offset: int = Query(0, ge=0, description="최신순 법안 목록에서 건너뛸 수"),
+    limit: int | None = Query(None, ge=1, le=500, description="이만큼만. 날짜 묶음은 그 안에서"),
+) -> list[DateGroup]:
+    """발의일별 묶음 (최신 날짜 먼저). `count` 는 잘라도 그날 전체 건수다."""
     start, end = resolve_period(period)
-    items = await queries.bills_proposed_between(session, start, end)
+    items = await queries.bills_proposed_between(session, start, end, offset=offset, limit=limit)
+    totals = dict(await queries.bill_calendar(session, start, end))
     grouped: dict[date, list[BillItem]] = {}
     for item in items:
         grouped.setdefault(item.fact.propose_date, []).append(item)
     return [
-        DateGroup(date=day, count=len(rows), items=rows)
+        DateGroup(date=day, count=totals.get(day, len(rows)), items=rows)
         for day, rows in sorted(grouped.items(), reverse=True)
     ]
 
@@ -68,7 +75,11 @@ async def counts(session: SessionDep) -> BillCounts:
 
 
 @router.get("/latest", response_model=DateGroup | None)
-async def latest_day(session: SessionDep) -> DateGroup | None:
+async def latest_day(
+    session: SessionDep,
+    offset: int = Query(0, ge=0),
+    limit: int | None = Query(None, ge=1, le=500),
+) -> DateGroup | None:
     """가장 최근 발의일의 법안 전부.
 
     국회 오픈 API 는 그날 발의분을 다음 날에야 내려준다(의안정보시스템에는 당일 등록).
@@ -77,8 +88,11 @@ async def latest_day(session: SessionDep) -> DateGroup | None:
     latest = await queries.latest_bill_date(session, date.today())
     if latest is None:
         return None
-    items = await queries.bills_proposed_between(session, latest, latest)
-    return DateGroup(date=latest, count=len(items), items=items)
+    items = await queries.bills_proposed_between(
+        session, latest, latest, offset=offset, limit=limit
+    )
+    total = dict(await queries.bill_calendar(session, latest, latest)).get(latest, len(items))
+    return DateGroup(date=latest, count=total, items=items)
 
 
 @router.get("/{bill_id}", response_model=BillDetail)

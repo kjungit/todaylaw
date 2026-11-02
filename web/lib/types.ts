@@ -39,6 +39,8 @@ export type LawPostData = S["LawPost"];
 export type LawBundle = S["LawBundle"];
 export type ChangeInfo = S["ChangeInfo"];
 export type BillLead = S["BillLead"];
+export type UpcomingDay = S["UpcomingDay"];
+export type SitemapOut = S["SitemapOut"];
 
 export type AnyItem = LawItem | BillItem;
 

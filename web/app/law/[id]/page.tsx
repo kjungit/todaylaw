@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { SameDay } from "@/components/aside/Widgets";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
-import { DiffView } from "@/components/feed/DiffView";
+import { DIFF_INLINE, DiffView } from "@/components/feed/DiffView";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
@@ -15,26 +15,36 @@ import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
-import { billStatusView, formatDot, formatFull, formatSlash, lawBadge, todayIso } from "@/lib/format";
+import { billStatusView, formatDot, formatFull, formatSlash, isIsoDate, lawBadge, todayIso } from "@/lib/format";
 import { ogImagePath } from "@/lib/share-image";
-import { lawShare } from "@/lib/share-paths";
+import { lawPath, lawShare } from "@/lib/share-paths";
 import { SITE_URL, jsonLd } from "@/lib/site";
 import type { BillItem, LawDetail, RelatedLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
 
-async function getLaw(id: string): Promise<LawDetail | null> {
-  return apiSafe<LawDetail | null>(`/api/items/law/${id}`, null);
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ on?: string }> };
+
+/** `?on=` 은 그날 시행 버전 (조항별로 여러 날 시행되거나 지난 버전). 없으면 현행. */
+async function versionOf(searchParams: Props["searchParams"]): Promise<string | null> {
+  const on = (await searchParams).on;
+  return on && isIsoDate(on) ? on : null;
+}
+
+async function getLaw(id: string, on: string | null): Promise<LawDetail | null> {
+  // 비교표는 앞의 DIFF_INLINE 행만 — 나머지는 /law/[id]/diff 에서 쪽을 나눠 본다
+  const version = on ? `&on=${on}` : "";
+  return apiSafe<LawDetail | null>(`/api/items/law/${id}?diff_limit=${DIFF_INLINE}${version}`, null);
 }
 
 /**
  * OG 태그를 SSR 로 주입한다. 이게 없으면 어디에 공유해도 링크가 밋밋하게 나간다.
  * og:title 에는 AI 가 만든 쉬운 이름을, 정식 법령명은 description 에 붙인다.
  */
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { id } = await params;
-  const law = await getLaw(id);
+  const law = await getLaw(id, await versionOf(searchParams));
   if (!law) return { title: "찾을 수 없음" };
 
   const title = law.ai?.easy_name ?? law.fact.official_name;
@@ -45,6 +55,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return {
     title,
     description,
+    // 버전(?on=)마다 주소가 달라도 검색엔진에는 법령 하나로
+    alternates: { canonical: `/law/${id}` },
     openGraph: {
       title,
       description,
@@ -56,9 +68,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 /** 법령 상세 (LawFeed / DeskLaw / LawMinimal) — 히어로 + 스레드(비교 → AI 해설 → 관련 → 이력). */
-export default async function LawPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LawPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const law = await getLaw(id);
+  const law = await getLaw(id, await versionOf(searchParams));
   if (!law) notFound();
 
   const today = todayIso();
@@ -85,7 +97,11 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
           last={last}
         >
           {hasDiff ? (
-            <DiffView rows={law.diff} />
+            <DiffView
+              rows={law.diff}
+              total={law.diff_count}
+              moreHref={`/law/${law.fact.law_id}/diff${fact.is_current ? "" : `?on=${fact.effective_date}`}`}
+            />
           ) : (
             <ul className="flex flex-col gap-2 rounded-[14px] border border-border p-3.5 text-[15px] leading-relaxed">
               {raw.map((clause, i) => (
@@ -159,15 +175,34 @@ export default async function LawPage({ params }: { params: Promise<{ id: string
       node: (last) => (
         <ThreadSection label="이력" title="개정 이력" last={last}>
           <ol className="flex flex-col gap-1.5 text-[14px]">
-            {history.map((h) => (
-              <li key={h.effective_date} className={cn("flex items-center gap-2", !h.is_current && "text-muted")}>
-                <time dateTime={h.effective_date} className={cn("tnum", h.is_current && "font-bold")}>
-                  {formatDot(h.effective_date)}
-                </time>
-                {h.revision_type ?? "개정"}
-                {h.is_current && <span className="text-[12px] font-bold text-point">현행</span>}
-              </li>
-            ))}
+            {history.map((h) => {
+              // 지금 보고 있는 버전은 굵게, 나머지는 그 버전으로 가는 링크
+              const viewing = h.effective_date === fact.effective_date;
+              const row = (
+                <>
+                  <time dateTime={h.effective_date} className={cn("tnum", viewing && "font-bold text-text")}>
+                    {formatDot(h.effective_date)}
+                  </time>
+                  {h.revision_type ?? "개정"}
+                  {h.is_current && <span className="text-[12px] font-bold text-point">현행</span>}
+                  {viewing && <span className="text-[12px] text-muted">· 보고 있는 버전</span>}
+                </>
+              );
+              return (
+                <li key={h.effective_date} className={cn("flex items-center gap-2", !viewing && "text-muted")}>
+                  {viewing ? (
+                    row
+                  ) : (
+                    <Link
+                      href={lawPath({ law_id: fact.law_id, effective_date: h.effective_date, is_current: h.is_current })}
+                      className="flex min-h-[32px] items-center gap-2 hover:text-text hover:underline"
+                    >
+                      {row}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         </ThreadSection>
       ),

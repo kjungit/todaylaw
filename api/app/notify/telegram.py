@@ -163,6 +163,8 @@ class PostItem:
     effective_date: date
     easy_name: str | None = None
     one_liner: str | None = None
+    # 현행(그 법령의 마지막 버전)이 아니면 링크가 그날 버전을 가리켜야 한다 (?on=)
+    is_current: bool = True
 
 
 def _e(text: str) -> str:
@@ -173,8 +175,14 @@ def _day(d: date) -> str:
     return f"{d.month}월 {d.day}일"
 
 
-def law_url(site_url: str, law_id: str) -> str:
-    return f"{site_url.rstrip('/')}/law/{law_id}"
+def law_url(site_url: str, law_id: str, on: date | None = None) -> str:
+    """법령 상세 주소. `on` 은 현행이 아닌 버전의 시행일 — 웹의 `lawPath` 와 같은 규칙."""
+    url = f"{site_url.rstrip('/')}/law/{law_id}"
+    return f"{url}?on={on.isoformat()}" if on else url
+
+
+def item_url(site_url: str, item: PostItem) -> str:
+    return law_url(site_url, item.law_id, None if item.is_current else item.effective_date)
 
 
 def pick_digest(items: list[PostItem]) -> list[PostItem]:
@@ -191,7 +199,7 @@ def digest_text(day: date, items: list[PostItem], site_url: str) -> str:
     lines = [f"📅 {_day(day)} 오늘부터 시행 (법률 {law_count}건)", ""]
     for n, item in enumerate(picked, 1):
         lines.append(f"{n}. {_e(item.official_name)}")
-        lines.append(f"   → {law_url(site_url, item.law_id)}")
+        lines.append(f"   → {item_url(site_url, item)}")
     lines += [
         "",
         f"시행령·규칙 포함 전체 {len(items)}건 보기",
@@ -226,7 +234,7 @@ def post_caption(item: PostItem, today: date, site_url: str) -> str:
     if item.one_liner:
         lines.append(_e(item.one_liner))
     meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
-    lines += ["", _e(meta), f"→ {law_url(site_url, item.law_id)}"]
+    lines += ["", _e(meta), f"→ {item_url(site_url, item)}"]
     return "\n".join(lines)
 
 
