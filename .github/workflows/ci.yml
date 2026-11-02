@@ -105,7 +105,8 @@ jobs:
           uv sync --frozen
           uv run alembic upgrade head
           uv run python -m app.ingest.run --job all
-          nohup uv run uvicorn app.main:app --port 8000 > ../api.log 2>&1 &
+          # uv run 으로 띄우면 uv 가 캐시 잠금을 쥔 채 남아, 잡 끝의 setup-uv 캐시 정리가 멈춘다
+          nohup .venv/bin/uvicorn app.main:app --port 8000 > ../api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf localhost:8000/api/health/sync > /dev/null && break; sleep 1; done
           curl -sf localhost:8000/api/health/sync > /dev/null
       - name: 웹 — 빌드 · 기동
@@ -121,6 +122,12 @@ jobs:
       - name: 스모크 테스트
         working-directory: web
         run: pnpm test:smoke
+      - name: 서버 종료
+        if: always()
+        run: |
+          pkill -f "uvicorn app.main:app" || true
+          pkill -f "next start" || true
+          pkill -f next-server || true
       - name: 실패 시 서버 로그
         if: failure()
         run: tail -n 100 api.log web.log
