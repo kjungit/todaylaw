@@ -202,10 +202,13 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
 
             # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.
             if args.job in ("law_sync", "bill_sync", "bill_refresh", "ai_summary", "all"):
-                from app.notify.revalidate import trigger_revalidate
+                from app.notify.revalidate import trigger_revalidate, warm_pages, warm_paths
 
                 if await trigger_revalidate(settings):
                     print("  · revalidate: 화면 캐시 무효화 완료")
+                    today = today_kst()
+                    warmed = await warm_pages(settings, today)
+                    print(f"  · warm: 화면 {warmed}/{len(warm_paths(today))} 캐시 채움")
                 elif settings.revalidate_secret:
                     warnings.append("revalidate 실패 — 화면 캐시가 최대 1시간 늦게 갱신됨")
 
