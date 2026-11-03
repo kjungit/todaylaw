@@ -134,6 +134,23 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 "오늘"은 서버 시간대와 무관하게 **한국 날짜**입니다 (`app/clock.py` `today_kst`, `web/lib/format.ts` `todayIso`).
 Cloud Scheduler 트리거는 시간대를 `Asia/Seoul` 로 만드세요.
 
+### Cloud Run · DB 연결 수
+
+Supabase 무료(Nano) 한도: 풀러 클라이언트 연결 **200**, 그 뒤 실제 Postgres 연결(pool size) **15**, 직접 연결 60.
+API 인스턴스 하나는 연결을 최대 `DB_POOL_SIZE + DB_MAX_OVERFLOW` = 10개 엽니다.
+
+| 설정 | 값 | 이유 |
+|---|---|---|
+| API `DATABASE_URL` 포트 | **6543 (트랜잭션)** | 5432(세션)는 클라이언트 하나가 Postgres 연결 하나를 쥐어, 인스턴스 2개(20개)만 떠도 pool size 15 를 넘는다 |
+| API 최대 인스턴스 | **10** | 10 × 10 = 100. 배치 Job · `alembic` · 대시보드 몫을 남기고 200 안쪽 |
+| API 인스턴스당 동시 요청 | **40** | 기본 80 이면 한 인스턴스에서 연결 10개를 80개가 기다린다. 낮추면 더 일찍 인스턴스를 늘린다 |
+| API CPU · 메모리 | 1 · 512MB | 부하 테스트 기준. 이 사양 하나로 API 직접 요청 초당 약 50건에서 CPU 100% |
+| API 최소 인스턴스 | 0 | 비용 우선. 첫 요청 지연(콜드 스타트)이 문제면 1 |
+
+- 최대 인스턴스를 늘리려면 `인스턴스 수 × 10 ≤ 200 − 여유분` 을 지키거나 `DB_POOL_SIZE` 를 줄이세요.
+- 트랜잭션 모드여도 Postgres 에서 동시에 도는 쿼리는 15개까지입니다. 인스턴스를 늘리면 API CPU 는 풀리지만 DB 는 그대로라, 느린 쿼리가 다시 생기면 전체가 함께 느려집니다.
+- 부하 테스트(더미 법령 · 법안 각 5만 건, 사용자 500명): 웹 경유 실패 0.03% · p95 4.3초, 캐시 없이 API 직접이면 인스턴스 하나로 실패 11%. 로컬 Postgres 로 잰 값이라 공유 CPU 인 Nano 에서는 더 느릴 수 있습니다.
+
 Cloud Run Job 예시 (Cloud Scheduler 가 트리거):
 
 ```bash
