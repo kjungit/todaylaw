@@ -42,3 +42,30 @@ def test_empty_env_values_mean_unset(monkeypatch):
     settings = Settings()
     assert settings.telegram_admin_chat_id is None
     assert settings.revalidate_secret is None
+
+
+async def test_warm_pages_fetches_each_path_in_order():
+    from datetime import date
+
+    from app.notify.revalidate import warm_pages, warm_paths
+
+    seen: list[httpx.Request] = []
+    settings = Settings(SITE_URL="https://todaylaw.kr/")
+    today = date(2026, 11, 3)
+    assert await warm_pages(settings, today, _client(200, seen)) == len(warm_paths(today))
+    assert [r.url.path for r in seen][:3] == ["/", "/", "/date/2026-11-03"]
+    assert all(r.method == "GET" and r.url.host == "todaylaw.kr" for r in seen)
+
+
+async def test_warm_pages_counts_only_successes_and_never_raises():
+    from datetime import date
+
+    from app.notify.revalidate import warm_pages
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/calendar":
+            raise httpx.ConnectError("boom")
+        return httpx.Response(500 if request.url.path == "/dept" else 200)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    assert await warm_pages(Settings(), date(2026, 11, 3), client) == 4

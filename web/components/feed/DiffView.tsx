@@ -13,8 +13,11 @@ import type { DiffRow } from "@/lib/types";
  * 절반 넘게 바뀐 행은 단어별로 칠해도 읽기만 어려워 원문 그대로 둔다.
  */
 const PREVIEW = 3;
-/** 상세 화면에 싣는 비교표 행 수. 넘으면 전체 비교표 화면(`/law/[id]/diff`)으로 보낸다. */
-export const DIFF_INLINE = 30;
+/**
+ * 상세 화면에 싣는 비교표 행 수. 넘으면 전체 비교표 화면(`/law/[id]/diff`)으로 보낸다.
+ * 접어 둔 행도 펼칠 때를 위해 RSC 데이터로 통째로 실려서, 30행이면 상세가 250KB 였다.
+ */
+export const DIFF_INLINE = 10;
 
 export function DiffView({ rows, total, moreHref }: { rows: DiffRow[]; total: number; moreHref: string }) {
   const head = rows.slice(0, PREVIEW);
@@ -86,7 +89,7 @@ function Pair({ before, after }: { before: string | null; after: string | null }
             ) : (
               parts!
                 .filter((p) => !p.added)
-                .map((p, i) => (p.removed ? <del key={i}>{p.value}</del> : <span key={i}>{p.value}</span>))
+                .map((p, i) => (p.removed ? <del key={i}>{p.value}</del> : p.value))
             )}
           </p>
         </div>
@@ -109,7 +112,7 @@ function Pair({ before, after }: { before: string | null; after: string | null }
                     {p.value}
                   </strong>
                 ) : (
-                  <span key={i}>{p.value}</span>
+                  p.value
                 ),
               )
           )}
