@@ -10,7 +10,18 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from sqlalchemy import Select, case, distinct, func, or_, select
+from sqlalchemy import (
+    Select,
+    Text,
+    bindparam,
+    case,
+    distinct,
+    func,
+    literal_column,
+    or_,
+    select,
+    union,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.curation import DEPT_WINDOW_DAYS, diff_fragment, summarize_departments
@@ -39,6 +50,7 @@ from app.schemas.items import (
     BillTimelineEntry,
     ChangeInfo,
     ChangePreview,
+    DeptLaw,
     DeptSummary,
     DiffRow,
     LawDetail,
@@ -404,20 +416,27 @@ async def law_departments(session: AsyncSession) -> list[tuple[str | None, str |
 
 
 async def department_summaries(session: AsyncSession, today: date) -> list[DeptSummary]:
-    """부처 목록 — 기준일 ±DEPT_WINDOW_DAYS 안의 시행 항목으로 집계."""
+    """부처 목록 — 기준일 ±DEPT_WINDOW_DAYS 안의 시행 항목으로 집계.
+
+    반년치 시행 항목을 다 훑으므로 필요한 컬럼만 읽는다 (LawItem 을 만들면 수천 건이라 느리다).
+    """
     window = timedelta(days=DEPT_WINDOW_DAYS)
     stmt = (
-        _law_select()
+        select(
+            Law.dept_code, Law.law_id, Law.name, AISummary.easy_name, LawVersion.effective_date
+        )
+        .join(Law, Law.law_id == LawVersion.law_id)
+        .outerjoin(AISummary, _summary_join(ItemType.law, Law.law_id))
         .where(LawVersion.effective_date.between(today - window, today + window))
         .where(Law.dept_code.is_not(None))
     )
-    items = [_to_law_item(*row) for row in (await session.execute(stmt)).all()]
     names = await dept_names(session)
     rows = []
-    for item in items:
-        for code in _split(item.fact.dept_code):
+    for dept_code, law_id, official_name, easy_name, effective in await session.execute(stmt):
+        entry = DeptLaw(law_id=law_id, title=easy_name or official_name, effective_date=effective)
+        for code in _split(dept_code):
             if code in names:
-                rows.append((code, names[code], item))
+                rows.append((code, names[code], entry))
     return summarize_departments(rows, today)
 
 
@@ -611,28 +630,56 @@ async def bill_calendar(session: AsyncSession, start: date, end: date) -> list[t
 
 
 # --- 검색 ------------------------------------------------------------------
-# 법령 수천 건 · 의안 수만 건 규모라 인덱스 없이 부분 일치로 충분하다.
 # 띄어쓰기는 양쪽에서 지운다 — "자동차 관리법" 으로 쳐도 "자동차관리법" 이 나온다.
+# 부분 일치는 띄어쓰기를 지운 식에 건 GIN trigram 인덱스(models.base.squash_trgm_index)로 찾는다.
+# 그 인덱스를 타려면 쿼리의 식이 인덱스 식과 글자 그대로 같아야 해서 ' ' · '' 를 바인드
+# 파라미터가 아닌 SQL 리터럴로 넣는다.
 
 
 def _squash(col):
-    return func.replace(col, " ", "")
+    return func.replace(col, literal_column("' '"), literal_column("''"))
 
 
 def _escape_like(q: str) -> str:
     return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _match(q: str, *cols):
-    """(조건, 순위). 순위: 0 정확히 일치 · 1 앞부분 일치 · 2 포함."""
+def _contains(q: str, col):
+    # 패턴은 SQL 에 값으로 박아(literal_execute) 검색어마다 계획을 새로 세우게 한다.
+    # 바인드 파라미터면 Postgres 가 몇 번 뒤 검색어와 무관한 공용 계획으로 바꿔, 걸리는 건수가
+    # 많은 검색어에도 trigram 인덱스를 골라 오히려 느려진다(실측 0.3초 → 0.6초).
+    pattern = bindparam(None, f"%{_escape_like(q)}%", type_=Text, literal_execute=True)
+    return _squash(col).ilike(pattern, escape="\\")
+
+
+def _rank(q: str, *cols):
+    """순위: 0 정확히 일치 · 1 앞부분 일치 · 2 포함."""
     term = _escape_like(q)
-    cond = or_(*(_squash(c).ilike(f"%{term}%", escape="\\") for c in cols))
-    rank = case(
+    return case(
         (or_(*(_squash(c) == q for c in cols)), 0),
         (or_(*(_squash(c).ilike(f"{term}%", escape="\\") for c in cols)), 1),
         else_=2,
     )
-    return cond, rank
+
+
+TRGM_MIN_LEN = 3  # trigram 인덱스는 세 글자 이상 검색어에만 쓸 수 있다
+
+
+def _match(q: str, id_col, cols, item_type: ItemType):
+    """이름이나 AI 쉬운 이름에 q 가 들어간 항목. AISummary 가 JOIN 된 쿼리에 건다.
+
+    세 글자 이상이면 테이블마다 trigram 인덱스로 id 를 찾아 UNION 한다 — 두 테이블에 걸친 OR 를
+    JOIN 뒤에 걸면 인덱스를 못 타고 전체를 읽는다 (5만 건에서 0.35초 → 0.08초).
+    더 짧으면 인덱스를 못 쓰고 대부분이 걸리므로, 어차피 전체를 읽는 JOIN 뒤 OR 가 UNION 보다 빠르다
+    ('법' 의안 목록 0.25초 → 0.05초).
+    """
+    if len(q) < TRGM_MIN_LEN:
+        return or_(*(_contains(q, c) for c in (*cols, AISummary.easy_name)))
+    own = select(id_col).where(or_(*(_contains(q, c) for c in cols)))
+    ai = select(AISummary.target_id).where(
+        AISummary.target_type == item_type, _contains(q, AISummary.easy_name)
+    )
+    return id_col.in_(select(union(own, ai).subquery().c[0]))
 
 
 def _summary_join(item_type: ItemType, id_col):
@@ -644,8 +691,10 @@ async def search(
 ) -> SearchOut:
     """`offset` 은 법령 · 법안 목록에 똑같이 건다 (종류별 탭의 쪽 나눔)."""
     q = "".join(q.split())
-    law_cond, law_rank = _match(q, Law.name, Law.short_name, AISummary.easy_name)
-    bill_cond, bill_rank = _match(q, Bill.name, AISummary.easy_name)
+    law_cond = _match(q, Law.law_id, (Law.name, Law.short_name), ItemType.law)
+    bill_cond = _match(q, Bill.bill_id, (Bill.name,), ItemType.bill)
+    law_rank = _rank(q, Law.name, Law.short_name, AISummary.easy_name)
+    bill_rank = _rank(q, Bill.name, AISummary.easy_name)
 
     # 법령당 버전 하나 — 다가올 시행일 중 가장 가까운 것, 없으면 가장 최근 것
     upcoming = LawVersion.effective_date >= today

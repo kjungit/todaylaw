@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base, TimestampMixin, squash_trgm_index
 from app.models.enums import ChangeType, DiffSource, LawRelation, RevisionType
 
 
@@ -45,7 +45,11 @@ class Law(Base, TimestampMixin):
 
     versions: Mapped[list[LawVersion]] = relationship(back_populates="law")
 
-    __table_args__ = (Index("idx_laws_dept", "dept_code"),)
+    __table_args__ = (
+        Index("idx_laws_dept", "dept_code"),
+        squash_trgm_index("idx_laws_name_trgm", "name"),
+        squash_trgm_index("idx_laws_short_name_trgm", "short_name"),
+    )
 
 
 class LawVersion(Base, TimestampMixin):
