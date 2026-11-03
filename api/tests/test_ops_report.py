@@ -72,3 +72,20 @@ async def test_no_admin_no_report():
 
 async def test_send_failure_returns_false():
     assert not await send_ops_report(StubTelegram(fail=True), _settings(), "보고", problem=True)
+
+
+def test_db_size_warning_threshold():
+    from app.notify.db_size import MB, size_warning
+
+    assert size_warning(399 * MB, 500) is None
+    note = size_warning(420 * MB, 500)
+    assert note is not None and "420MB" in note and "84%" in note
+    assert size_warning(10_000 * MB, 0) is None  # 0 이면 끔
+
+
+async def test_check_db_size_reads_current_database(session):
+    from app.notify.db_size import check_db_size
+
+    size, note = await check_db_size(session, 500)
+    assert size is not None and size > 0
+    assert note is None  # 테스트 DB 는 작다
