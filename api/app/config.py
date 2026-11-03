@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # 인스턴스당 연결 수. Cloud Run 인스턴스 수 × (pool + overflow) 가 Supabase 한도를 넘지 않게.
     db_pool_size: int = 5
     db_max_overflow: int = 5
+    # 배치가 끝날 때 DB 크기가 이 값의 80% 를 넘으면 운영 보고에 경고.
+    # Supabase 무료 500MB. 0 이면 끔.
+    db_size_limit_mb: int = 500
 
     # --- 공공 API ---
     law_api_oc: str | None = None
