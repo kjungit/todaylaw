@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # 배치가 끝날 때 DB 크기가 이 값의 80% 를 넘으면 운영 보고에 경고.
     # Supabase 무료 500MB. 0 이면 끔.
     db_size_limit_mb: int = 500
+    # 조회가 몰리는 목록 엔드포인트 앞쪽 페이지의 응답 캐시(초). 0 이면 끔 (app/cache.py).
+    # 데이터는 하루 한 번 바뀌지만, 배치 직후 최대 이 시간만큼 이전 데이터가 보이므로 짧게 둔다.
+    api_cache_ttl: int = 60
 
     # --- 공공 API ---
     law_api_oc: str | None = None

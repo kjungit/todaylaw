@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.cache import PageCacheMiddleware
 from app.config import get_settings
 from app.redact import install_log_redaction
 from app.routers import (
@@ -42,6 +43,11 @@ app = FastAPI(
     redoc_url=None if settings.is_prod else "/redoc",
     openapi_url=None if settings.is_prod else "/openapi.json",
 )
+
+# 조회가 몰리는 목록 엔드포인트의 앞쪽 페이지만 짧게 캐시한다 (app/cache.py).
+# CORS 보다 먼저 add 해야 CORS 가 바깥에 남아 캐시 적중 응답에도 CORS 헤더가 붙는다.
+if settings.api_cache_ttl > 0:
+    app.add_middleware(PageCacheMiddleware, ttl=settings.api_cache_ttl)
 
 app.add_middleware(
     CORSMiddleware,
