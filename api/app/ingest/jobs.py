@@ -10,6 +10,7 @@ from __future__ import annotations
 import calendar
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
@@ -610,6 +611,9 @@ async def law_contexts(session: AsyncSession, limit: int) -> list[SummaryContext
 
 async def _law_context(session: AsyncSession, version: LawVersion, law: Law) -> SummaryContext:
     diffs, raw_clauses = await _diff_material(session, version.id)
+    # 공포문에는 법령명만 적힌 줄이 있다. 이름은 이미 프롬프트 머리에 들어가므로 재료가 아니다
+    # (이것까지 걸러서 비면 has_material=False → 요약을 건너뛴다. 지어내는 것보다 낫다).
+    raw_clauses = [c for c in raw_clauses if c.strip() != law.name.strip()]
     return SummaryContext(
         target_type=ItemType.law,
         target_id=law.law_id,
@@ -625,6 +629,20 @@ async def _law_context(session: AsyncSession, version: LawVersion, law: Law) -> 
     )
 
 
+# 부칙 헤더("부칙", "부칙 <제21587호>")와 표준 시행 문구. 시행일은 원본값으로 별도
+# 표시되므로 AI 재료가 아니다 — 남겨 두면 모델이 "공포 후 6개월 뒤 시행" 같은
+# 금지된 문장을 쓰거나, 이것뿐인 제정법에서 내용 없는 요약을 지어낸다.
+# 경과조치처럼 내용이 있는 부칙 조항은 걸리지 않는다.
+_BUCHIK_HEADER = re.compile(r"부칙(\s*<[^>]*>)?$")
+_COMMENCEMENT = re.compile(r"이\s*(법|영|규칙)은\s.*시행한다")
+
+
+def is_ai_noise(clause: str) -> bool:
+    """AI 요약 재료에서 뺄 줄인지 (공포문 판정 `is_boilerplate` 와 별개의 추가 필터)."""
+    text = clause.strip()
+    return bool(_BUCHIK_HEADER.fullmatch(text)) or bool(_COMMENCEMENT.match(text))
+
+
 async def _diff_material(
     session: AsyncSession, version_id: int
 ) -> tuple[list[DiffPair], list[str]]:
@@ -638,7 +656,7 @@ async def _diff_material(
     raw_clauses: list[str] = []
     for d in rows.scalars():
         if d.source is DiffSource.raw:
-            if d.raw_clause and not is_boilerplate(d.raw_clause):
+            if d.raw_clause and not is_boilerplate(d.raw_clause) and not is_ai_noise(d.raw_clause):
                 raw_clauses.append(d.raw_clause)
         else:
             diffs.append(
