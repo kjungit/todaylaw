@@ -13,6 +13,7 @@ from app.cache import PageCacheMiddleware
 from app.config import get_settings
 from app.redact import install_log_redaction
 from app.routers import (
+    auth,
     bills,
     calendar,
     health,
@@ -54,10 +55,11 @@ app.add_middleware(
     # CORS_ORIGINS — 운영은 웹 도메인만. 쿠키를 쓰지 않으므로 credentials 는 끈다.
     allow_origins=settings.cors_origin_list,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-Dev-User"],
+    allow_headers=["Content-Type", "X-Dev-User", "Authorization"],
 )
 
 for router in (
+    auth.router,
     laws.router,
     bills.router,
     calendar.router,

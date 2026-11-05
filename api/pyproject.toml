@@ -16,6 +16,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "structlog>=24.4",
     "tzdata>=2024.1",
+    "pyjwt>=2.9",
 ]
 
 [dependency-groups]

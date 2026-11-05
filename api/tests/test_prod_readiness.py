@@ -13,7 +13,7 @@ from app.db import engine_options
 
 PROD_OK = {
     "app_env": "prod",
-    "jwt_secret": "s3cret-for-prod",
+    "jwt_secret": "s3cret-for-prod-with-32-bytes-or-more!",
     "site_url": "https://todaylaw.kr",
     "cors_origins": "https://todaylaw.kr,https://www.todaylaw.kr",
 }
@@ -47,6 +47,8 @@ def test_prod_accepts_real_values():
     "override, needle",
     [
         ({"jwt_secret": DEV_JWT_SECRET}, "JWT_SECRET"),
+        # HS256 키는 32바이트 이상 (RFC 7518) — 짧으면 토큰 위조가 쉽다
+        ({"jwt_secret": "short-secret"}, "32자"),
         ({"site_url": "http://localhost:3000"}, "SITE_URL"),
         ({"cors_origins": "http://localhost:3000"}, "CORS_ORIGINS"),
         ({"cors_origins": ""}, "CORS_ORIGINS"),

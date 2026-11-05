@@ -108,6 +108,9 @@ class Settings(BaseSettings):
 
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None
+    # 카카오 로그인. REST 키가 OAuth client_id 역할, 시크릿은 콘솔 [보안] 활성화 시 필수.
+    kakao_rest_key: str | None = None
+    kakao_client_secret: str | None = None
     jwt_secret: str = DEV_JWT_SECRET
     # 좋아요/싫어요. 로그인 전이라 X-Dev-User 스텁 인증이다 — 헤더만 바꾸면 표를 늘릴 수 있다.
     # 비우면 dev 에서만 켠다. 운영에서 켜려면 소셜 로그인이 먼저 붙어야 한다.
@@ -165,6 +168,9 @@ class Settings(BaseSettings):
         problems = []
         if self.jwt_secret == DEV_JWT_SECRET:
             problems.append("JWT_SECRET 이 개발용 기본값")
+        elif len(self.jwt_secret.encode()) < 32:
+            # RFC 7518 — HS256 키는 32바이트 이상. 짧으면 토큰 위조가 쉬워진다.
+            problems.append("JWT_SECRET 이 32자 미만 (openssl rand -hex 32 로 생성하세요)")
         if _is_local(self.site_url):
             problems.append(f"SITE_URL 이 {self.site_url}")
         if not self.cors_origin_list or any(_is_local(o) for o in self.cors_origin_list):

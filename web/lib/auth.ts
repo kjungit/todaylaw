@@ -1,0 +1,87 @@
+/**
+ * 로그인 토큰 관리 (브라우저 전용).
+ *
+ * API 와 웹이 다른 도메인이라(쿠키 교차 전송 문제) JWT 를 localStorage 에 두고
+ * Authorization 헤더로 보낸다. 토큰 권한은 좋아요/싫어요뿐이다.
+ * localStorage 는 막혀 있을 수 있으므로(사생활 보호 모드) 전부 try/catch.
+ */
+
+import { API_BASE } from "@/lib/api";
+
+const TOKEN_KEY = "auth_token";
+const NICK_KEY = "auth_nickname";
+const RETURN_KEY = "auth_return_to";
+const STATE_KEY = "auth_state";
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getNickname(): string | null {
+  try {
+    return localStorage.getItem(NICK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLogin(token: string, nickname: string | null) {
+  try {
+    localStorage.setItem(TOKEN_KEY, token);
+    if (nickname) localStorage.setItem(NICK_KEY, nickname);
+  } catch {
+    /* 저장 못 해도 이번 화면에서는 로그인된 것처럼 동작하지 않는다 — 다시 로그인하면 된다 */
+  }
+}
+
+export function logout() {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(NICK_KEY);
+  } catch {
+    /* noop */
+  }
+}
+
+/** Authorization 헤더 (로그인했을 때만). */
+export function authHeader(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** 카카오 인가 화면으로 보낸다. 돌아올 곳과 CSRF 방지용 state 를 남겨 둔다. */
+export async function startKakaoLogin(returnTo: string): Promise<void> {
+  const state = crypto.randomUUID();
+  try {
+    sessionStorage.setItem(STATE_KEY, state);
+    sessionStorage.setItem(RETURN_KEY, returnTo);
+  } catch {
+    /* state 검증은 콜백에서 저장 실패를 감안한다 */
+  }
+  const redirectUri = `${location.origin}/login/kakao`;
+  const res = await fetch(
+    `${API_BASE}/api/auth/kakao/login-url?redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
+  );
+  if (!res.ok) throw new Error(String(res.status));
+  const { url } = (await res.json()) as { url: string };
+  location.href = url;
+}
+
+/** 콜백 페이지가 쓰는 값들. state 가 안 맞으면 null — 로그인 중단. */
+export function popLoginState(): { state: string | null; returnTo: string } {
+  let state: string | null = null;
+  let returnTo = "/";
+  try {
+    state = sessionStorage.getItem(STATE_KEY);
+    returnTo = sessionStorage.getItem(RETURN_KEY) ?? "/";
+    sessionStorage.removeItem(STATE_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+  } catch {
+    /* noop */
+  }
+  return { state, returnTo };
+}

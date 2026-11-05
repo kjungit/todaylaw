@@ -1,0 +1,119 @@
+"""카카오 로그인(app/routers/auth.py)과 JWT(app/auth.py).
+
+카카오 서버는 httpx MockTransport 로 흉내 낸다 — 실제 네트워크는 쓰지 않는다.
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+from app.auth import decode_token, issue_token, upsert_user
+from app.config import get_settings
+from app.db import get_session
+from app.main import app
+from app.routers import auth as auth_router
+
+KAKAO_ME = {
+    "id": 4040404040,
+    "kakao_account": {"profile": {"nickname": "준"}},
+}
+
+
+def _kakao_mock(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/oauth/token":
+        body = dict(pair.split("=", 1) for pair in request.content.decode().split("&"))
+        if body.get("code") != "good-code":
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(200, json={"access_token": "kakao-at", "token_type": "bearer"})
+    if request.url.path == "/v2/user/me":
+        assert request.headers["authorization"] == "Bearer kakao-at"
+        return httpx.Response(200, json=KAKAO_ME)
+    return httpx.Response(404)
+
+
+@pytest_asyncio.fixture
+async def client(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "kakao_rest_key", "rest-key")
+    monkeypatch.setattr(get_settings(), "kakao_client_secret", "secret")
+    monkeypatch.setattr(
+        auth_router,
+        "http_client_factory",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(_kakao_mock)),
+    )
+
+    async def _override():
+        yield session
+
+    app.dependency_overrides[get_session] = _override
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+async def test_login_url_carries_key_redirect_and_state(client):
+    res = await client.get(
+        "/api/auth/kakao/login-url",
+        params={"redirect_uri": "http://localhost:3000/login/kakao", "state": "nonce42"},
+    )
+    assert res.status_code == 200
+    url = res.json()["url"]
+    assert url.startswith("https://kauth.kakao.com/oauth/authorize?")
+    assert "client_id=rest-key" in url
+    assert "state=nonce42" in url
+    assert "redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Flogin%2Fkakao" in url
+
+
+async def test_login_url_without_key_is_503(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "kakao_rest_key", None)
+    res = await client.get(
+        "/api/auth/kakao/login-url", params={"redirect_uri": "x", "state": "s"}
+    )
+    assert res.status_code == 503
+
+
+async def test_kakao_login_issues_token_and_reuses_account(client, session):
+    payload = {"code": "good-code", "redirect_uri": "http://localhost:3000/login/kakao"}
+    first = await client.post("/api/auth/kakao", json=payload)
+    assert first.status_code == 200
+    assert first.json()["nickname"] == "준"
+
+    claims = decode_token(first.json()["token"])
+    assert claims is not None and claims["provider"] == "kakao"
+
+    # 같은 카카오 계정으로 다시 로그인 — 새 사용자를 만들지 않는다
+    second = await client.post("/api/auth/kakao", json=payload)
+    assert decode_token(second.json()["token"])["sub"] == claims["sub"]
+
+    headers = {"Authorization": f"Bearer {first.json()['token']}"}
+    me = await client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json() == {"provider": "kakao", "nickname": "준"}
+
+
+async def test_bad_code_is_401_with_korean_message(client):
+    res = await client.post(
+        "/api/auth/kakao", json={"code": "bad", "redirect_uri": "http://localhost:3000/login/kakao"}
+    )
+    assert res.status_code == 401
+    assert "다시 시도" in res.json()["detail"]
+
+
+async def test_reactions_accept_jwt(client, session):
+    user = await upsert_user(session, "kakao", "4040404040", "준")
+    await session.commit()
+    token = issue_token(user)
+    res = await client.post(
+        "/api/reactions",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"target_type": "law", "target_id": "901766", "reaction": 1},
+    )
+    assert res.status_code == 200
+    assert res.json()["counts"]["likes"] == 1
+
+
+async def test_garbage_token_is_401(client):
+    res = await client.get("/api/auth/me", headers={"Authorization": "Bearer not-a-jwt"})
+    assert res.status_code == 401
