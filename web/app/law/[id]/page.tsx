@@ -1,4 +1,4 @@
-import { ExternalLink, Image as ImageIcon } from "lucide-react";
+import { ChevronDown, ExternalLink, Image as ImageIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,6 +7,7 @@ import { SameDay } from "@/components/aside/Widgets";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
 import { DIFF_INLINE, DiffView } from "@/components/feed/DiffView";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
@@ -85,37 +86,9 @@ export default async function LawPage({ params, searchParams }: Props) {
   const raw = law.raw_clauses ?? [];
 
   // 스레드 단락을 순서대로 모은 뒤, 마지막 단락만 세로줄을 뺀다.
+  // AI 해설이 먼저다 — 읽는 사람이 원하는 건 "그래서 뭐가 바뀌는데?"의 답이고,
+  // 조문 대비 원문은 근거라서 접어 두고 필요할 때 펼친다.
   const sections: { key: string; node: (last: boolean) => React.ReactNode }[] = [];
-  if (hasDiff || raw.length > 0) {
-    sections.push({
-      key: "diff",
-      node: (last) => (
-        <ThreadSection
-          label="비교"
-          title="무엇이 바뀌나요?"
-          sub={hasDiff ? "신구법 비교" : "개정문 원문"}
-          last={last}
-        >
-          {hasDiff ? (
-            <DiffView
-              rows={law.diff}
-              total={law.diff_count}
-              moreHref={`/law/${law.fact.law_id}/diff${fact.is_current ? "" : `?on=${fact.effective_date}`}`}
-            />
-          ) : (
-            <ul className="flex flex-col gap-2 rounded-[14px] border border-border p-3.5 text-[15px] leading-relaxed">
-              {raw.map((clause, i) => (
-                <li key={i}>{clause}</li>
-              ))}
-            </ul>
-          )}
-          <p className="text-[12px] text-muted">
-            {hasDiff ? "법제처 신구법 비교를 바탕으로 자동 생성" : "개정 전/후를 자동으로 맞대지 못해 개정문 원문을 그대로 보여드려요"}
-          </p>
-        </ThreadSection>
-      ),
-    });
-  }
   if (law.ai) {
     const ai = law.ai;
     sections.push({
@@ -128,6 +101,52 @@ export default async function LawPage({ params, searchParams }: Props) {
             ))}
           </div>
           <p className="text-[12px] text-muted">참고용이며 법적 효력이 없습니다</p>
+        </ThreadSection>
+      ),
+    });
+  }
+  if (hasDiff || raw.length > 0) {
+    // AI 해설이 없으면 비교표가 본문이니 펼쳐 둔다. 있으면 접어서 해설이 먼저 보이게.
+    const diffOpen = !law.ai;
+    sections.push({
+      key: "diff",
+      node: (last) => (
+        <ThreadSection
+          label="비교"
+          title="무엇이 바뀌나요?"
+          sub={hasDiff ? `신구법 비교 · ${law.diff_count}곳` : "개정문 원문"}
+          last={last}
+        >
+          <Collapsible defaultOpen={diffOpen} className="flex flex-col gap-2.5">
+            <CollapsibleTrigger className="group flex h-11 items-center justify-center gap-1 rounded-full border border-border text-[14px] font-semibold hover:bg-sunken">
+              <span className="group-data-[state=open]:hidden">
+                {hasDiff ? `개정 전/후 비교표 펼치기` : "개정문 원문 펼치기"}
+              </span>
+              <span className="hidden group-data-[state=open]:inline">접기</span>
+              <ChevronDown
+                className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180"
+                strokeWidth={2}
+              />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-2.5">
+              {hasDiff ? (
+                <DiffView
+                  rows={law.diff}
+                  total={law.diff_count}
+                  moreHref={`/law/${law.fact.law_id}/diff${fact.is_current ? "" : `?on=${fact.effective_date}`}`}
+                />
+              ) : (
+                <ul className="flex flex-col gap-2 rounded-[14px] border border-border p-3.5 text-[15px] leading-relaxed">
+                  {raw.map((clause, i) => (
+                    <li key={i}>{clause}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-[12px] text-muted">
+                {hasDiff ? "법제처 신구법 비교를 바탕으로 자동 생성" : "개정 전/후를 자동으로 맞대지 못해 개정문 원문을 그대로 보여드려요"}
+              </p>
+            </CollapsibleContent>
+          </Collapsible>
         </ThreadSection>
       ),
     });
