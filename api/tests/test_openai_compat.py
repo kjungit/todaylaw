@@ -32,6 +32,8 @@ def _ctx() -> SummaryContext:
 def _settings(**kw) -> Settings:
     return Settings(
         _env_file=None,
+        openai_api_key="oa",
+        openai_model="openai-test",
         groq_api_key="gk",
         groq_model="groq-test",
         openrouter_api_key="ok",
@@ -77,6 +79,16 @@ def test_groq_request_shape():
     assert body["messages"][0]["role"] == "system"
     assert "2년마다" in body["messages"][1]["content"]
     assert body["response_format"] == {"type": "json_object"}
+
+
+def test_openai_request_shape():
+    summarizer, seen = _summarizer("openai", lambda n: _reply(json.dumps(GOOD, ensure_ascii=False)))
+    result = summarizer.summarize(_ctx())
+    assert result is not None
+    assert result.model == "openai-test"
+    assert seen[0]["url"] == "https://api.openai.com/v1/chat/completions"
+    assert seen[0]["headers"]["authorization"] == "Bearer oa"
+    assert seen[0]["body"]["response_format"] == {"type": "json_object"}
 
 
 def test_openrouter_request_shape():
@@ -135,7 +147,9 @@ def test_no_material_skips_call():
     assert seen == []
 
 
-@pytest.mark.parametrize(("provider", "key"), [("groq", "GROQ"), ("openrouter", "OPENROUTER")])
+@pytest.mark.parametrize(
+    ("provider", "key"), [("openai", "OPENAI"), ("groq", "GROQ"), ("openrouter", "OPENROUTER")]
+)
 def test_requires_key(provider, key):
     with pytest.raises(ValueError, match=f"{key}_API_KEY"):
         Settings(_env_file=None, ai_provider=provider)
@@ -148,6 +162,8 @@ def test_factory_and_meta():
     assert summarizer.provider.name == "openrouter"
     assert summarizer_meta(s)[1] == "or-test:free"
     assert summarizer_meta(_settings(ai_provider="groq"))[1] == "groq-test"
+    assert summarizer_meta(_settings(ai_provider="openai"))[1] == "openai-test"
+    assert make_summarizer(_settings(ai_provider="openai")).provider.name == "openai"
 
 
 # ── 로컬 AI 관문 서버 ────────────────────────────────────────
