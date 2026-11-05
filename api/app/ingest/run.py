@@ -41,6 +41,20 @@ log = logging.getLogger("ingest")
 BILL_SUMMARY_DAYS = 30  # 이보다 오래된 법안은 요약하지 않는다
 
 
+def _summary_since(since: date | None, settings) -> date | None:
+    """ai_summary 의 의안 하한. --since 를 주면 백필(과거분 일괄 요약)이 된다.
+
+    평소 배치는 '최근 BILL_SUMMARY_DAYS 발의분'만 요약한다 — 오래된 의안까지
+    매번 훑으면 비용·시간이 새기 때문. 시작 시점을 정해 과거분을 채울 때만
+    --since 로 하한을 내린다 (예: --since 2026-09-01).
+    """
+    if since is not None:
+        return since
+    if settings.data_source == "fixture":
+        return None
+    return today_kst() - timedelta(days=BILL_SUMMARY_DAYS)
+
+
 def _bill_since(since: date | None, settings) -> date | None:
     """픽스처는 날짜가 고정돼 있으므로 전부 읽는다."""
     if since is not None:
@@ -86,7 +100,8 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--since",
         type=date.fromisoformat,
-        help="이 발의일 이후 의안만 (예: 2026-09-21). 생략 시 최근 14일. 22대 전체는 2024-05-30",
+        help="이 발의일 이후 의안만 — 수집(bill_sync)과 요약(ai_summary) 모두에 적용 "
+        "(예: 2026-09-01). 생략 시 수집은 최근 14일, 요약은 최근 30일. 22대 전체는 2024-05-30",
     )
     parser.add_argument("--law-budget", type=int, help="AI 요약 법령 최대 건수 (AI_LAW_BUDGET)")
     parser.add_argument("--bill-budget", type=int, help="AI 요약 법안 최대 건수 (AI_BILL_BUDGET)")
@@ -190,9 +205,7 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                         model=model,
                         law_budget=law_budget,
                         bill_budget=bill_budget,
-                        bill_since=None
-                        if settings.data_source == "fixture"
-                        else today_kst() - timedelta(days=BILL_SUMMARY_DAYS),
+                        bill_since=_summary_since(args.since, settings),
                     ),
                 )
                 usage_note = getattr(summarizer, "usage_note", lambda: None)()
