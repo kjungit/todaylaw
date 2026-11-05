@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 DEV_JWT_SECRET = "dev-only-not-for-production"
 
-AI_PROVIDERS = ("stub", "claude", "gemini", "groq", "openrouter", "local")
+AI_PROVIDERS = ("stub", "claude", "gemini", "openai", "groq", "openrouter", "local")
 
 
 def parse_providers(value: str) -> list[str]:
@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     # 무료 티어로 쓸 수 있는 공급자 (aistudio.google.com)
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"
+    # OpenAI (platform.openai.com). 유료 — 하루 한도형 무료 티어가 없다.
+    # gpt-5 계열(추론 모델)은 Chat Completions 에서 temperature 지정을 거부하므로
+    # 기본값은 temperature 를 받는 gpt-4.1-mini 로 둔다 (app/ai/openai_compat.py 참고).
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-4.1-mini"
     # OpenAI 호환 공급자 — 무료 모델이 있다. 무료 모델 목록은 자주 바뀌니 각 사이트에서 확인한다.
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-120b"
@@ -191,6 +196,7 @@ class Settings(BaseSettings):
         ai_keys = {
             "claude": ("ANTHROPIC_API_KEY", self.anthropic_api_key),
             "gemini": ("GEMINI_API_KEY", self.gemini_api_key),
+            "openai": ("OPENAI_API_KEY", self.openai_api_key),
             "groq": ("GROQ_API_KEY", self.groq_api_key),
             "openrouter": ("OPENROUTER_API_KEY", self.openrouter_api_key),
             "local": (

@@ -1,6 +1,7 @@
-"""OpenAI 호환(Chat Completions) 요약기 — Groq · OpenRouter · 로컬 AI 관문 서버.
+"""OpenAI 호환(Chat Completions) 요약기 — OpenAI · Groq · OpenRouter · 로컬 AI 관문 서버.
 
-두 곳 모두 무료로 쓸 수 있는 모델이 있어 Gemini 무료 한도(모델당 하루 20건)를 넘는 날의 대안이 된다.
+Groq · OpenRouter 는 무료로 쓸 수 있는 모델이 있어 Gemini 무료 한도(모델당 하루 20건)를 넘는 날의
+대안이 되고, OpenAI(`openai`)는 유료 본가다.
 API 모양이 같으니 주소·키·모델만 바꿔 끼운다. 프롬프트·JSON 파싱·재시도 정책은 Claude 요약기와 같다.
 
 Gemini 요약기와 마찬가지로 SDK 대신 httpx 로 REST 를 직접 부른다.
@@ -45,6 +46,11 @@ class Provider:
 
 
 PROVIDERS = {
+    # 유료. gpt-5 계열(추론 모델)은 temperature 지정을 400 으로 거부하므로
+    # OPENAI_MODEL 은 temperature 를 받는 모델(gpt-4.1-mini 등)로 둔다.
+    "openai": Provider(
+        "openai", "https://api.openai.com/v1", "OPENAI_API_KEY", "platform.openai.com", True
+    ),
     "groq": Provider(
         "groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "console.groq.com", True
     ),
@@ -60,6 +66,8 @@ PROVIDERS = {
 
 def provider_credentials(settings: Settings, name: str) -> tuple[str | None, str]:
     """(api_key, model)"""
+    if name == "openai":
+        return settings.openai_api_key, settings.openai_model
     if name == "groq":
         return settings.groq_api_key, settings.groq_model
     if name == "local":
