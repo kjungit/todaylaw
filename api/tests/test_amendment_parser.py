@@ -107,6 +107,8 @@ def test_nested_amendment_lines_are_flattened():
         "국무위원 행정안전부 장관(방송미디어통신위원회 소관)        윤호중",
         "⊙법률 제21500호",
         "정보통신망 이용촉진 및 정보보호 등에 관한 법률 일부개정법률",
+        "[본문과 동일하여 생략]",
+        "[별표 생략]",
     ],
 )
 def test_promulgation_boilerplate(line):
