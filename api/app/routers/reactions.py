@@ -1,8 +1,7 @@
 """좋아요/싫어요.
 
-인증: 카카오/구글 앱키가 아직 없으므로 **개발용 스텁 인증**으로 동작시킨다.
-`X-Dev-User` 헤더 값을 provider='dev' 사용자로 취급한다. 실제 소셜 로그인은
-앱키 발급 후 `provider='kakao'|'google'` 로 붙이면 되고, 아래 로직은 그대로 쓴다.
+인증: JWT Bearer (app/auth.py). dev 환경에서는 `X-Dev-User` 스텁도 통한다 —
+provider='dev' 사용자로 취급한다. 운영은 카카오 로그인으로 받은 JWT 만 받는다.
 
 정치적 중립성 주의(`docs/01_기획.md` 7절): 반응 수치로 정렬·순위를 노출하면
 특정 정당·법안에 유리해 보일 수 있다. 이 API는 집계만 돌려주고 정렬은 하지 않는다.
@@ -13,14 +12,15 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import SessionDep
-from app.models import Reaction, ReactionCount, User
+from app.models import Reaction, ReactionCount
 from app.models.enums import ItemType
 from app.schemas.items import ReactionCounts, ReactionIn, ReactionOut
 
@@ -55,19 +55,6 @@ def _check_rate_limit(key: str) -> None:
     window.append(now)
 
 
-async def _dev_user(session: AsyncSession, dev_user: str) -> User:
-    stmt = (
-        pg_insert(User)
-        .values(provider="dev", provider_uid=dev_user, nickname=dev_user)
-        .on_conflict_do_nothing(constraint="uq_provider_uid")
-    )
-    await session.execute(stmt)
-    result = await session.execute(
-        select(User).where(User.provider == "dev", User.provider_uid == dev_user)
-    )
-    return result.scalar_one()
-
-
 async def _recount(session: AsyncSession, target_type: ItemType, target_id: str) -> ReactionCounts:
     """집계를 다시 센다.
 
@@ -98,20 +85,12 @@ async def _recount(session: AsyncSession, target_type: ItemType, target_id: str)
 
 
 @router.post("", response_model=ReactionOut)
-async def react(
-    session: SessionDep,
-    payload: ReactionIn,
-    x_dev_user: str | None = Header(None, alias="X-Dev-User"),
-) -> ReactionOut:
+async def react(session: SessionDep, payload: ReactionIn, user: CurrentUser) -> ReactionOut:
     """1인 1표. `reaction=0` 은 취소다."""
     if payload.reaction not in (1, -1, 0):
         raise HTTPException(400, "reaction 은 1(좋아요) / -1(싫어요) / 0(취소) 중 하나입니다.")
-    if not x_dev_user:
-        # 실제 서비스에서는 여기서 JWT 를 검증한다.
-        raise HTTPException(401, "로그인이 필요합니다. (개발 중에는 X-Dev-User 헤더를 쓰세요)")
 
-    _check_rate_limit(x_dev_user)
-    user = await _dev_user(session, x_dev_user)
+    _check_rate_limit(str(user.id))
 
     existing = await session.execute(
         select(Reaction).where(
@@ -153,18 +132,7 @@ async def react(
 
 
 @router.get("/me", response_model=list[ReactionOut])
-async def my_reactions(
-    session: SessionDep,
-    x_dev_user: str | None = Header(None, alias="X-Dev-User"),
-) -> list[ReactionOut]:
-    if not x_dev_user:
-        raise HTTPException(401, "로그인이 필요합니다.")
-    result = await session.execute(
-        select(User).where(User.provider == "dev", User.provider_uid == x_dev_user)
-    )
-    user = result.scalar_one_or_none()
-    if user is None:
-        return []
+async def my_reactions(session: SessionDep, user: CurrentUser) -> list[ReactionOut]:
     rows = await session.execute(
         select(Reaction, ReactionCount).outerjoin(
             ReactionCount,

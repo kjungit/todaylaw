@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { ShareSheet, type ShareInfo } from "@/components/ShareSheet";
 import { API_BASE } from "@/lib/api";
+import { getToken } from "@/lib/auth";
 import type { ReactionOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -19,22 +20,31 @@ const REACTIONS_ENABLED = process.env.NEXT_PUBLIC_REACTIONS_ENABLED
 
 type Target = { targetType: "law" | "bill"; targetId: string; likes: number; dislikes: number };
 
-/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인 전이라 개발용 `X-Dev-User` 헤더를 쓴다. */
+/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인(JWT)이 있으면 그걸로, 개발 빌드는 스텁으로. */
 function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) {
   const [likes, setLikes] = useState(l0);
   const [dislikes, setDislikes] = useState(d0);
   const [mine, setMine] = useState<1 | -1 | null>(null);
 
   async function react(value: 1 | -1) {
+    const token = getToken();
+    if (!token && process.env.NODE_ENV === "production") {
+      // 로그인부터 — 반응은 1인 1표라 익명으로는 받지 않는다
+      location.href = "/login";
+      return;
+    }
     const next = mine === value ? 0 : value;
     const snapshot = { likes, dislikes, mine };
     setMine(next === 0 ? null : (next as 1 | -1));
     setLikes(likes + delta(mine, next, 1));
     setDislikes(dislikes + delta(mine, next, -1));
     try {
+      const auth: Record<string, string> = token
+        ? { Authorization: `Bearer ${token}` }
+        : { "X-Dev-User": devUser() };
       const res = await fetch(`${API_BASE}/api/reactions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-User": devUser() },
+        headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify({ target_type: targetType, target_id: targetId, reaction: next }),
       });
       if (!res.ok) throw new Error(String(res.status));
@@ -176,7 +186,7 @@ function delta(prev: 1 | -1 | null, next: number, side: 1 | -1): number {
   return (next === side ? 1 : 0) - (prev === side ? 1 : 0);
 }
 
-/** 개발용 익명 식별자. 실제 로그인이 붙으면 제거한다. */
+/** 개발용 익명 식별자 (개발 빌드에서 로그인 없이 누를 때만). */
 function devUser(): string {
   try {
     let id = localStorage.getItem("dev-user");

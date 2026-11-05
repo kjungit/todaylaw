@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { getNickname, getToken, logout, startKakaoLogin } from "@/lib/auth";
 
 const PROVIDERS = [
   { key: "kakao", label: "카카오로 계속하기", mark: "K", cls: "bg-[#FEE500] text-black/85" },
@@ -10,10 +12,52 @@ const PROVIDERS = [
 
 /**
  * 로그인 안내 + 소셜 버튼 (LoginSheet / DeskLogin).
- * OAuth 앱키를 아직 발급받지 않아 버튼은 '준비 중' 안내만 띄운다. 키가 생기면 여기서 리다이렉트한다.
+ * 카카오는 실제 OAuth 로 붙어 있다. 네이버·구글은 앱키가 아직 없어 '준비 중'.
  */
 export function LoginPanel() {
   const [notice, setNotice] = useState<string | null>(null);
+  const [me, setMe] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (getToken()) setMe(getNickname() ?? "로그인된 사용자");
+  }, []);
+
+  async function onClick(key: string) {
+    if (key !== "kakao") {
+      setNotice(`${key === "naver" ? "네이버" : "Google"} 로그인은 준비 중이에요. 곧 열릴 예정이에요.`);
+      return;
+    }
+    try {
+      // 로그인 전 보던 화면으로 돌아간다 — 로그인 화면 자체로는 돌아가지 않는다
+      const from = document.referrer.startsWith(location.origin)
+        ? document.referrer.slice(location.origin.length)
+        : "/";
+      await startKakaoLogin(from.startsWith("/login") ? "/" : from || "/");
+    } catch {
+      setNotice("로그인 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    }
+  }
+
+  if (me) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h2 className="text-[22px] font-bold leading-[1.4] tracking-[-0.03em]">
+          {me}님, 이미 로그인돼 있어요
+        </h2>
+        <p className="text-[14px] text-muted">반응(좋아요/싫어요)을 바로 남길 수 있어요.</p>
+        <button
+          type="button"
+          onClick={() => {
+            logout();
+            setMe(null);
+          }}
+          className="flex h-[48px] items-center justify-center rounded-xl border border-border text-[15px] font-bold hover:bg-sunken"
+        >
+          로그아웃
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
@@ -35,7 +79,7 @@ export function LoginPanel() {
           <button
             key={p.key}
             type="button"
-            onClick={() => setNotice(`${p.label.replace("로 계속하기", "")} 로그인은 준비 중이에요. 곧 열릴 예정이에요.`)}
+            onClick={() => onClick(p.key)}
             className={`relative flex h-[52px] items-center justify-center rounded-xl text-[15px] font-bold ${p.cls}`}
           >
             <span className="absolute left-4 flex h-[22px] w-[22px] items-center justify-center rounded-md text-[13px] font-extrabold">
