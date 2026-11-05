@@ -500,6 +500,9 @@ async def ai_summary(
             result.fetched += 1
             if await _store(session, summarizer, ctx, model, prompt_version):
                 result.upserted += 1
+                # 건별 커밋 — AI 호출은 돈이다. 수천 건 백필이 끝에서 죽어도
+                # 그때까지 만든 요약은 남고, 같은 명령으로 이어서 돌리면 된다.
+                await session.commit()
             if _exhausted(summarizer):
                 break
         result.notes.append(f"법령 요약 시도 {calls}건")
@@ -514,6 +517,7 @@ async def ai_summary(
             result.fetched += 1
             if await _store(session, summarizer, ctx, model, prompt_version):
                 result.upserted += 1
+                await session.commit()  # 법령 쪽과 같은 이유
         result.notes.append(f"법안 요약 시도 {calls}건")
         if _exhausted(summarizer):
             result.notes.append("AI 일일 한도 소진 — 나머지는 다음 배치에서")
