@@ -5,6 +5,7 @@ import { Download, Image as ImageIcon, Link2, MoreHorizontal, Share } from "luci
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { loadKakao } from "@/lib/kakao";
 import { CHANNELS, copyText, downloadImages, nativeShare, shareImages, type ShareTarget } from "@/lib/share";
 import { cn } from "@/lib/utils";
 
@@ -18,12 +19,19 @@ export type ShareInfo = {
   imageFileName?: string;
   /** 카드뉴스 만들기 경로 — 법령만 */
   cardPath?: string;
+  /** 카카오 공유 카드 이미지(800×400) 경로 — 법령·의안만 */
+  ogPath?: string;
 };
 
 function useTarget(info: ShareInfo): ShareTarget {
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
-  return { url: `${origin}${info.path}`, title: info.title, text: info.text };
+  return {
+    url: `${origin}${info.path}`,
+    title: info.title,
+    text: info.text,
+    imageUrl: info.ogPath && origin ? `${origin}${info.ogPath}` : undefined,
+  };
 }
 
 function useFlash(): [string | null, (msg: string) => void] {
@@ -37,8 +45,35 @@ function useFlash(): [string | null, (msg: string) => void] {
   ];
 }
 
-/** 카카오톡: SDK 앱키가 나오기 전까지는 기기 공유 시트 → 없으면 링크 복사. */
+/**
+ * 카카오톡: JS SDK 로 공유 창을 띄운다. 키가 없거나 SDK 가 실패하면
+ * 기기 공유 시트 → 링크 복사 순으로 폴백.
+ */
 async function shareKakao(target: ShareTarget, flash: (m: string) => void) {
+  const kakao = await loadKakao();
+  if (kakao) {
+    try {
+      const link = { mobileWebUrl: target.url, webUrl: target.url };
+      if (target.imageUrl) {
+        kakao.Share.sendDefault({
+          objectType: "feed",
+          content: {
+            title: target.title,
+            description: target.text ?? undefined,
+            imageUrl: target.imageUrl,
+            link,
+          },
+          buttons: [{ title: "자세히 보기", link }],
+        });
+      } else {
+        // 이미지가 없는 화면은 카카오가 OG 태그를 긁어 카드를 만든다
+        kakao.Share.sendScrap({ requestUrl: target.url });
+      }
+      return;
+    } catch {
+      /* SDK 실패 — 아래 폴백으로 */
+    }
+  }
   if (await nativeShare(target)) return;
   if (await copyText(target.url)) flash("링크를 복사했어요. 카카오톡에 붙여 넣어 주세요");
 }
@@ -201,7 +236,7 @@ export function SharePanel({ info }: { info: ShareInfo }) {
         </button>
       </div>
       <div className="grid grid-cols-6 justify-items-center gap-1">
-        {CHANNELS.slice(0, 6).map((ch) => (
+        {CHANNELS.map((ch) => (
           <ChannelButton
             key={ch.key}
             label={ch.label}
