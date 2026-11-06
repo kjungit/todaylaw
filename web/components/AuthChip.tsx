@@ -16,7 +16,7 @@ export function AuthChip() {
       <Link
         href="/me"
         aria-label="마이페이지"
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-point text-[14px] font-bold text-white"
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-text text-[14px] font-bold text-bg"
       >
         {(nickname ?? "나").slice(0, 1)}
       </Link>
