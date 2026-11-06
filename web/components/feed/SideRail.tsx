@@ -45,8 +45,10 @@ export function SideRail() {
         aria-label="오늘의 법 홈"
         className="flex min-h-[56px] items-center justify-center gap-2.5 rounded-full px-4 lg:justify-start"
       >
-        <span className="h-3.5 w-3.5 shrink-0 rounded-full bg-point" aria-hidden />
-        <span className="hidden text-[22px] font-bold tracking-[-0.03em] lg:inline">오늘의 법</span>
+        <span className="h-3.5 w-3.5 shrink-0 rounded-full bg-point lg:hidden" aria-hidden />
+        {/* 로고 원본 비율 유지 — 라이트/다크용 이미지를 테마에 따라 교체 */}
+        <img src="/images/logo-light.png" alt="오늘의 법" className="hidden h-8 w-auto lg:inline dark:lg:hidden" />
+        <img src="/images/logo-dark.png" alt="오늘의 법" className="hidden h-8 w-auto dark:lg:inline" />
       </Link>
 
       {NAV.map(({ href, label, icon: Icon, match }) => {

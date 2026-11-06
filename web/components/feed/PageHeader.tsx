@@ -62,8 +62,9 @@ export function HomeHeader({ children }: { children?: React.ReactNode }) {
         >
           로그인
         </Link>
-        <Link href="/" className="absolute left-1/2 -translate-x-1/2 text-[17px] font-bold tracking-[-0.02em]">
-          오늘의 법
+        <Link href="/" className="absolute left-1/2 -translate-x-1/2" aria-label="오늘의 법 홈">
+          <img src="/images/logo-light.png" alt="오늘의 법" className="h-6 w-auto dark:hidden" />
+          <img src="/images/logo-dark.png" alt="오늘의 법" className="hidden h-6 w-auto dark:block" />
         </Link>
         <div className="flex">
           <Link
