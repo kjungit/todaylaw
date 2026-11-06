@@ -39,6 +39,7 @@ CACHED_PATHS = frozenset(
         "/api/calendar",
         "/api/calendar/next-effective",
         "/api/calendar/upcoming",
+        "/api/popular",
     }
 )
 

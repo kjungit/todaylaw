@@ -335,6 +335,26 @@ class ReactionIn(BaseModel):
     reaction: int  # 1 | -1 | 0(취소)
 
 
+class ViewIn(BaseModel):
+    """조회수 비콘 — 익명이라 식별자는 받지 않는다."""
+
+    target_type: ItemType
+    target_id: str = Field(min_length=1, max_length=50, pattern=r"^[\w-]+$")
+
+
+class PopularItem(BaseModel):
+    id: str
+    title: str
+    views: int
+
+
+class PopularOut(BaseModel):
+    """최근 N일 조회수 상위 — '지금 많이 보는 법' 티커."""
+
+    laws: list[PopularItem]
+    bills: list[PopularItem]
+
+
 class ReactionOut(BaseModel):
     target_type: ItemType
     target_id: str

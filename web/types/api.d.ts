@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/api/auth/kakao/login-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kakao Login Url */
+        get: operations["kakao_login_url_api_auth_kakao_login_url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/kakao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kakao Login */
+        post: operations["kakao_login_api_auth_kakao_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_api_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/laws/effective/today": {
         parameters: {
             query?: never;
@@ -461,6 +512,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record View
+         * @description 조회 비콘. 브라우저가 기다리지 않는 fire-and-forget 이라 본문 없이 204.
+         */
+        post: operations["record_view_api_views_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/popular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Popular
+         * @description 최근 N일 조회수 상위 — 응답 캐시(CACHED_PATHS) 대상이라 60초 단위로 갱신된다.
+         */
+        get: operations["popular_api_popular_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health/sync": {
         parameters: {
             query?: never;
@@ -487,6 +578,26 @@ export interface paths {
         };
         /** Root */
         get: operations["root__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Healthz
+         * @description 생존 확인 (DB 를 보지 않음). 데이터 신선도는 /api/health/sync.
+         */
+        get: operations["healthz_healthz_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -791,6 +902,13 @@ export interface components {
          * @enum {string}
          */
         ItemType: "bill" | "law";
+        /** KakaoIn */
+        KakaoIn: {
+            /** Code */
+            code: string;
+            /** Redirect Uri */
+            redirect_uri: string;
+        };
         /**
          * LawBundle
          * @description 한 게시물로 묶는 정비성 개정 — 하루 수백 건이 쏟아지는 날 피드가 묻히지 않게.
@@ -974,6 +1092,18 @@ export interface components {
          * @enum {string}
          */
         LawRelation: "enforcement_decree" | "enforcement_rule" | "other";
+        /** LoginUrlOut */
+        LoginUrlOut: {
+            /** Url */
+            url: string;
+        };
+        /** MeOut */
+        MeOut: {
+            /** Provider */
+            provider: string;
+            /** Nickname */
+            nickname: string | null;
+        };
         /**
          * ParentRef
          * @description 하위법령 카드의 모법 한 줄 — 「자동차관리법」(9.21 시행)의 세부 규정.
@@ -985,6 +1115,25 @@ export interface components {
             name: string;
             /** Effective Date */
             effective_date?: string | null;
+        };
+        /** PopularItem */
+        PopularItem: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Views */
+            views: number;
+        };
+        /**
+         * PopularOut
+         * @description 최근 N일 조회수 상위 — '지금 많이 보는 법' 티커.
+         */
+        PopularOut: {
+            /** Laws */
+            laws: components["schemas"]["PopularItem"][];
+            /** Bills */
+            bills: components["schemas"]["PopularItem"][];
         };
         /** ProposerOut */
         ProposerOut: {
@@ -1185,6 +1334,13 @@ export interface components {
             /** Law Id */
             law_id?: string | null;
         };
+        /** TokenOut */
+        TokenOut: {
+            /** Token */
+            token: string;
+            /** Nickname */
+            nickname: string | null;
+        };
         /**
          * UpcomingDay
          * @description 곧 시행 위젯 한 줄 — 시행일 · 건수 · 그날 대표 법령 이름.
@@ -1215,6 +1371,15 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * ViewIn
+         * @description 조회수 비콘 — 익명이라 식별자는 받지 않는다.
+         */
+        ViewIn: {
+            target_type: components["schemas"]["ItemType"];
+            /** Target Id */
+            target_id: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1224,6 +1389,103 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    kakao_login_url_api_auth_kakao_login_url_get: {
+        parameters: {
+            query: {
+                redirect_uri: string;
+                state: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginUrlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    kakao_login_api_auth_kakao_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KakaoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    me_api_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     effective_today_api_laws_effective_today_get: {
         parameters: {
             query?: never;
@@ -1865,6 +2127,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                authorization?: string | null;
                 "X-Dev-User"?: string | null;
             };
             path?: never;
@@ -1900,6 +2163,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                authorization?: string | null;
                 "X-Dev-User"?: string | null;
             };
             path?: never;
@@ -1914,6 +2178,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReactionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_view_api_views_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    popular_api_popular_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PopularOut"];
                 };
             };
             /** @description Validation Error */
@@ -1948,6 +2275,28 @@ export interface operations {
         };
     };
     root__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    healthz_healthz_get: {
         parameters: {
             query?: never;
             header?: never;

@@ -9,9 +9,6 @@ provider='dev' 사용자로 취급한다. 운영은 카카오 로그인으로 �
 
 from __future__ import annotations
 
-import time
-from collections import defaultdict
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -22,6 +19,7 @@ from app.config import get_settings
 from app.db import SessionDep
 from app.models import Reaction, ReactionCount
 from app.models.enums import ItemType
+from app.ratelimit import check_rate_limit
 from app.schemas.items import ReactionCounts, ReactionIn, ReactionOut
 
 
@@ -35,24 +33,7 @@ router = APIRouter(
     prefix="/api/reactions", tags=["reactions"], dependencies=[Depends(_require_enabled)]
 )
 
-# 최소 레이트리밋. 프로세스 메모리 기반이므로 다중 워커에서는 정확하지 않다.
-# 운영에서는 Redis 로 옮길 것 (Celery 브로커로 Redis 를 들이면 함께 쓰면 된다).
 _RATE_LIMIT = 30  # 분당
-_hits: dict[str, list[float]] = defaultdict(list)
-
-
-def _check_rate_limit(key: str) -> None:
-    now = time.monotonic()
-    window = _hits[key]
-    window[:] = [t for t in window if now - t < 60]
-    if len(_hits) > 10_000:
-        # 키(사용자)가 끝없이 늘어 메모리가 새지 않게 — 창이 빈 키를 정리한다
-        for stale in [k for k, v in _hits.items() if not v or now - v[-1] >= 60]:
-            _hits.pop(stale, None)
-        window = _hits[key]
-    if len(window) >= _RATE_LIMIT:
-        raise HTTPException(429, "요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요.")
-    window.append(now)
 
 
 async def _recount(session: AsyncSession, target_type: ItemType, target_id: str) -> ReactionCounts:
@@ -90,7 +71,7 @@ async def react(session: SessionDep, payload: ReactionIn, user: CurrentUser) -> 
     if payload.reaction not in (1, -1, 0):
         raise HTTPException(400, "reaction 은 1(좋아요) / -1(싫어요) / 0(취소) 중 하나입니다.")
 
-    _check_rate_limit(str(user.id))
+    check_rate_limit(f"react:{user.id}", _RATE_LIMIT)
 
     existing = await session.execute(
         select(Reaction).where(

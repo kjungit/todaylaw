@@ -23,6 +23,7 @@ from app.routers import (
     search,
     sitemap,
     telegram,
+    views,
 )
 
 settings = get_settings()
@@ -67,6 +68,7 @@ for router in (
     search.router,
     sitemap.router,
     reactions.router,
+    views.router,
     health.router,
     telegram.router,
 ):

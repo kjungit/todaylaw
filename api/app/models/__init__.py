@@ -7,6 +7,7 @@ from app.models.content import (
     ReactionCount,
     SyncRun,
     User,
+    ViewCount,
 )
 from app.models.enums import (
     BillStatus,
@@ -40,4 +41,5 @@ __all__ = [
     "RevisionType",
     "SyncRun",
     "User",
+    "ViewCount",
 ]
