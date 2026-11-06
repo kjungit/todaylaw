@@ -20,9 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import SessionDep
-from app.models import Reaction, ReactionCount
+from app.models import Bill, Law, Reaction, ReactionCount
 from app.models.enums import ItemType
-from app.schemas.items import ReactionCounts, ReactionIn, ReactionOut
+from app.schemas.items import MyReactionOut, ReactionCounts, ReactionIn, ReactionOut
 
 
 def _require_enabled() -> None:
@@ -131,23 +131,48 @@ async def react(session: SessionDep, payload: ReactionIn, user: CurrentUser) -> 
     )
 
 
-@router.get("/me", response_model=list[ReactionOut])
-async def my_reactions(session: SessionDep, user: CurrentUser) -> list[ReactionOut]:
-    rows = await session.execute(
-        select(Reaction, ReactionCount).outerjoin(
-            ReactionCount,
-            (ReactionCount.target_type == Reaction.target_type)
-            & (ReactionCount.target_id == Reaction.target_id),
-        ).where(Reaction.user_id == user.id)
-    )
+@router.get("/me", response_model=list[MyReactionOut])
+async def my_reactions(session: SessionDep, user: CurrentUser) -> list[MyReactionOut]:
+    """내 반응 목록 (마이페이지). 최신순, 제목 포함."""
+    rows = (
+        await session.execute(
+            select(Reaction, ReactionCount)
+            .outerjoin(
+                ReactionCount,
+                (ReactionCount.target_type == Reaction.target_type)
+                & (ReactionCount.target_id == Reaction.target_id),
+            )
+            .where(Reaction.user_id == user.id)
+            .order_by(Reaction.created_at.desc())
+            .limit(200)
+        )
+    ).all()
+
+    # 제목은 타입별로 한 번에 — 대상이 지워졌으면 None 으로 남긴다
+    law_ids = [r.target_id for r, _ in rows if r.target_type == ItemType.law]
+    bill_ids = [r.target_id for r, _ in rows if r.target_type == ItemType.bill]
+    titles: dict[tuple[ItemType, str], str] = {}
+    if law_ids:
+        for law_id, name in await session.execute(
+            select(Law.law_id, Law.name).where(Law.law_id.in_(law_ids))
+        ):
+            titles[(ItemType.law, law_id)] = name
+    if bill_ids:
+        for bill_id, name in await session.execute(
+            select(Bill.bill_id, Bill.name).where(Bill.bill_id.in_(bill_ids))
+        ):
+            titles[(ItemType.bill, bill_id)] = name
+
     return [
-        ReactionOut(
+        MyReactionOut(
             target_type=reaction.target_type,
             target_id=reaction.target_id,
             my_reaction=reaction.reaction,
             counts=ReactionCounts(likes=counts.likes, dislikes=counts.dislikes)
             if counts
             else ReactionCounts(),
+            title=titles.get((reaction.target_type, reaction.target_id)),
+            reacted_at=reaction.created_at,
         )
         for reaction, counts in rows
     ]

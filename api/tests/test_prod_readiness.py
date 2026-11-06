@@ -40,7 +40,13 @@ def test_prod_accepts_real_values():
     s = _settings(**PROD_OK)
     assert s.is_prod
     assert s.cors_origin_list == ["https://todaylaw.kr", "https://www.todaylaw.kr"]
-    assert s.reactions_on is False  # 로그인 전까지 운영에서는 끈다
+    assert s.reactions_on is False  # 명시하지 않으면 운영 기본은 꺼짐
+
+
+def test_prod_reactions_on_with_login():
+    # 카카오 로그인이 설정돼 있으면 운영에서도 반응을 켤 수 있다 (JWT 전용)
+    s = _settings(**PROD_OK, reactions_enabled=True, kakao_rest_key="k" * 32)
+    assert s.reactions_on is True
 
 
 @pytest.mark.parametrize(
@@ -52,7 +58,8 @@ def test_prod_accepts_real_values():
         ({"site_url": "http://localhost:3000"}, "SITE_URL"),
         ({"cors_origins": "http://localhost:3000"}, "CORS_ORIGINS"),
         ({"cors_origins": ""}, "CORS_ORIGINS"),
-        ({"reactions_enabled": True}, "REACTIONS_ENABLED"),
+        # 운영에서 반응을 켜려면 로그인(카카오 키)이 있어야 한다
+        ({"reactions_enabled": True}, "KAKAO_REST_KEY"),
     ],
 )
 def test_prod_rejects_dev_defaults(override, needle):

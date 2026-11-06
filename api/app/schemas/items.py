@@ -342,6 +342,13 @@ class ReactionOut(BaseModel):
     counts: ReactionCounts
 
 
+class MyReactionOut(ReactionOut):
+    """마이페이지 '내 반응' 목록 — 제목을 붙여 재조회 없이 바로 그린다."""
+
+    title: str | None
+    reacted_at: datetime
+
+
 class SyncStatus(BaseModel):
     """'마지막 동기화 시각' — 배치가 조용히 죽는 것을 사용자가 눈치챌 수 있게 노출한다."""
 
