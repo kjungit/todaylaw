@@ -77,7 +77,7 @@ export function SideRail() {
   );
 }
 
-/** 레일 하단 버튼 — 비로그인 [로그인], 로그인 후에는 닉네임 → 마이페이지. */
+/** 레일 하단 버튼 — 비로그인 [로그인], 로그인 후에는 [마이페이지]. */
 function AuthRailButton() {
   const { loggedIn, nickname } = useAuth();
 
@@ -91,7 +91,7 @@ function AuthRailButton() {
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-point text-[13px] font-bold text-white">
           {(nickname ?? "나").slice(0, 1)}
         </span>
-        <span className="hidden truncate lg:inline">{nickname ?? "마이페이지"}</span>
+        <span className="hidden truncate lg:inline">마이페이지</span>
       </Link>
     );
   }
