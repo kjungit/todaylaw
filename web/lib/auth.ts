@@ -6,6 +6,8 @@
  * localStorage 는 막혀 있을 수 있으므로(사생활 보호 모드) 전부 try/catch.
  */
 
+import { useSyncExternalStore } from "react";
+
 import { API_BASE } from "@/lib/api";
 
 const TOKEN_KEY = "auth_token";
@@ -36,6 +38,7 @@ export function saveLogin(token: string, nickname: string | null) {
   } catch {
     /* 저장 못 해도 이번 화면에서는 로그인된 것처럼 동작하지 않는다 — 다시 로그인하면 된다 */
   }
+  notifyAuthChange();
 }
 
 export function logout() {
@@ -45,12 +48,50 @@ export function logout() {
   } catch {
     /* noop */
   }
+  notifyAuthChange();
+}
+
+/* 로그인 상태 구독 — SideRail·헤더 칩처럼 라우팅 없이도 즉시 바뀌어야 하는 UI 용. */
+const AUTH_EVENT = "auth-change";
+
+function notifyAuthChange() {
+  try {
+    window.dispatchEvent(new Event(AUTH_EVENT));
+  } catch {
+    /* noop */
+  }
+}
+
+function subscribeAuth(onChange: () => void): () => void {
+  window.addEventListener(AUTH_EVENT, onChange);
+  window.addEventListener("storage", onChange); // 다른 탭에서의 로그인/로그아웃
+  return () => {
+    window.removeEventListener(AUTH_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+/** 로그인 상태 훅. 서버 렌더에서는 항상 비로그인(hydration 불일치 방지). */
+export function useAuth(): { loggedIn: boolean; nickname: string | null } {
+  const token = useSyncExternalStore(subscribeAuth, getToken, () => null);
+  const nickname = useSyncExternalStore(subscribeAuth, getNickname, () => null);
+  return { loggedIn: token !== null, nickname };
 }
 
 /** Authorization 헤더 (로그인했을 때만). */
 export function authHeader(): Record<string, string> {
   const token = getToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
+ * 카카오 콘솔에 등록한 Redirect URI 와 한 글자라도 다르면 카카오가 거부한다(KOE006).
+ * 기본값은 현재 도메인 + /login/kakao 지만, 콘솔 등록값과 맞춰야 할 때
+ * NEXT_PUBLIC_KAKAO_REDIRECT_URI 로 고정할 수 있다. 인가 요청과 코드 교환이
+ * 반드시 같은 값을 써야 하므로 둘 다 이 함수를 거친다.
+ */
+export function kakaoRedirectUri(): string {
+  return process.env.NEXT_PUBLIC_KAKAO_REDIRECT_URI || `${location.origin}/login/kakao`;
 }
 
 /** 카카오 인가 화면으로 보낸다. 돌아올 곳과 CSRF 방지용 state 를 남겨 둔다. */
@@ -62,7 +103,7 @@ export async function startKakaoLogin(returnTo: string): Promise<void> {
   } catch {
     /* state 검증은 콜백에서 저장 실패를 감안한다 */
   }
-  const redirectUri = `${location.origin}/login/kakao`;
+  const redirectUri = kakaoRedirectUri();
   const res = await fetch(
     `${API_BASE}/api/auth/kakao/login-url?redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
   );

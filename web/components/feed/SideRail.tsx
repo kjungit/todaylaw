@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -45,8 +46,10 @@ export function SideRail() {
         aria-label="오늘의 법 홈"
         className="flex min-h-[56px] items-center justify-center gap-2.5 rounded-full px-4 lg:justify-start"
       >
-        <span className="h-3.5 w-3.5 shrink-0 rounded-full bg-point" aria-hidden />
-        <span className="hidden text-[22px] font-bold tracking-[-0.03em] lg:inline">오늘의 법</span>
+        <span className="h-3.5 w-3.5 shrink-0 rounded-full bg-point lg:hidden" aria-hidden />
+        {/* 로고 원본 비율 유지 — 라이트/다크용 이미지를 테마에 따라 교체 */}
+        <img src="/images/logo-light.png" alt="오늘의 법" className="hidden h-8 w-auto lg:inline dark:lg:hidden" />
+        <img src="/images/logo-dark.png" alt="오늘의 법" className="hidden h-8 w-auto dark:lg:inline" />
       </Link>
 
       {NAV.map(({ href, label, icon: Icon, match }) => {
@@ -68,14 +71,37 @@ export function SideRail() {
         );
       })}
 
-      <Link
-        href="/login"
-        className="mt-3.5 flex h-[52px] items-center justify-center rounded-full bg-text text-[16px] font-bold text-bg hover:opacity-90"
-      >
-        <LogIn className="h-5 w-5 lg:hidden" aria-label="로그인" />
-        <span className="hidden lg:inline">로그인</span>
-      </Link>
+      <AuthRailButton />
       <ThemeToggle variant="rail" />
     </nav>
+  );
+}
+
+/** 레일 하단 버튼 — 비로그인 [로그인], 로그인 후에는 닉네임 → 마이페이지. */
+function AuthRailButton() {
+  const { loggedIn, nickname } = useAuth();
+
+  if (loggedIn) {
+    return (
+      <Link
+        href="/me"
+        title="마이페이지"
+        className="mt-3.5 flex h-[52px] items-center justify-center gap-2.5 rounded-full bg-sunken px-4 text-[16px] font-bold hover:opacity-90 lg:justify-start"
+      >
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-point text-[13px] font-bold text-white">
+          {(nickname ?? "나").slice(0, 1)}
+        </span>
+        <span className="hidden truncate lg:inline">{nickname ?? "마이페이지"}</span>
+      </Link>
+    );
+  }
+  return (
+    <Link
+      href="/login"
+      className="mt-3.5 flex h-[52px] items-center justify-center rounded-full bg-text text-[16px] font-bold text-bg hover:opacity-90"
+    >
+      <LogIn className="h-5 w-5 lg:hidden" aria-label="로그인" />
+      <span className="hidden lg:inline">로그인</span>
+    </Link>
   );
 }

@@ -112,8 +112,8 @@ class Settings(BaseSettings):
     kakao_rest_key: str | None = None
     kakao_client_secret: str | None = None
     jwt_secret: str = DEV_JWT_SECRET
-    # 좋아요/싫어요. 로그인 전이라 X-Dev-User 스텁 인증이다 — 헤더만 바꾸면 표를 늘릴 수 있다.
-    # 비우면 dev 에서만 켠다. 운영에서 켜려면 소셜 로그인이 먼저 붙어야 한다.
+    # 좋아요/싫어요. 비우면 dev 에서만 켠다. 운영에서 켜면 JWT(소셜 로그인) 전용이고
+    # X-Dev-User 스텁은 prod 에서 어차피 막힌다(app/auth.py) — 단, 카카오 키가 있어야 의미가 있다.
     reactions_enabled: bool | None = None
 
     # --- API 서버 ---
@@ -175,8 +175,10 @@ class Settings(BaseSettings):
             problems.append(f"SITE_URL 이 {self.site_url}")
         if not self.cors_origin_list or any(_is_local(o) for o in self.cors_origin_list):
             problems.append(f"CORS_ORIGINS 가 {self.cors_origins!r}")
-        if self.reactions_enabled:
-            problems.append("REACTIONS_ENABLED=true (로그인 없이 X-Dev-User 스텁 인증)")
+        if self.reactions_enabled and not self.kakao_rest_key:
+            problems.append(
+                "REACTIONS_ENABLED=true 인데 KAKAO_REST_KEY 가 없음 (로그인 없이는 반응 불가)"
+            )
         if problems:
             raise ValueError(
                 "APP_ENV=prod 인데 " + " · ".join(problems) + " 입니다. 운영 값을 채우세요."

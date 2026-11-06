@@ -1,6 +1,7 @@
 import { ArrowLeft, Bell, Search, X } from "lucide-react";
 import Link from "next/link";
 
+import { AuthChip } from "@/components/AuthChip";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 /**
@@ -56,14 +57,10 @@ export function HomeHeader({ children }: { children?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/90 backdrop-blur">
       <div className="relative flex h-[52px] items-center justify-between pl-4 pr-1.5 md:hidden">
-        <Link
-          href="/login"
-          className="flex h-8 items-center rounded-full border border-border px-3 text-[13px] font-semibold"
-        >
-          로그인
-        </Link>
-        <Link href="/" className="absolute left-1/2 -translate-x-1/2 text-[17px] font-bold tracking-[-0.02em]">
-          오늘의 법
+        <AuthChip />
+        <Link href="/" className="absolute left-1/2 -translate-x-1/2" aria-label="오늘의 법 홈">
+          <img src="/images/logo-light.png" alt="오늘의 법" className="h-6 w-auto dark:hidden" />
+          <img src="/images/logo-dark.png" alt="오늘의 법" className="hidden h-6 w-auto dark:block" />
         </Link>
         <div className="flex">
           <Link

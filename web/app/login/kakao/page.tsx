@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { API_BASE } from "@/lib/api";
-import { popLoginState, saveLogin } from "@/lib/auth";
+import { kakaoRedirectUri, popLoginState, saveLogin } from "@/lib/auth";
 
 function KakaoCallback() {
   const router = useRouter();
@@ -41,7 +41,7 @@ function KakaoCallback() {
         const res = await fetch(`${API_BASE}/api/auth/kakao`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, redirect_uri: `${location.origin}/login/kakao` }),
+          body: JSON.stringify({ code, redirect_uri: kakaoRedirectUri() }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as { token: string; nickname: string | null };
