@@ -14,6 +14,7 @@ import { SiteFooter } from "@/components/feed/SiteFooter";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
+import { ViewBeacon } from "@/components/ViewBeacon";
 import { apiOrNull } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { billStatusView, formatDot, formatFull, formatSlash, isIsoDate, lawBadge, todayIso } from "@/lib/format";
@@ -238,6 +239,7 @@ export default async function LawPage({ params, searchParams }: Props) {
       }
     >
       <PageHeader title="법령" backHref="/" />
+      <ViewBeacon targetType="law" targetId={fact.law_id} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

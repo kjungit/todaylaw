@@ -9,13 +9,28 @@ import { BillPost, BundlePost, LawPost } from "@/components/feed/Post";
 import { AccentRow, StickyBar, UpcomingRow } from "@/components/feed/Rows";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
+import { PopularTicker, type TickerItem } from "@/components/PopularTicker";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, formatMonthDay, isIsoDate, todayIso } from "@/lib/format";
 import { periodLabel } from "@/lib/periods";
-import type { BillCounts, BillItem, CalendarDay, DateGroup, LawDay, Shortcut } from "@/lib/types";
+import type { BillCounts, BillItem, CalendarDay, DateGroup, LawDay, PopularOut, Shortcut } from "@/lib/types";
 
 // 데이터가 하루 1~2회만 바뀌므로 캐시 적중률이 매우 높다.
 export const revalidate = 3600;
+
+/** 지금 많이 보는 법 — 최근 7일 조회수 상위(법령·의안 각 5개)를 번갈아 굴린다. */
+async function PopularSection() {
+  const popular = await apiSafe<PopularOut>("/api/popular", { laws: [], bills: [] }, { revalidate: 600 });
+  const items: TickerItem[] = [];
+  for (let i = 0; i < Math.max(popular.laws.length, popular.bills.length); i++) {
+    const law = popular.laws[i];
+    if (law) items.push({ type: "law", id: law.id, title: law.title });
+    const bill = popular.bills[i];
+    if (bill) items.push({ type: "bill", id: bill.id, title: bill.title });
+  }
+  if (items.length === 0) return null;
+  return <PopularTicker items={items} />;
+}
 
 /** 홈 피드는 요약본 — 법률 전부 + 나머지 앞쪽 일부. 전체는 날짜별 화면에서. */
 const HOME_POSTS = 20;
@@ -52,6 +67,7 @@ export default async function Home({
         <TabBar tabs={TABS} active={tab} />
       </HomeHeader>
       <StaleBanner />
+      <PopularSection />
       {tab === "law" ? <LawTab today={today} /> : <BillTab today={today} />}
       <SiteFooter variant="full" />
     </Columns>

@@ -14,6 +14,7 @@ import { ExpandText } from "@/components/ExpandText";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ViewBeacon } from "@/components/ViewBeacon";
 import { apiOrNull } from "@/lib/api";
 import { billStatusView, formatDot, formatFull, formatShort } from "@/lib/format";
 import { partyColor } from "@/lib/party";
@@ -83,6 +84,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
       }
     >
       <PageHeader title="법안" backHref="/bills" />
+      <ViewBeacon targetType="bill" targetId={fact.bill_id} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

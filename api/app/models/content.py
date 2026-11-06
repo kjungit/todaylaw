@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -98,6 +99,23 @@ class ReactionCount(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+class ViewCount(Base):
+    """조회수 — KST 일 단위 버킷. 누가 봤는지는 저장하지 않는다(익명 집계만).
+
+    정책(docs/10_정책.md): 반응수 순위는 금지지만 조회수 기반 '많이 보는 법'은 허용.
+    """
+
+    __tablename__ = "view_counts"
+
+    target_type: Mapped[ItemType] = mapped_column(_item_type, primary_key=True)
+    target_id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    # 인기 목록이 "최근 N일" 로 자르므로 day 선두 인덱스가 따로 필요하다
+    __table_args__ = (Index("idx_view_counts_day", "day"),)
 
 
 class SyncRun(Base):

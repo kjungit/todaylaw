@@ -515,6 +515,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record View
+         * @description 조회 비콘. 브라우저가 기다리지 않는 fire-and-forget 이라 본문 없이 204.
+         */
+        post: operations["record_view_api_views_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/popular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Popular
+         * @description 최근 N일 조회수 상위 — 응답 캐시(CACHED_PATHS) 대상이라 60초 단위로 갱신된다.
+         */
+        get: operations["popular_api_popular_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health/sync": {
         parameters: {
             query?: never;
@@ -1098,6 +1138,25 @@ export interface components {
             /** Effective Date */
             effective_date?: string | null;
         };
+        /** PopularItem */
+        PopularItem: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Views */
+            views: number;
+        };
+        /**
+         * PopularOut
+         * @description 최근 N일 조회수 상위 — '지금 많이 보는 법' 티커.
+         */
+        PopularOut: {
+            /** Laws */
+            laws: components["schemas"]["PopularItem"][];
+            /** Bills */
+            bills: components["schemas"]["PopularItem"][];
+        };
         /** ProposerOut */
         ProposerOut: {
             /** Member Name */
@@ -1333,6 +1392,15 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * ViewIn
+         * @description 조회수 비콘 — 익명이라 식별자는 받지 않는다.
+         */
+        ViewIn: {
+            target_type: components["schemas"]["ItemType"];
+            /** Target Id */
+            target_id: string;
         };
     };
     responses: never;
@@ -2132,6 +2200,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyReactionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_view_api_views_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    popular_api_popular_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PopularOut"];
                 };
             };
             /** @description Validation Error */
