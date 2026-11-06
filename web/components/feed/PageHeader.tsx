@@ -58,8 +58,9 @@ export function HomeHeader({ children }: { children?: React.ReactNode }) {
     <header className="sticky top-0 z-20 border-b border-border bg-bg/90 backdrop-blur">
       <div className="relative flex h-[52px] items-center justify-between pl-4 pr-1.5 md:hidden">
         <AuthChip />
-        <Link href="/" className="absolute left-1/2 -translate-x-1/2 text-[17px] font-bold tracking-[-0.02em]">
-          오늘의 법
+        <Link href="/" className="absolute left-1/2 -translate-x-1/2" aria-label="오늘의 법 홈">
+          <img src="/images/logo-light.png" alt="오늘의 법" className="h-6 w-auto dark:hidden" />
+          <img src="/images/logo-dark.png" alt="오늘의 법" className="hidden h-6 w-auto dark:block" />
         </Link>
         <div className="flex">
           <Link
