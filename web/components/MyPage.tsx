@@ -18,6 +18,8 @@ export function MyPage() {
   const [provider, setProvider] = useState<string | null>(null);
   const [reactions, setReactions] = useState<MyReactionOut[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // 전부 나열하면 끝없이 길어진다 — 20개씩 끊어 보여준다 (API 는 최신 200개까지 내려준다)
+  const [visible, setVisible] = useState(20);
 
   useEffect(() => {
     // 서버 스냅샷은 항상 비로그인이라 토큰은 여기서 직접 본다 (hydration 후 1회)
@@ -54,7 +56,7 @@ export function MyPage() {
   return (
     <div className="flex flex-col gap-6 px-4 py-6">
       <section className="flex items-center gap-4">
-        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-point text-[22px] font-bold text-white">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-text text-[22px] font-bold text-bg">
           {(nickname ?? "나").slice(0, 1)}
         </span>
         <div className="min-w-0">
@@ -64,14 +66,16 @@ export function MyPage() {
       </section>
 
       <section>
-        <h2 className="mb-2 text-[15px] font-bold">내 반응</h2>
+        <h2 className="mb-2 text-[15px] font-bold">
+          내 반응{reactions && reactions.length > 0 && <span className="text-muted"> {reactions.length}</span>}
+        </h2>
         {failed && <p className="text-[14px] text-muted">목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>}
         {reactions && reactions.length === 0 && (
           <p className="text-[14px] text-muted">아직 남긴 반응이 없어요. 마음에 드는 법령·법안에 반응을 남겨보세요.</p>
         )}
         {reactions && reactions.length > 0 && (
           <ul className="flex flex-col divide-y divide-border">
-            {reactions.map((r) => (
+            {reactions.slice(0, visible).map((r) => (
               <li key={`${r.target_type}-${r.target_id}`}>
                 <Link
                   href={`/${r.target_type}/${r.target_id}`}
@@ -92,6 +96,15 @@ export function MyPage() {
               </li>
             ))}
           </ul>
+        )}
+        {reactions && reactions.length > visible && (
+          <button
+            type="button"
+            onClick={() => setVisible((v) => v + 20)}
+            className="mt-2 flex h-10 w-full items-center justify-center rounded-xl border border-border text-[14px] font-semibold text-muted hover:bg-sunken"
+          >
+            더보기 ({reactions.length - visible}개 남음)
+          </button>
         )}
       </section>
 
