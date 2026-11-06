@@ -33,6 +33,7 @@ export type BillCounts = S["BillCounts"];
 export type TargetLaw = S["TargetLaw"];
 export type DeptLaw = S["DeptLaw"];
 export type ReactionOut = S["ReactionOut"];
+export type MyReactionOut = S["MyReactionOut"];
 export type PopularOut = S["PopularOut"];
 export type PopularItem = S["PopularItem"];
 export type SyncHealth = S["SyncHealth"];

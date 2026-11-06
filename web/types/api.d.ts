@@ -502,7 +502,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My Reactions */
+        /**
+         * My Reactions
+         * @description 내 반응 목록 (마이페이지). 최신순, 제목 포함.
+         */
         get: operations["my_reactions_api_reactions_me_get"];
         put?: never;
         post?: never;
@@ -1103,6 +1106,25 @@ export interface components {
             provider: string;
             /** Nickname */
             nickname: string | null;
+        };
+        /**
+         * MyReactionOut
+         * @description 마이페이지 '내 반응' 목록 — 제목을 붙여 재조회 없이 바로 그린다.
+         */
+        MyReactionOut: {
+            target_type: components["schemas"]["ItemType"];
+            /** Target Id */
+            target_id: string;
+            /** My Reaction */
+            my_reaction: number | null;
+            counts: components["schemas"]["ReactionCounts"];
+            /** Title */
+            title: string | null;
+            /**
+             * Reacted At
+             * Format: date-time
+             */
+            reacted_at: string;
         };
         /**
          * ParentRef
@@ -2177,7 +2199,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReactionOut"][];
+                    "application/json": components["schemas"]["MyReactionOut"][];
                 };
             };
             /** @description Validation Error */

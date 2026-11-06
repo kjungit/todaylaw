@@ -13,6 +13,7 @@ from app.auth import decode_token, issue_token, upsert_user
 from app.config import get_settings
 from app.db import get_session
 from app.main import app
+from app.models import Law
 from app.routers import auth as auth_router
 
 KAKAO_ME = {
@@ -112,6 +113,29 @@ async def test_reactions_accept_jwt(client, session):
     )
     assert res.status_code == 200
     assert res.json()["counts"]["likes"] == 1
+
+
+async def test_my_reactions_have_title(client, session):
+    """마이페이지 목록 — 최신순 + 대상 제목 포함 (지워진 대상은 title=None)."""
+    session.add(Law(law_id="901766", name="도로교통법"))
+    user = await upsert_user(session, "kakao", "4040404040", "준")
+    await session.commit()
+    token = issue_token(user)
+    auth = {"Authorization": f"Bearer {token}"}
+    for target_type, target_id in (("law", "901766"), ("bill", "GHOST-BILL")):
+        res = await client.post(
+            "/api/reactions",
+            headers=auth,
+            json={"target_type": target_type, "target_id": target_id, "reaction": 1},
+        )
+        assert res.status_code == 200
+
+    res = await client.get("/api/reactions/me", headers=auth)
+    assert res.status_code == 200
+    by_id = {r["target_id"]: r for r in res.json()}
+    assert by_id["901766"]["title"] == "도로교통법"
+    assert by_id["GHOST-BILL"]["title"] is None
+    assert all(r["reacted_at"] for r in res.json())
 
 
 async def test_garbage_token_is_401(client):
