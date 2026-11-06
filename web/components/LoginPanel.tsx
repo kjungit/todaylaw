@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { logout, startKakaoLogin, useAuth } from "@/lib/auth";
+import { logout, startSocialLogin, useAuth } from "@/lib/auth";
 
 const PROVIDERS = [
   { key: "kakao", label: "카카오로 계속하기", mark: "K", cls: "bg-[#FEE500] text-black/85" },
@@ -13,7 +13,7 @@ const PROVIDERS = [
 
 /**
  * 로그인 안내 + 소셜 버튼 (LoginSheet / DeskLogin).
- * 카카오는 실제 OAuth 로 붙어 있다. 네이버·구글은 앱키가 아직 없어 '준비 중'.
+ * 카카오·구글은 실제 OAuth 로 붙어 있다. 네이버는 앱키가 아직 없어 '준비 중'.
  */
 export function LoginPanel() {
   const [notice, setNotice] = useState<string | null>(null);
@@ -21,8 +21,8 @@ export function LoginPanel() {
   const me = loggedIn ? (nickname ?? "로그인된 사용자") : null;
 
   async function onClick(key: string) {
-    if (key !== "kakao") {
-      setNotice(`${key === "naver" ? "네이버" : "Google"} 로그인은 준비 중이에요. 곧 열릴 예정이에요.`);
+    if (key !== "kakao" && key !== "google") {
+      setNotice("네이버 로그인은 준비 중이에요. 곧 열릴 예정이에요.");
       return;
     }
     try {
@@ -30,8 +30,9 @@ export function LoginPanel() {
       const from = document.referrer.startsWith(location.origin)
         ? document.referrer.slice(location.origin.length)
         : "/";
-      await startKakaoLogin(from.startsWith("/login") ? "/" : from || "/");
+      await startSocialLogin(key, from.startsWith("/login") ? "/" : from || "/");
     } catch {
+      // 키 미설정(503)도 여기로 온다
       setNotice("로그인 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
     }
   }

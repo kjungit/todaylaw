@@ -84,18 +84,24 @@ export function authHeader(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+export type SocialProvider = "kakao" | "google";
+
 /**
- * 카카오 콘솔에 등록한 Redirect URI 와 한 글자라도 다르면 카카오가 거부한다(KOE006).
- * 기본값은 현재 도메인 + /login/kakao 지만, 콘솔 등록값과 맞춰야 할 때
- * NEXT_PUBLIC_KAKAO_REDIRECT_URI 로 고정할 수 있다. 인가 요청과 코드 교환이
- * 반드시 같은 값을 써야 하므로 둘 다 이 함수를 거친다.
+ * 콘솔에 등록한 Redirect URI 와 한 글자라도 다르면 공급자가 거부한다(카카오 KOE006 등).
+ * 기본값은 현재 도메인 + /login/{provider} 지만, 콘솔 등록값과 맞춰야 할 때
+ * env 로 고정할 수 있다. 인가 요청과 코드 교환이 반드시 같은 값을 써야 하므로
+ * 둘 다 이 함수를 거친다. (NEXT_PUBLIC_* 는 빌드 시점 인라인이라 리터럴로 참조)
  */
-export function kakaoRedirectUri(): string {
-  return process.env.NEXT_PUBLIC_KAKAO_REDIRECT_URI || `${location.origin}/login/kakao`;
+export function socialRedirectUri(provider: SocialProvider): string {
+  const override =
+    provider === "kakao"
+      ? process.env.NEXT_PUBLIC_KAKAO_REDIRECT_URI
+      : process.env.NEXT_PUBLIC_GOOGLE_REDIRECT_URI;
+  return override || `${location.origin}/login/${provider}`;
 }
 
-/** 카카오 인가 화면으로 보낸다. 돌아올 곳과 CSRF 방지용 state 를 남겨 둔다. */
-export async function startKakaoLogin(returnTo: string): Promise<void> {
+/** 공급자 인가 화면으로 보낸다. 돌아올 곳과 CSRF 방지용 state 를 남겨 둔다. */
+export async function startSocialLogin(provider: SocialProvider, returnTo: string): Promise<void> {
   const state = crypto.randomUUID();
   try {
     sessionStorage.setItem(STATE_KEY, state);
@@ -103,9 +109,9 @@ export async function startKakaoLogin(returnTo: string): Promise<void> {
   } catch {
     /* state 검증은 콜백에서 저장 실패를 감안한다 */
   }
-  const redirectUri = kakaoRedirectUri();
+  const redirectUri = socialRedirectUri(provider);
   const res = await fetch(
-    `${API_BASE}/api/auth/kakao/login-url?redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
+    `${API_BASE}/api/auth/${provider}/login-url?redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
   );
   if (!res.ok) throw new Error(String(res.status));
   const { url } = (await res.json()) as { url: string };

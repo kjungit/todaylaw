@@ -1,14 +1,14 @@
-"""소셜 로그인 — 카카오.
+"""소셜 로그인 — 카카오·구글.
 
 흐름 (웹과 API 가 다른 도메인이라 코드 교환은 API 가 맡는다):
-  1. 웹이 GET /api/auth/kakao/login-url 로 인가 주소를 받아 카카오로 보낸다.
-     (REST 키를 웹 번들에 넣지 않기 위해 API 가 조립한다)
-  2. 카카오가 웹의 redirect_uri(/login/kakao)로 code 를 돌려준다.
-  3. 웹이 POST /api/auth/kakao 로 code 를 보내면, API 가 카카오와 교환해
-     (client_secret 은 서버에만 있다) 사용자를 upsert 하고 JWT 를 발급한다.
+  1. 웹이 GET /api/auth/{provider}/login-url 로 인가 주소를 받아 공급자로 보낸다.
+     (클라이언트 키를 웹 번들에 넣지 않기 위해 API 가 조립한다)
+  2. 공급자가 웹의 redirect_uri(/login/{provider})로 code 를 돌려준다.
+  3. 웹이 POST /api/auth/{provider} 로 code 를 보내면, API 가 공급자와 교환해
+     (client_secret 은 서버에만 있다) 사용자를 upsert 하고 같은 JWT 를 발급한다.
 
-redirect_uri 는 카카오 콘솔의 [카카오 로그인 → Redirect URI] 에 등록된 값만
-동작한다 — 등록 안 된 주소는 카카오가 거부하므로 여기서 따로 막지 않는다.
+redirect_uri 는 각 콘솔에 등록된 값만 동작한다 — 등록 안 된 주소는 공급자가
+거부하므로 여기서 따로 막지 않는다. 구글은 이메일을 받지 않는다(scope: openid profile).
 """
 
 from __future__ import annotations
@@ -27,8 +27,11 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 KAUTH = "https://kauth.kakao.com"
 KAPI = "https://kapi.kakao.com"
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 
-# 테스트가 카카오를 흉내 낼 수 있게 모듈 수준에서 바꿔 끼운다.
+# 테스트가 공급자 서버를 흉내 낼 수 있게 모듈 수준에서 바꿔 끼운다.
 http_client_factory = lambda: httpx.AsyncClient(timeout=10.0)  # noqa: E731
 
 
@@ -36,7 +39,9 @@ class LoginUrlOut(BaseModel):
     url: str
 
 
-class KakaoIn(BaseModel):
+class CodeIn(BaseModel):
+    """인가 코드 교환 요청 — 카카오·구글 공통."""
+
     code: str
     redirect_uri: str
 
@@ -72,7 +77,7 @@ async def kakao_login_url(redirect_uri: str, state: str) -> LoginUrlOut:
 
 
 @router.post("/kakao", response_model=TokenOut)
-async def kakao_login(session: SessionDep, payload: KakaoIn) -> TokenOut:
+async def kakao_login(session: SessionDep, payload: CodeIn) -> TokenOut:
     settings = get_settings()
     data = {
         "grant_type": "authorization_code",
@@ -109,6 +114,70 @@ async def kakao_login(session: SessionDep, payload: KakaoIn) -> TokenOut:
     ).get("nickname")
 
     user = await upsert_user(session, "kakao", provider_uid, nickname)
+    token = issue_token(user, settings)
+    await session.commit()
+    return TokenOut(token=token, nickname=user.nickname)
+
+
+def _google_keys() -> tuple[str, str]:
+    settings = get_settings()
+    if not settings.google_client_id or not settings.google_client_secret:
+        raise HTTPException(
+            503, "구글 로그인이 아직 설정되지 않았습니다. (GOOGLE_CLIENT_ID/SECRET)"
+        )
+    return settings.google_client_id, settings.google_client_secret
+
+
+@router.get("/google/login-url", response_model=LoginUrlOut)
+async def google_login_url(redirect_uri: str, state: str) -> LoginUrlOut:
+    client_id, _ = _google_keys()
+    query = urlencode(
+        {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            # 이메일은 받지 않는다 (개인정보처리방침: 소셜 계정 고유번호·닉네임만)
+            "scope": "openid profile",
+            "state": state,
+        }
+    )
+    return LoginUrlOut(url=f"{GOOGLE_AUTH}?{query}")
+
+
+@router.post("/google", response_model=TokenOut)
+async def google_login(session: SessionDep, payload: CodeIn) -> TokenOut:
+    client_id, client_secret = _google_keys()
+    data = {
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uri": payload.redirect_uri,
+        "code": payload.code,
+    }
+
+    async with http_client_factory() as client:
+        token_res = await client.post(GOOGLE_TOKEN, data=data)
+        if token_res.status_code != 200:
+            # code 만료(1회용)가 대부분 — 사용자에게는 재시도만 안내한다
+            raise HTTPException(401, "구글 로그인에 실패했어요. 다시 시도해 주세요.")
+        access_token = token_res.json().get("access_token")
+        if not access_token:
+            raise HTTPException(401, "구글 로그인에 실패했어요. 다시 시도해 주세요.")
+
+        me_res = await client.get(
+            GOOGLE_USERINFO, headers={"Authorization": f"Bearer {access_token}"}
+        )
+        if me_res.status_code != 200:
+            raise HTTPException(401, "구글 사용자 정보를 가져오지 못했어요. 다시 시도해 주세요.")
+        me = me_res.json()
+
+    provider_uid = str(me.get("sub") or "")
+    if not provider_uid:
+        raise HTTPException(401, "구글 사용자 정보를 가져오지 못했어요. 다시 시도해 주세요.")
+    nickname = me.get("name") or me.get("given_name")
+
+    settings = get_settings()
+    user = await upsert_user(session, "google", provider_uid, nickname)
     token = issue_token(user, settings)
     await session.commit()
     return TokenOut(token=token, nickname=user.nickname)

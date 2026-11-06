@@ -38,6 +38,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/google/login-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Google Login Url */
+        get: operations["google_login_url_api_auth_google_login_url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Google Login */
+        post: operations["google_login_api_auth_google_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/me": {
         parameters: {
             query?: never;
@@ -817,6 +851,16 @@ export interface components {
          */
         ChangeType: "amend" | "insert" | "delete";
         /**
+         * CodeIn
+         * @description 인가 코드 교환 요청 — 카카오·구글 공통.
+         */
+        CodeIn: {
+            /** Code */
+            code: string;
+            /** Redirect Uri */
+            redirect_uri: string;
+        };
+        /**
          * DateGroup
          * @description 날짜별 묶음. 시행일은 매월 1일에 몰리므로 날짜 그룹이 주 표현이다.
          */
@@ -905,13 +949,6 @@ export interface components {
          * @enum {string}
          */
         ItemType: "bill" | "law";
-        /** KakaoIn */
-        KakaoIn: {
-            /** Code */
-            code: string;
-            /** Redirect Uri */
-            redirect_uri: string;
-        };
         /**
          * LawBundle
          * @description 한 게시물로 묶는 정비성 개정 — 하루 수백 건이 쏟아지는 날 피드가 묻히지 않게.
@@ -1452,7 +1489,72 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["KakaoIn"];
+                "application/json": components["schemas"]["CodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_login_url_api_auth_google_login_url_get: {
+        parameters: {
+            query: {
+                redirect_uri: string;
+                state: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginUrlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_login_api_auth_google_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeIn"];
             };
         };
         responses: {
