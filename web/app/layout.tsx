@@ -1,3 +1,4 @@
+import { GoogleAnalytics } from "@next/third-parties/google";
 import type { Metadata, Viewport } from "next";
 
 import { SideRail } from "@/components/feed/SideRail";
@@ -18,6 +19,8 @@ export const metadata: Metadata = {
     locale: "ko_KR",
     type: "website",
   },
+  // 트위터(X)는 기본 설정이 없으면 작은 썸네일 카드가 된다. 이미지는 og:image 를 따른다.
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {
@@ -60,6 +63,8 @@ export default function RootLayout({
           <div className="min-w-0 flex-1">{children}</div>
         </div>
         {modal}
+        {/* GA4 — 측정 ID 가 있을 때만 로드. 클라이언트 라우팅 페이지뷰는 라이브러리가 자동 전송. */}
+        {process.env.NEXT_PUBLIC_GA_ID && <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} />}
       </body>
     </html>
   );

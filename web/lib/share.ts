@@ -2,7 +2,13 @@
  * 공유 채널 — 키 없이 URL 만으로 되는 것들 (docs/07 1절).
  * 카카오톡은 JS SDK 앱키가 필요해서, 키가 나오기 전까지는 기기 공유 시트(없으면 링크 복사)로 대신한다.
  */
-export type ShareTarget = { url: string; title: string; text?: string | null };
+export type ShareTarget = {
+  url: string;
+  title: string;
+  text?: string | null;
+  /** 카카오 SDK 공유 카드용 이미지(절대 URL) — 있으면 피드 템플릿, 없으면 스크랩 */
+  imageUrl?: string;
+};
 
 export type Channel = {
   key: string;

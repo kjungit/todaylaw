@@ -1,6 +1,11 @@
 import type { ShareInfo } from "@/components/ShareSheet";
 import type { BillItem, LawItem } from "@/lib/types";
 
+/** 카카오 공유 카드 이미지(800×400). share-image.tsx 의 ogImagePath 는 서버 전용(fs)이라 여기 따로 둔다. */
+function kakaoOgPath(type: "law" | "bill", id: string): string {
+  return `/api/og?type=${type}&id=${encodeURIComponent(id)}&variant=kakao`;
+}
+
 /** 공유 이미지 경로. n: 1~4 = 카드뉴스, summary = 요약 1장 */
 export function cardImagePath(type: "law" | "bill", id: string, n: "1" | "2" | "3" | "4" | "summary") {
   return `/api/card?type=${type}&id=${encodeURIComponent(id)}&n=${n}`;
@@ -29,6 +34,7 @@ export function lawShare(item: LawItem): ShareInfo {
     imagePath: cardImagePath("law", fact.law_id, "summary"),
     imageFileName: imageFileName(fact.official_name, fact.effective_date),
     cardPath: `/law/${fact.law_id}/card`,
+    ogPath: kakaoOgPath("law", fact.law_id),
   };
 }
 
@@ -40,5 +46,6 @@ export function billShare(item: BillItem): ShareInfo {
     text: item.ai?.one_liner,
     imagePath: cardImagePath("bill", fact.bill_id, "summary"),
     imageFileName: imageFileName(fact.official_name, fact.propose_date),
+    ogPath: kakaoOgPath("bill", fact.bill_id),
   };
 }
