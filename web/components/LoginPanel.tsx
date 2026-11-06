@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useState } from "react";
 
-import { getNickname, getToken, logout, startKakaoLogin } from "@/lib/auth";
+import { logout, startKakaoLogin, useAuth } from "@/lib/auth";
 
 const PROVIDERS = [
   { key: "kakao", label: "카카오로 계속하기", mark: "K", cls: "bg-[#FEE500] text-black/85" },
@@ -16,11 +17,8 @@ const PROVIDERS = [
  */
 export function LoginPanel() {
   const [notice, setNotice] = useState<string | null>(null);
-  const [me, setMe] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (getToken()) setMe(getNickname() ?? "로그인된 사용자");
-  }, []);
+  const { loggedIn, nickname } = useAuth();
+  const me = loggedIn ? (nickname ?? "로그인된 사용자") : null;
 
   async function onClick(key: string) {
     if (key !== "kakao") {
@@ -45,12 +43,15 @@ export function LoginPanel() {
           {me}님, 이미 로그인돼 있어요
         </h2>
         <p className="text-[14px] text-muted">반응(좋아요/싫어요)을 바로 남길 수 있어요.</p>
+        <Link
+          href="/me"
+          className="flex h-[48px] items-center justify-center rounded-xl bg-text text-[15px] font-bold text-bg hover:opacity-90"
+        >
+          마이페이지로
+        </Link>
         <button
           type="button"
-          onClick={() => {
-            logout();
-            setMe(null);
-          }}
+          onClick={logout}
           className="flex h-[48px] items-center justify-center rounded-xl border border-border text-[15px] font-bold hover:bg-sunken"
         >
           로그아웃

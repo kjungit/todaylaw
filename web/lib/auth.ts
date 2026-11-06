@@ -6,6 +6,8 @@
  * localStorage 는 막혀 있을 수 있으므로(사생활 보호 모드) 전부 try/catch.
  */
 
+import { useSyncExternalStore } from "react";
+
 import { API_BASE } from "@/lib/api";
 
 const TOKEN_KEY = "auth_token";
@@ -36,6 +38,7 @@ export function saveLogin(token: string, nickname: string | null) {
   } catch {
     /* 저장 못 해도 이번 화면에서는 로그인된 것처럼 동작하지 않는다 — 다시 로그인하면 된다 */
   }
+  notifyAuthChange();
 }
 
 export function logout() {
@@ -45,6 +48,34 @@ export function logout() {
   } catch {
     /* noop */
   }
+  notifyAuthChange();
+}
+
+/* 로그인 상태 구독 — SideRail·헤더 칩처럼 라우팅 없이도 즉시 바뀌어야 하는 UI 용. */
+const AUTH_EVENT = "auth-change";
+
+function notifyAuthChange() {
+  try {
+    window.dispatchEvent(new Event(AUTH_EVENT));
+  } catch {
+    /* noop */
+  }
+}
+
+function subscribeAuth(onChange: () => void): () => void {
+  window.addEventListener(AUTH_EVENT, onChange);
+  window.addEventListener("storage", onChange); // 다른 탭에서의 로그인/로그아웃
+  return () => {
+    window.removeEventListener(AUTH_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+/** 로그인 상태 훅. 서버 렌더에서는 항상 비로그인(hydration 불일치 방지). */
+export function useAuth(): { loggedIn: boolean; nickname: string | null } {
+  const token = useSyncExternalStore(subscribeAuth, getToken, () => null);
+  const nickname = useSyncExternalStore(subscribeAuth, getNickname, () => null);
+  return { loggedIn: token !== null, nickname };
 }
 
 /** Authorization 헤더 (로그인했을 때만). */
