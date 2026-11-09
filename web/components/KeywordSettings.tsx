@@ -17,7 +17,7 @@ export type Searchable = { title: string; text: string };
 
 /**
  * 관심 키워드 알림 (Keywords / DeskKeywords).
- * 알림 발송 서버가 아직 없어 설정은 이 브라우저에만 저장한다. 로그인이 붙으면 서버로 옮긴다.
+ * 알림 발송 서버가 아직 없어 설정은 이 브라우저에만 저장한다. 발송을 붙일 때 서버로 옮긴다.
  */
 export function KeywordSettings({ todayItems }: { todayItems: Searchable[] }) {
   const [s, setS] = useState<Settings>(DEFAULTS);
@@ -167,7 +167,7 @@ export function KeywordSettings({ todayItems }: { todayItems: Searchable[] }) {
       </section>
 
       <p className="px-4 pt-3 text-[12px] text-muted">
-        지금은 설정이 이 브라우저에만 저장돼요. 알림 발송은 로그인 기능과 함께 열려요.
+        지금은 설정이 이 브라우저에만 저장돼요. 알림 발송은 준비 중이에요.
       </p>
 
       <section className="mx-4 my-5 flex flex-col gap-2 rounded-[14px] border border-border px-4 py-3.5">
