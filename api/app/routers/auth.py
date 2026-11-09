@@ -13,6 +13,7 @@ redirect_uri 는 각 콘솔에 등록된 값만 동작한다 — 등록 안 된 
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlencode
 
 import httpx
@@ -24,6 +25,7 @@ from app.config import get_settings
 from app.db import SessionDep
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 KAUTH = "https://kauth.kakao.com"
 KAPI = "https://kapi.kakao.com"
@@ -92,7 +94,9 @@ async def kakao_login(session: SessionDep, payload: CodeIn) -> TokenOut:
     async with http_client_factory() as client:
         token_res = await client.post(f"{KAUTH}/oauth/token", data=data)
         if token_res.status_code != 200:
-            # code 만료(재사용·10분 경과)가 대부분 — 사용자에게는 재시도만 안내한다
+            logger.warning(
+                "카카오 토큰 교환 실패 %s: %s", token_res.status_code, token_res.text[:300]
+            )
             raise HTTPException(401, "카카오 로그인에 실패했어요. 다시 시도해 주세요.")
         access_token = token_res.json().get("access_token")
         if not access_token:
@@ -158,7 +162,10 @@ async def google_login(session: SessionDep, payload: CodeIn) -> TokenOut:
     async with http_client_factory() as client:
         token_res = await client.post(GOOGLE_TOKEN, data=data)
         if token_res.status_code != 200:
-            # code 만료(1회용)가 대부분 — 사용자에게는 재시도만 안내한다
+            # 사유는 서버 로그로만 — invalid_client(시크릿 오타)·redirect_uri_mismatch 구분용
+            logger.warning(
+                "구글 토큰 교환 실패 %s: %s", token_res.status_code, token_res.text[:300]
+            )
             raise HTTPException(401, "구글 로그인에 실패했어요. 다시 시도해 주세요.")
         access_token = token_res.json().get("access_token")
         if not access_token:
