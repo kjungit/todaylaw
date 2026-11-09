@@ -239,32 +239,29 @@ function Summary(m: ShareModel) {
         </div>
         <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.bill ? `${m.bill.sponsor} · ${m.bill.committee ?? "소관위 미정"}` : m.meta}</div>
       </div>
-      {hasChange && (
-        <div style={{ display: "flex", gap: 20 }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.line}`, borderRadius: 36, padding: "36px 40px" }}>
-            <div style={{ fontSize: 28, fontWeight: 600, color: C.sub }}>개정 전</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change!.before!, [[8, 72], [20, 48], [60, 36]]), fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
-              {glue(m.change!.before!)}
-            </div>
-          </div>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, background: C.accentSoft, borderRadius: 36, padding: "36px 40px" }}>
-            <div style={{ fontSize: 28, fontWeight: 700, color: C.accent }}>개정 후</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change!.after!, [[8, 80], [20, 52], [60, 38]]), fontWeight: 700, color: C.accent, lineHeight: 1.3 }}>
-              {glue(m.change!.after!)}
-            </div>
+      {/* 한 줄 정리가 이 카드의 주인공 — 전/후 박스는 그 아래 보조 */}
+      {m.oneLiner && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 24, background: C.accentSoft, borderRadius: 36, padding: "44px 48px" }}>
+          <div style={{ fontSize: 30, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
+          <div style={{ ...clamp(5), fontSize: fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]), fontWeight: 700, color: C.accent, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
+            {glue(m.oneLiner)}
           </div>
         </div>
       )}
-      {m.oneLiner && (
-        <div
-          style={{
-            ...clamp(hasChange ? 3 : 5),
-            fontSize: hasChange ? 44 : fit(m.oneLiner, [[40, 60], [70, 52], [120, 44]]),
-            fontWeight: hasChange ? 400 : 600,
-            lineHeight: 1.5,
-          }}
-        >
-          {glue(m.oneLiner)}
+      {hasChange && (
+        <div style={{ display: "flex", gap: 20 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.line}`, borderRadius: 36, padding: "32px 36px" }}>
+            <div style={{ fontSize: 28, fontWeight: 600, color: C.sub }}>개정 전</div>
+            <div style={{ ...clamp(3), fontSize: fit(m.change!.before!, [[8, 60], [20, 44], [60, 34]]), fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
+              {glue(m.change!.before!)}
+            </div>
+          </div>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.accent}`, borderRadius: 36, padding: "32px 36px" }}>
+            <div style={{ fontSize: 28, fontWeight: 700, color: C.accent }}>개정 후</div>
+            <div style={{ ...clamp(3), fontSize: fit(m.change!.after!, [[8, 64], [20, 46], [60, 36]]), fontWeight: 700, lineHeight: 1.3 }}>
+              {glue(m.change!.after!)}
+            </div>
+          </div>
         </div>
       )}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
