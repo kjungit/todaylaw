@@ -111,6 +111,9 @@ class Settings(BaseSettings):
     # 카카오 로그인. REST 키가 OAuth client_id 역할, 시크릿은 콘솔 [보안] 활성화 시 필수.
     kakao_rest_key: str | None = None
     kakao_client_secret: str | None = None
+    # 구글 로그인 (OAuth 웹 애플리케이션 클라이언트). 비우면 구글 로그인만 503.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
     jwt_secret: str = DEV_JWT_SECRET
     # 좋아요/싫어요. 비우면 dev 에서만 켠다. 운영에서 켜면 JWT(소셜 로그인) 전용이고
     # X-Dev-User 스텁은 prod 에서 어차피 막힌다(app/auth.py) — 단, 카카오 키가 있어야 의미가 있다.

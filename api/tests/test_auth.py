@@ -22,7 +22,18 @@ KAKAO_ME = {
 }
 
 
+GOOGLE_ME = {"sub": "109876543210987654321", "name": "준구글"}
+
+
 def _kakao_mock(request: httpx.Request) -> httpx.Response:
+    if request.url.host == "oauth2.googleapis.com" and request.url.path == "/token":
+        body = dict(pair.split("=", 1) for pair in request.content.decode().split("&"))
+        if body.get("code") != "good-code":
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(200, json={"access_token": "google-at", "token_type": "Bearer"})
+    if request.url.host == "openidconnect.googleapis.com" and request.url.path == "/v1/userinfo":
+        assert request.headers["authorization"] == "Bearer google-at"
+        return httpx.Response(200, json=GOOGLE_ME)
     if request.url.path == "/oauth/token":
         body = dict(pair.split("=", 1) for pair in request.content.decode().split("&"))
         if body.get("code") != "good-code":
@@ -38,6 +49,8 @@ def _kakao_mock(request: httpx.Request) -> httpx.Response:
 async def client(session, monkeypatch):
     monkeypatch.setattr(get_settings(), "kakao_rest_key", "rest-key")
     monkeypatch.setattr(get_settings(), "kakao_client_secret", "secret")
+    monkeypatch.setattr(get_settings(), "google_client_id", "google-id")
+    monkeypatch.setattr(get_settings(), "google_client_secret", "google-secret")
     monkeypatch.setattr(
         auth_router,
         "http_client_factory",
@@ -141,3 +154,37 @@ async def test_my_reactions_have_title(client, session):
 async def test_garbage_token_is_401(client):
     res = await client.get("/api/auth/me", headers={"Authorization": "Bearer not-a-jwt"})
     assert res.status_code == 401
+
+
+async def test_google_login_url_without_email_scope(client):
+    res = await client.get(
+        "/api/auth/google/login-url",
+        params={"redirect_uri": "http://localhost:3000/login/google", "state": "nonce7"},
+    )
+    assert res.status_code == 200
+    url = res.json()["url"]
+    assert url.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    assert "client_id=google-id" in url
+    assert "scope=openid+profile" in url  # 이메일은 받지 않는다
+    assert "state=nonce7" in url
+
+
+async def test_google_login_issues_same_jwt(client, session):
+    res = await client.post(
+        "/api/auth/google",
+        json={"code": "good-code", "redirect_uri": "http://localhost:3000/login/google"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["nickname"] == "준구글"
+    claims = decode_token(body["token"])
+    assert claims["provider"] == "google"
+
+
+async def test_google_503_without_keys(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "google_client_id", None)
+    res = await client.get(
+        "/api/auth/google/login-url",
+        params={"redirect_uri": "http://localhost:3000/login/google", "state": "x"},
+    )
+    assert res.status_code == 503

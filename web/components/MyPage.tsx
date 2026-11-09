@@ -9,7 +9,7 @@ import { API_BASE } from "@/lib/api";
 import { authHeader, getToken, logout, useAuth } from "@/lib/auth";
 import type { MyReactionOut } from "@/lib/types";
 
-const PROVIDER_LABEL: Record<string, string> = { kakao: "카카오", dev: "개발용" };
+const PROVIDER_LABEL: Record<string, string> = { kakao: "카카오", google: "구글", dev: "개발용" };
 
 /** 마이페이지 본문 — 프로필 · 내 반응 목록 · 관심 키워드 · 로그아웃. */
 export function MyPage() {
