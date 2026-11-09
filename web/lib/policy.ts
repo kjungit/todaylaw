@@ -11,6 +11,3 @@ export const POLICY_HISTORY: { date: string; note: string }[] = [];
 export const OPERATOR = process.env.NEXT_PUBLIC_OPERATOR_NAME || "오늘의 법 운영자";
 
 export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || null;
-
-/** 장기 미사용 계정 파기 기준 (마지막 로그인 후). */
-export const INACTIVE_DAYS = 365;

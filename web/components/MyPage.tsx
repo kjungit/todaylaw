@@ -11,7 +11,7 @@ import type { MyReactionOut } from "@/lib/types";
 
 const PROVIDER_LABEL: Record<string, string> = { kakao: "카카오", google: "구글", dev: "개발용" };
 
-/** 마이페이지 본문 — 프로필 · 내 반응 목록 · 관심 키워드 · 로그아웃. */
+/** 마이페이지 본문 — 프로필 · 내 반응 목록 · 관심 키워드 · 로그아웃 · 탈퇴. */
 export function MyPage() {
   const router = useRouter();
   const { nickname } = useAuth();
@@ -51,6 +51,20 @@ export function MyPage() {
   function onLogout() {
     logout();
     router.replace("/");
+  }
+
+  async function onWithdraw() {
+    // 되돌릴 수 없는 동작이라 한 번 더 묻는다
+    if (!window.confirm("탈퇴하면 계정과 남긴 반응이 모두 삭제되고 되돌릴 수 없어요. 탈퇴할까요?")) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/me`, { method: "DELETE", headers: authHeader() });
+      if (!res.ok && res.status !== 401) throw new Error(String(res.status));
+      logout();
+      window.alert("탈퇴가 완료됐어요. 그동안 이용해 주셔서 감사합니다.");
+      router.replace("/");
+    } catch {
+      window.alert("탈퇴 처리에 실패했어요. 잠시 후 다시 시도해 주세요.");
+    }
   }
 
   return (
@@ -121,6 +135,13 @@ export function MyPage() {
           className="flex h-[48px] items-center justify-center rounded-xl border border-border text-[15px] font-bold text-muted hover:bg-sunken"
         >
           로그아웃
+        </button>
+        <button
+          type="button"
+          onClick={onWithdraw}
+          className="mt-2 self-center text-[13px] text-muted underline-offset-2 hover:underline"
+        >
+          회원 탈퇴
         </button>
       </section>
     </div>
