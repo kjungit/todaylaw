@@ -8,7 +8,7 @@ export function PolicyMeta() {
       {POLICY_EFFECTIVE ? (
         <span className="font-semibold text-text">시행일 {POLICY_EFFECTIVE}</span>
       ) : (
-        <span className="font-semibold text-text">초안 · 로그인 기능 공개와 함께 시행됩니다</span>
+        <span className="font-semibold text-text">초안 · 서비스 정식 공개일부터 시행됩니다</span>
       )}
       {POLICY_HISTORY.map((h) => (
         <span key={h.date}>
