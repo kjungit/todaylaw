@@ -120,8 +120,36 @@ function Cover(m: ShareModel) {
   );
 }
 
-/** 2 · 전후 비교 */
+/**
+ * 2 · 전후 비교.
+ * 바뀐 구간이 짧을 때("2년마다 → 3년마다")만 전/후 박스가 읽힌다 — 신설 조문이나
+ * 넓게 고쳐진 개정은 잘린 법률 원문("… 정당한 …")이 돼서, 그 경우엔 박스 대신
+ * AI 한 줄 요약을 정답처럼 크게 싣는다.
+ */
 function Compare(m: ShareModel) {
+  const boxesReadable =
+    m.change?.before != null &&
+    m.change.after != null &&
+    m.change.before.length <= 48 &&
+    m.change.after.length <= 48;
+
+  if (!boxesReadable && m.oneLiner) {
+    return (
+      <Frame page="2 / 4" footnote="AI가 작성한 요약이며 법적 효력이 없습니다">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
+          <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 28, background: C.accentSoft, borderRadius: 40, padding: "56px 60px" }}>
+          <div style={{ fontSize: 32, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
+          <div style={{ ...clamp(6), fontSize: fit(m.oneLiner, [[24, 80], [40, 68], [70, 56], [120, 48]]), fontWeight: 700, color: C.accent, lineHeight: 1.4, letterSpacing: "-0.03em" }}>
+            {glue(m.oneLiner)}
+          </div>
+        </div>
+      </Frame>
+    );
+  }
+
   const before = m.change?.before ?? "신설 — 이전 조문 없음";
   const after = m.change?.after ?? "삭제됨";
   const size = fit(before.length > after.length ? before : after, [[8, 120], [16, 88], [28, 64], [60, 48]]);
@@ -193,7 +221,13 @@ function Facts(m: ShareModel) {
 
 /** 요약 1장 (카톡·스토리용) */
 function Summary(m: ShareModel) {
-  const hasChange = !!(m.change?.before && m.change.after);
+  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다
+  const hasChange = !!(
+    m.change?.before &&
+    m.change.after &&
+    m.change.before.length <= 48 &&
+    m.change.after.length <= 48
+  );
   return (
     <Frame footnote={m.type === "law" ? `${SOURCE}\n${AI_NOTE}` : `출처: 열린국회정보\n${AI_NOTE}`}>
       <Pill size={34} outline={m.type === "bill"}>
@@ -205,23 +239,31 @@ function Summary(m: ShareModel) {
         </div>
         <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.bill ? `${m.bill.sponsor} · ${m.bill.committee ?? "소관위 미정"}` : m.meta}</div>
       </div>
+      {/* 한 줄 정리가 이 카드의 주인공 — 전/후 박스는 그 아래 보조 */}
+      {m.oneLiner && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 24, background: C.accentSoft, borderRadius: 36, padding: "44px 48px" }}>
+          <div style={{ fontSize: 30, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
+          <div style={{ ...clamp(5), fontSize: fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]), fontWeight: 700, color: C.accent, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
+            {glue(m.oneLiner)}
+          </div>
+        </div>
+      )}
       {hasChange && (
         <div style={{ display: "flex", gap: 20 }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.line}`, borderRadius: 36, padding: "36px 40px" }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.line}`, borderRadius: 36, padding: "32px 36px" }}>
             <div style={{ fontSize: 28, fontWeight: 600, color: C.sub }}>개정 전</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change!.before!, [[8, 72], [20, 48], [60, 36]]), fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
+            <div style={{ ...clamp(3), fontSize: fit(m.change!.before!, [[8, 60], [20, 44], [60, 34]]), fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
               {glue(m.change!.before!)}
             </div>
           </div>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, background: C.accentSoft, borderRadius: 36, padding: "36px 40px" }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.accent}`, borderRadius: 36, padding: "32px 36px" }}>
             <div style={{ fontSize: 28, fontWeight: 700, color: C.accent }}>개정 후</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change!.after!, [[8, 80], [20, 52], [60, 38]]), fontWeight: 700, color: C.accent, lineHeight: 1.3 }}>
+            <div style={{ ...clamp(3), fontSize: fit(m.change!.after!, [[8, 64], [20, 46], [60, 36]]), fontWeight: 700, lineHeight: 1.3 }}>
               {glue(m.change!.after!)}
             </div>
           </div>
         </div>
       )}
-      {m.oneLiner && <div style={{ ...clamp(3), fontSize: 44, lineHeight: 1.5 }}>{glue(m.oneLiner)}</div>}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
     </Frame>
   );
