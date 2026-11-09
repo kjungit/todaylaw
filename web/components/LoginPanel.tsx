@@ -3,28 +3,23 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { logout, startSocialLogin, useAuth } from "@/lib/auth";
+import { logout, startSocialLogin, useAuth, type SocialProvider } from "@/lib/auth";
 
-const PROVIDERS = [
+const PROVIDERS: { key: SocialProvider; label: string; mark: string; cls: string }[] = [
   { key: "kakao", label: "카카오로 계속하기", mark: "K", cls: "bg-[#FEE500] text-black/85" },
-  { key: "naver", label: "네이버로 계속하기", mark: "N", cls: "bg-[#03C75A] text-white" },
   { key: "google", label: "Google로 계속하기", mark: "G", cls: "border border-border bg-bg text-text" },
 ];
 
 /**
  * 로그인 안내 + 소셜 버튼 (LoginSheet / DeskLogin).
- * 카카오·구글은 실제 OAuth 로 붙어 있다. 네이버는 앱키가 아직 없어 '준비 중'.
+ * 카카오·구글만 받는다 — 두 개로 사실상 전 사용자가 커버되고, 공급자마다 심사·콘솔 관리 비용이 든다.
  */
 export function LoginPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const { loggedIn, nickname } = useAuth();
   const me = loggedIn ? (nickname ?? "로그인된 사용자") : null;
 
-  async function onClick(key: string) {
-    if (key !== "kakao" && key !== "google") {
-      setNotice("네이버 로그인은 준비 중이에요. 곧 열릴 예정이에요.");
-      return;
-    }
+  async function onClick(key: SocialProvider) {
     try {
       // 로그인 전 보던 화면으로 돌아간다 — 로그인 화면 자체로는 돌아가지 않는다
       const from = document.referrer.startsWith(location.origin)
