@@ -188,3 +188,25 @@ async def test_google_503_without_keys(client, monkeypatch):
         params={"redirect_uri": "http://localhost:3000/login/google", "state": "x"},
     )
     assert res.status_code == 503
+
+
+async def test_withdraw_deletes_user_and_recounts(client, session):
+    """탈퇴 — 계정·반응 삭제 + 집계에서 빠진다. 같은 소셜 계정으로 다시 오면 새 계정."""
+    session.add(Law(law_id="901766", name="도로교통법"))
+    user = await upsert_user(session, "kakao", "4040404040", "준")
+    other = await upsert_user(session, "kakao", "5050505050", "남")
+    await session.commit()
+    me = {"Authorization": f"Bearer {issue_token(user)}"}
+    them = {"Authorization": f"Bearer {issue_token(other)}"}
+    body = {"target_type": "law", "target_id": "901766", "reaction": 1}
+    await client.post("/api/reactions", headers=me, json=body)
+    res = await client.post("/api/reactions", headers=them, json=body)
+    assert res.json()["counts"]["likes"] == 2
+
+    assert (await client.delete("/api/auth/me", headers=me)).status_code == 204
+
+    # 탈퇴한 토큰은 더 이상 통하지 않는다
+    assert (await client.get("/api/auth/me", headers=me)).status_code == 401
+    # 남은 사람의 표만 집계에 남는다
+    res = await client.post("/api/reactions", headers=them, json=body)
+    assert res.json()["counts"]["likes"] == 1

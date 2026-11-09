@@ -19,10 +19,13 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import delete, select
 
 from app.auth import CurrentUser, issue_token, upsert_user
 from app.config import get_settings
 from app.db import SessionDep
+from app.models import Reaction, User
+from app.routers.reactions import _recount
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -193,3 +196,22 @@ async def google_login(session: SessionDep, payload: CodeIn) -> TokenOut:
 @router.get("/me", response_model=MeOut)
 async def me(user: CurrentUser) -> MeOut:
     return MeOut(provider=user.provider, nickname=user.nickname)
+
+
+@router.delete("/me", status_code=204)
+async def withdraw(session: SessionDep, user: CurrentUser) -> None:
+    """탈퇴 — 계정과 반응 기록을 지체 없이 삭제하고 좋아요·싫어요 수를 다시 센다.
+
+    개인정보 처리방침 3절의 약속이다. 반응은 FK ON DELETE CASCADE 로 함께 지워지고,
+    비정규화 집계(reaction_counts)는 대상별로 재계산해야 숫자가 맞는다.
+    """
+    targets = (
+        await session.execute(
+            select(Reaction.target_type, Reaction.target_id).where(Reaction.user_id == user.id)
+        )
+    ).all()
+    await session.execute(delete(User).where(User.id == user.id))
+    await session.flush()
+    for target_type, target_id in targets:
+        await _recount(session, target_type, target_id)
+    await session.commit()
