@@ -221,7 +221,13 @@ function Facts(m: ShareModel) {
 
 /** 요약 1장 (카톡·스토리용) */
 function Summary(m: ShareModel) {
-  const hasChange = !!(m.change?.before && m.change.after);
+  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다
+  const hasChange = !!(
+    m.change?.before &&
+    m.change.after &&
+    m.change.before.length <= 48 &&
+    m.change.after.length <= 48
+  );
   return (
     <Frame footnote={m.type === "law" ? `${SOURCE}\n${AI_NOTE}` : `출처: 열린국회정보\n${AI_NOTE}`}>
       <Pill size={34} outline={m.type === "bill"}>
@@ -249,7 +255,18 @@ function Summary(m: ShareModel) {
           </div>
         </div>
       )}
-      {m.oneLiner && <div style={{ ...clamp(3), fontSize: 44, lineHeight: 1.5 }}>{glue(m.oneLiner)}</div>}
+      {m.oneLiner && (
+        <div
+          style={{
+            ...clamp(hasChange ? 3 : 5),
+            fontSize: hasChange ? 44 : fit(m.oneLiner, [[40, 60], [70, 52], [120, 44]]),
+            fontWeight: hasChange ? 400 : 600,
+            lineHeight: 1.5,
+          }}
+        >
+          {glue(m.oneLiner)}
+        </div>
+      )}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
     </Frame>
   );
