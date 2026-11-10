@@ -125,7 +125,7 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 | API · Job | `APP_ENV` | `prod` (`/docs` 닫힘, 좋아요/싫어요 꺼짐) |
 | API · Job | `DATABASE_URL` | Supabase **풀러** 주소. API 는 6543(트랜잭션)도 되고, `alembic` 은 5432(세션)로 |
 | API · Job | `SITE_URL` · `REVALIDATE_SECRET` | 웹 주소 · 웹과 같은 비밀값 |
-| API | `CORS_ORIGINS` | `https://todaylaw.kr,https://www.todaylaw.kr` |
+| API | `CORS_ORIGINS` | `https://todaylaw.site,https://www.todaylaw.site` |
 | API · Job | `JWT_SECRET` | 임의의 긴 값 |
 | Job | `LAW_API_OC` · `ASSEMBLY_API_KEY` · AI 키 · 텔레그램 | 수집 · 요약 · 발송용 (이미지에 `DATA_SOURCE=live` 가 박혀 있어 API 서비스에도 공공 API 키는 필요) |
 | Vercel | `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_API_BASE` | **첫 빌드 전에.** 비면 localhost 로 굳은 채 빌드가 "성공"한다 |
@@ -209,7 +209,7 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 | `/api/capture?type=law&id=901766` | 1080×1350 | 요약 1장과 같은 이미지 (텔레그램 채널이 쓰는 예전 주소) |
 
 `next/og` 는 woff2 를 못 읽으므로 `web/assets/fonts/` 의 Pretendard OTF(SIL OFL)를 직접 로드합니다.
-하단 도메인 표기는 `NEXT_PUBLIC_SITE_DOMAIN`(기본 `todaylaw.kr`).
+하단 도메인 표기는 `NEXT_PUBLIC_SITE_DOMAIN`(기본 `todaylaw.site`).
 
 ---
 

@@ -26,7 +26,7 @@ export const C = {
   onAccent: "#FFFFFF",
 };
 
-export const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "todaylaw.kr";
+export const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "todaylaw.site";
 export const FONT = "Pretendard";
 
 type Font = { name: string; data: Buffer; weight: 400 | 500 | 600 | 700; style: "normal" };
