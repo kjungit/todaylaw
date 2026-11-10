@@ -174,6 +174,9 @@ class Settings(BaseSettings):
         elif len(self.jwt_secret.encode()) < 32:
             # RFC 7518 — HS256 키는 32바이트 이상. 짧으면 토큰 위조가 쉬워진다.
             problems.append("JWT_SECRET 이 32자 미만 (openssl rand -hex 32 로 생성하세요)")
+        if _is_local(self.database_url):
+            # 엔진은 지연 연결이라 이걸 안 잡으면 /healthz 는 ok, 모든 조회는 500 인 채로 떠 있는다
+            problems.append("DATABASE_URL 이 localhost (운영 DB 주소를 넣으세요)")
         if _is_local(self.site_url):
             problems.append(f"SITE_URL 이 {self.site_url}")
         if not self.cors_origin_list or any(_is_local(o) for o in self.cors_origin_list):

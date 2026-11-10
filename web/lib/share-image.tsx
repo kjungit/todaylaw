@@ -34,7 +34,16 @@ type Font = { name: string; data: Buffer; weight: 400 | 500 | 600 | 700; style: 
 let fontsPromise: Promise<Font[]> | null = null;
 
 export function loadFonts(): Promise<Font[]> {
-  fontsPromise ??= Promise.all(
+  // 실패한 Promise 를 그대로 들고 있으면 그 인스턴스의 공유 이미지가 전부 영구히 실패한다 — 다음 요청이 다시 시도하게 비운다
+  fontsPromise ??= loadFontFiles().catch((e: unknown) => {
+    fontsPromise = null;
+    throw e;
+  });
+  return fontsPromise;
+}
+
+function loadFontFiles(): Promise<Font[]> {
+  return Promise.all(
     (
       [
         ["Regular", 400],
@@ -48,7 +57,6 @@ export function loadFonts(): Promise<Font[]> {
       style: "normal" as const,
     })),
   );
-  return fontsPromise;
 }
 
 /** 공유 이미지에 필요한 것만 추린 형태. 법령·의안 공통. */

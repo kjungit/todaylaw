@@ -73,6 +73,28 @@ async def test_view_rate_limited_per_ip(client, session, monkeypatch):
     assert res.status_code == 429
 
 
+async def test_view_rate_limit_keys_on_proxy_appended_ip(client, session, monkeypatch):
+    # Cloud Run 은 실제 접속 IP 를 X-Forwarded-For 맨 뒤에 붙인다. 앞쪽 값은 클라이언트가 마음대로
+    # 넣을 수 있으니, 그걸 바꿔 가며 보내도 같은 사람으로 묶여야 한다.
+    await _seed(session)
+    monkeypatch.setattr(views_router, "_RATE_LIMIT", 2)
+    body = {"target_type": "law", "target_id": "L1"}
+    for fake in ("1.1.1.1", "2.2.2.2"):
+        res = await client.post(
+            "/api/views", json=body, headers={"x-forwarded-for": f"{fake}, 203.0.113.9"}
+        )
+        assert res.status_code == 204
+    res = await client.post(
+        "/api/views", json=body, headers={"x-forwarded-for": "3.3.3.3, 203.0.113.9"}
+    )
+    assert res.status_code == 429
+    # 진짜 다른 접속 IP 는 별도 한도
+    res = await client.post(
+        "/api/views", json=body, headers={"x-forwarded-for": "3.3.3.3, 198.51.100.7"}
+    )
+    assert res.status_code == 204
+
+
 async def test_popular_ranks_by_recent_views(client, session):
     await _seed(session)
     today = date.today()

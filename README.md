@@ -122,14 +122,16 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 | 어디 | 변수 | 운영 값 |
 |---|---|---|
-| API · Job | `APP_ENV` | `prod` (`/docs` 닫힘, 좋아요/싫어요 꺼짐) |
-| API · Job | `DATABASE_URL` | Supabase **풀러** 주소. API 는 6543(트랜잭션)도 되고, `alembic` 은 5432(세션)로 |
+| API · Job | `APP_ENV` | `prod` — 이미지에 기본값으로 박혀 있어 따로 안 넣어도 됨 (`/docs` 닫힘, `X-Dev-User` 스텁 차단) |
+| API · Job | `DATABASE_URL` | Supabase **풀러** 주소. API 는 6543(트랜잭션)도 되고, `alembic` 은 5432(세션)로. localhost 면 기동 거부 |
 | API · Job | `SITE_URL` · `REVALIDATE_SECRET` | 웹 주소 · 웹과 같은 비밀값 |
 | API | `CORS_ORIGINS` | `https://todaylaw.site,https://www.todaylaw.site` |
 | API · Job | `JWT_SECRET` | 임의의 긴 값 |
 | Job | `LAW_API_OC` · `ASSEMBLY_API_KEY` · AI 키 · 텔레그램 | 수집 · 요약 · 발송용 (이미지에 `DATA_SOURCE=live` 가 박혀 있어 API 서비스에도 공공 API 키는 필요) |
-| Vercel | `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_API_BASE` | **첫 빌드 전에.** 비면 localhost 로 굳은 채 빌드가 "성공"한다 |
-| Vercel | `NEXT_PUBLIC_SITE_DOMAIN` · `NEXT_PUBLIC_CONTACT_EMAIL` · `NEXT_PUBLIC_OPERATOR_NAME` · `REVALIDATE_SECRET` | 카드 하단 도메인 · 문의 메일 · 운영자 |
+| API | `KAKAO_REST_KEY` · `KAKAO_CLIENT_SECRET` · `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` · `REACTIONS_ENABLED=true` | 소셜 로그인 · 반응 켜기 (`REACTIONS_ENABLED=true` 는 `KAKAO_REST_KEY` 가 있어야 기동) |
+| Vercel | `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_API_BASE` | Production 빌드에서 비면 빌드가 실패한다 (`web/lib/env.ts`). Preview·로컬은 localhost 기본값 |
+| Vercel | `NEXT_PUBLIC_SITE_DOMAIN` · `NEXT_PUBLIC_CONTACT_EMAIL` · `NEXT_PUBLIC_OPERATOR_NAME` · `NEXT_PUBLIC_POLICY_EFFECTIVE` · `REVALIDATE_SECRET` | 카드 하단 도메인 · 문의 메일 · 운영자(처리방침 책임자, 법정 필수) · 약관 시행일(비면 "초안" 표시) · Job 과 같은 비밀값 |
+| Vercel | `NEXT_PUBLIC_REACTIONS_ENABLED=true` · `NEXT_PUBLIC_KAKAO_JS_KEY` · `NEXT_PUBLIC_GA_ID` | 반응 UI · 카카오톡 공유 · GA (비면 GA 미로드) |
 
 "오늘"은 서버 시간대와 무관하게 **한국 날짜**입니다 (`app/clock.py` `today_kst`, `web/lib/format.ts` `todayIso`).
 Cloud Scheduler 트리거는 시간대를 `Asia/Seoul` 로 만드세요.

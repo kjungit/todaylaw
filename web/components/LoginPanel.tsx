@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { logout, startSocialLogin, useAuth, type SocialProvider } from "@/lib/auth";
+import { loginReturnTo, logout, startSocialLogin, useAuth, type SocialProvider } from "@/lib/auth";
 
 const PROVIDERS: { key: SocialProvider; label: string; mark: string; cls: string }[] = [
   { key: "kakao", label: "카카오로 계속하기", mark: "K", cls: "bg-[#FEE500] text-black/85" },
@@ -22,10 +22,7 @@ export function LoginPanel() {
   async function onClick(key: SocialProvider) {
     try {
       // 로그인 전 보던 화면으로 돌아간다 — 로그인 화면 자체로는 돌아가지 않는다
-      const from = document.referrer.startsWith(location.origin)
-        ? document.referrer.slice(location.origin.length)
-        : "/";
-      await startSocialLogin(key, from.startsWith("/login") ? "/" : from || "/");
+      await startSocialLogin(key, loginReturnTo());
     } catch {
       // 키 미설정(503)도 여기로 온다
       setNotice("로그인 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");

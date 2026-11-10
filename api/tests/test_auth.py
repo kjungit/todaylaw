@@ -210,3 +210,18 @@ async def test_withdraw_deletes_user_and_recounts(client, session):
     # 남은 사람의 표만 집계에 남는다
     res = await client.post("/api/reactions", headers=them, json=body)
     assert res.json()["counts"]["likes"] == 1
+
+
+async def test_withdraw_preflight_allows_delete(client):
+    # 웹(Vercel)과 API(Cloud Run)는 출처가 달라 브라우저가 먼저 OPTIONS 를 보낸다.
+    # DELETE 가 허용 목록에 없으면 탈퇴 버튼이 운영에서만 조용히 실패한다.
+    res = await client.options(
+        "/api/auth/me",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert res.status_code == 200
+    assert "DELETE" in res.headers["access-control-allow-methods"]
