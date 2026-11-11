@@ -25,7 +25,7 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
   const [likes, setLikes] = useState(l0);
   const [dislikes, setDislikes] = useState(d0);
   const [mine, setMine] = useState<1 | -1 | null>(null);
-  // 요청이 끝나기 전의 재클릭은 버린다 — 연타하면 낙관적 숫자와 서버 집계가 어긋나고 레이트리밋(분당 20)만 깎인다
+  // 요청이 끝나기 전의 재클릭은 버린다 — 연타하면 낙관적 숫자와 서버 집계가 어긋나고 레이트리밋(분당 60)만 깎인다
   const busy = useRef(false);
 
   async function react(value: 1 | -1) {
