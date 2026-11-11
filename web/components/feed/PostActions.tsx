@@ -2,7 +2,7 @@
 
 import { ExternalLink, FileText, Image as ImageIcon, Share, ThumbsDown, ThumbsUp } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ShareSheet, type ShareInfo } from "@/components/ShareSheet";
 import { API_BASE } from "@/lib/api";
@@ -25,8 +25,11 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
   const [likes, setLikes] = useState(l0);
   const [dislikes, setDislikes] = useState(d0);
   const [mine, setMine] = useState<1 | -1 | null>(null);
+  // 요청이 끝나기 전의 재클릭은 버린다 — 연타하면 낙관적 숫자와 서버 집계가 어긋나고 레이트리밋(분당 20)만 깎인다
+  const busy = useRef(false);
 
   async function react(value: 1 | -1) {
+    if (busy.current) return;
     const token = getToken();
     if (!token && process.env.NODE_ENV === "production") {
       // 로그인부터 — 반응은 1인 1표라 익명으로는 받지 않는다
@@ -39,6 +42,7 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
     setMine(next === 0 ? null : (next as 1 | -1));
     setLikes(likes + delta(mine, next, 1));
     setDislikes(dislikes + delta(mine, next, -1));
+    busy.current = true;
     try {
       const auth: Record<string, string> = token
         ? { Authorization: `Bearer ${token}` }
@@ -64,6 +68,8 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
       setLikes(snapshot.likes);
       setDislikes(snapshot.dislikes);
       setMine(snapshot.mine);
+    } finally {
+      busy.current = false;
     }
   }
   return { likes, dislikes, mine, react };

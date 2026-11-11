@@ -61,7 +61,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-dvh bg-bg text-text antialiased">
-        <div className="mx-auto flex max-w-shell justify-center">
+        <div className="app-shell mx-auto flex max-w-shell justify-center">
           <SideRail />
           <div className="min-w-0 flex-1">{children}</div>
         </div>

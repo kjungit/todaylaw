@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
 export function FeedViewSwitch({ card, list }: { card: React.ReactNode; list: React.ReactNode }) {
   const view = useFeedView();
   if (view === "list") return <>{list}</>;
-  // 모바일 1열 → md 2열 → xl 3열. 묶음·빈 줄처럼 한 줄을 다 써야 하는 항목은 md:col-span-full 로 감싼다.
-  return <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-3 md:px-3 md:pt-3 xl:grid-cols-3">{card}</div>;
+  // 모바일 1열 → md 이상 2열 (컬럼 860 에서 카드 ~410 — 3열은 글이 너무 좁아진다). 묶음처럼 한 줄을 다 쓰는 항목은 FullRow.
+  return <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-3 md:px-3 md:pt-3">{card}</div>;
 }
 
 /** 카드 격자에서 한 줄을 통째로 쓰는 항목(묶음 게시물 등). */
