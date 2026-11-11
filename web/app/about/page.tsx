@@ -67,8 +67,8 @@ export default function AboutPage() {
 
       <Block title="운영 원칙" id="principles">
         <Body>
-          목록은 날짜와 법령 위계로만 정렬합니다. 좋아요·싫어요 수로 순서를 바꾸거나 인기 순위를 만들지 않습니다. AI 해설은
-          정당이나 찬반을 평가하지 않습니다.
+          목록은 날짜와 법령 위계로만 정렬합니다. 좋아요·싫어요 수로 순서를 바꾸거나 순위를 만들지 않습니다. &lsquo;많이
+          보는 법&rsquo;은 누가 봤는지와 무관한 조회수만으로 정합니다. AI 해설은 정당이나 찬반을 평가하지 않습니다.
         </Body>
         <Body>
           텔레그램 채널에서 따로 소개하는 법령은 생활에 영향이 큰 시행 법령을 기준으로 고릅니다. 잘못된 정보는 문의 메일로
@@ -78,8 +78,8 @@ export default function AboutPage() {
 
       <Block title="약관 · 개인정보" id="terms">
         <Body>
-          지금은 이름이나 연락처를 받지 않습니다. 좋아요·싫어요는 이 브라우저에 만든 임의 번호로 집계되고, 테마와 관심
-          키워드는 이 브라우저에만 저장됩니다.
+          조회는 로그인 없이 누구나 할 수 있습니다. 카카오·구글로 로그인하면 계정 고유번호와 닉네임만 받고, 이름·이메일·연락처는
+          받지 않습니다. 테마와 관심 키워드는 이 브라우저에만 저장되며, 탈퇴는 마이페이지에서 바로 할 수 있습니다.
         </Body>
         <span id="privacy" className="flex scroll-mt-14 gap-4 text-[14px] font-bold">
           <Link href="/terms" className="text-point underline-offset-2 hover:underline">

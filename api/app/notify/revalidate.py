@@ -1,4 +1,4 @@
-"""배치 완료 → Next.js On-Demand Revalidation 호출 (docs/09 5절).
+"""배치 완료 → Next.js On-Demand Revalidation 호출 (.docs/09 5절).
 
 실패해도 배치는 성공으로 둔다 — 최악의 경우 ISR 1시간 뒤에 반영될 뿐이다.
 무효화 뒤에는 많이 보는 화면을 한 번씩 불러 캐시를 다시 채운다(warm_pages).

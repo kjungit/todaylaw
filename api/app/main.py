@@ -55,7 +55,8 @@ app.add_middleware(
     CORSMiddleware,
     # CORS_ORIGINS — 운영은 웹 도메인만. 쿠키를 쓰지 않으므로 credentials 는 끈다.
     allow_origins=settings.cors_origin_list,
-    allow_methods=["GET", "POST"],
+    # DELETE 는 회원 탈퇴(/api/auth/me). 웹과 API 가 다른 출처라 프리플라이트에서 허용돼야 한다.
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "X-Dev-User", "Authorization"],
 )
 

@@ -1,4 +1,4 @@
-"""검증 5 — 원본 대조 (docs/08 6절).
+"""검증 5 — 원본 대조 (.docs/08 6절).
 
     uv run python -m app.tools.source_check [--source live] [--ef-yd ...] [--sample 30] [--bills 20]
 

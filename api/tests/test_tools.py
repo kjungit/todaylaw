@@ -1,4 +1,4 @@
-"""검증 도구 (docs/08 3절). 키 발급 전에 fixture 로 판정 로직과 출력 형식을 고정해 둔다."""
+"""검증 도구 (.docs/08 3절). 키 발급 전에 fixture 로 판정 로직과 출력 형식을 고정해 둔다."""
 
 from __future__ import annotations
 

@@ -180,7 +180,7 @@ class LawBundle(BaseModel):
 
 class LawDay(BaseModel):
     """하루치 시행 목록. 법률 우선 노출 + 같은 날 하위법령은 답글, 타법개정·직제는 묶음
-    (docs/06 4절).
+    (.docs/06 4절).
 
     같은 법령은 한 번만 싣는다 — 예전에는 `main`/`folded` 에 같은 항목을 한 벌 더 실어
     하루 300건이 몰린 날 응답이 1MB 를 넘었다 (Next 데이터 캐시 한도 2MB 초과, 2026-10-11).

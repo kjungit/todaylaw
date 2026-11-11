@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     law_api_oc: str | None = None
     law_api_base: str = "http://www.law.go.kr/DRF"
     # 시행일 법령 목록 target. eflaw(시행일 전용) 를 기본으로 두되,
-    # 키 발급 후 같은 efYd 로 law 와 결과를 비교해 확정한다 (docs/03 1절, docs/08 검증 2).
+    # 키 발급 후 같은 efYd 로 law 와 결과를 비교해 확정한다 (.docs/03 1절, .docs/08 검증 2).
     law_list_target: Literal["law", "eflaw"] = "eflaw"
     assembly_api_key: str | None = None
     assembly_api_base: str = "https://open.assembly.go.kr/portal/openapi"
@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     # 브라우저가 API 를 직접 부르는 출처(쉼표 구분). 운영은 웹 도메인으로 바꾼다.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # --- 텔레그램 채널 (docs/07 11절) ---
+    # --- 텔레그램 채널 (.docs/07 11절) ---
     # stub: 실제 발송 없이 로그만 / live: Bot API 호출 (토큰·채널·관리자·시크릿 필요)
     telegram_mode: Literal["stub", "live"] = "stub"
     telegram_bot_token: str | None = None
@@ -174,6 +174,9 @@ class Settings(BaseSettings):
         elif len(self.jwt_secret.encode()) < 32:
             # RFC 7518 — HS256 키는 32바이트 이상. 짧으면 토큰 위조가 쉬워진다.
             problems.append("JWT_SECRET 이 32자 미만 (openssl rand -hex 32 로 생성하세요)")
+        if _is_local(self.database_url):
+            # 엔진은 지연 연결이라 이걸 안 잡으면 /healthz 는 ok, 모든 조회는 500 인 채로 떠 있는다
+            problems.append("DATABASE_URL 이 localhost (운영 DB 주소를 넣으세요)")
         if _is_local(self.site_url):
             problems.append(f"SITE_URL 이 {self.site_url}")
         if not self.cors_origin_list or any(_is_local(o) for o in self.cors_origin_list):

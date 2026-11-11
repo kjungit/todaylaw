@@ -1,6 +1,6 @@
 """DB ENUM 정의.
 
-`docs/05_schema.sql` 과 값이 일치해야 한다. 특히 revision_type 은 법제처 rrClsCd
+`.docs/05_schema.sql` 과 값이 일치해야 한다. 특히 revision_type 은 법제처 rrClsCd
 300201~300210 의 **10종 전부**다 (문서 03 1절에서 확정).
 """
 
@@ -41,7 +41,7 @@ class BillStatus(StrEnum):
 
 
 class DiffSource(StrEnum):
-    """비교표 출처. 폴백 순서대로 api → parsed → raw (docs/03 2-5절)."""
+    """비교표 출처. 폴백 순서대로 api → parsed → raw (.docs/03 2-5절)."""
 
     api = "api"        # 법제처 신구법 비교 API
     parsed = "parsed"  # 개정문 직접 파싱 — 커버리지 측정 후 도입 결정 (현재 미사용)

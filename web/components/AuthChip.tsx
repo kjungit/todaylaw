@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useAuth } from "@/lib/auth";
+import { rememberLoginOrigin, useAuth } from "@/lib/auth";
 
 /**
  * 모바일 홈 헤더 왼쪽 칩 — 비로그인 [로그인], 로그인 후에는 닉네임 첫 글자 → 마이페이지.
@@ -25,6 +25,7 @@ export function AuthChip() {
   return (
     <Link
       href="/login"
+      onClick={rememberLoginOrigin}
       className="flex h-8 items-center rounded-full border border-border px-3 text-[13px] font-semibold"
     >
       로그인

@@ -14,7 +14,7 @@ export const runtime = "nodejs"; // 폰트 파일을 fs 로 읽는다
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const kakao = params.get("variant") === "kakao";
-  const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "");
+  const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "", params.get("on"));
   if (!model) return new Response("not found", { status: 404 });
 
   const [width, height] = kakao ? [800, 400] : [1200, 630];

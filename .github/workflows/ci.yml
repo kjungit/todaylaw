@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # main = 운영, dev = 통합(기능 PR 이 모이는 곳). 둘 다 머지 직후 한 번 더 돈다.
+    branches: [main, dev]
   pull_request:
 
 concurrency:

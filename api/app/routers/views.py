@@ -3,7 +3,7 @@
 개인 식별자는 저장하지 않는다. 레이트리밋 키로 IP 를 쓰지만 메모리에만 잠깐
 남고 DB 에는 (대상, 날짜, 횟수)만 쌓인다 → 개인정보처리방침 변경 불필요.
 
-정책(docs/10_정책.md): 반응수(좋아요) 순위는 금지, 조회수 기반 목록은 허용.
+정책(.docs/10_정책.md): 반응수(좋아요) 순위는 금지, 조회수 기반 목록은 허용.
 """
 
 from __future__ import annotations
@@ -28,10 +28,12 @@ _RATE_LIMIT = 60  # 분당 — 한 사람이 1분에 60건을 '읽을' 수는 �
 
 
 def _client_ip(request: Request) -> str:
-    # Cloud Run 은 프록시 뒤라 X-Forwarded-For 의 첫 값이 원 클라이언트다
+    # Cloud Run 프런트는 클라이언트가 보낸 X-Forwarded-For 뒤에 실제 접속 IP 를 덧붙인다.
+    # 첫 값은 누구나 임의로 넣을 수 있어 그걸 키로 쓰면 헤더만 바꿔 가며 한도를 무한히 피한다
+    # (→ '많이 보는 법' 순위 조작). 프록시가 붙인 마지막 값만 믿는다.
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded.rsplit(",", 1)[-1].strip()
     return request.client.host if request.client else "unknown"
 
 

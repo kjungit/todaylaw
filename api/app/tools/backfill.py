@@ -1,4 +1,4 @@
-"""검증 4 — 백필 규모 산정 (docs/08 3절, docs/09 2-3-1절).
+"""검증 4 — 백필 규모 산정 (.docs/08 3절, .docs/09 2-3-1절).
 
     uv run python -m app.tools.backfill [--source live] [--ef-yd ...] [--daily-limit 10000]
 

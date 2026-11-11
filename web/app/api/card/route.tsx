@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const n = (params.get("n") ?? "summary") as CardKind;
   if (!KINDS.includes(n)) return new Response("bad n", { status: 400 });
-  const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "");
+  const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "", params.get("on"));
   if (!model) return new Response("not found", { status: 404 });
   if (model.type === "bill" && n !== "summary") return new Response("bill: summary only", { status: 400 });
 

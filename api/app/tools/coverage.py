@@ -1,4 +1,4 @@
-"""검증 2 ★ — 신구법 API 커버리지 측정 (docs/08 3절).
+"""검증 2 ★ — 신구법 API 커버리지 측정 (.docs/08 3절).
 
     uv run python -m app.tools.coverage [--source live] [--ef-yd 20261001~20270930] [--sample 30]
     uv run python -m app.tools.coverage --source live --compare-targets
