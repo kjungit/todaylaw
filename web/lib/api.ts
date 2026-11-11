@@ -1,6 +1,11 @@
 import { requireProdEnv } from "@/lib/env";
 
-const BASE = requireProdEnv("NEXT_PUBLIC_API_BASE", "http://localhost:8000").replace(/\/$/, "");
+// 리터럴 참조여야 브라우저 번들에 인라인된다 (lib/env.ts 주석)
+const BASE = requireProdEnv(
+  "NEXT_PUBLIC_API_BASE",
+  process.env.NEXT_PUBLIC_API_BASE,
+  "http://localhost:8000",
+).replace(/\/$/, "");
 
 /** API 가 멈춰도 화면이 Vercel 함수 타임아웃까지 매달리지 않게. 정상 응답은 수백 ms 다. */
 const TIMEOUT_MS = 8000;
