@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { api } from "@/lib/api";
-import { formatDot, parseDate } from "@/lib/format";
+import { formatDot, isIsoDate, parseDate } from "@/lib/format";
 import type { BillDetail, LawDetail } from "@/lib/types";
 import { wordDiff } from "@/lib/word-diff";
 
@@ -76,11 +76,17 @@ export interface ShareModel {
   bill?: { sponsor: string; committee: string | null; stage: number; proposed: string };
 }
 
-export async function loadShareModel(type: string, id: string): Promise<ShareModel | null> {
+export async function loadShareModel(
+  type: string,
+  id: string,
+  on?: string | null,
+): Promise<ShareModel | null> {
   if (!/^[\w-]{1,40}$/.test(id)) return null;
   try {
     if (type === "law") {
-      const law = await api<LawDetail>(`/api/items/law/${id}?diff_limit=1`); // 첫 행만 쓴다
+      // `on` = 그날 시행 버전. 없으면 현행 — 상세 화면(?on=)과 같은 버전을 그려야 시행일·바뀐 내용이 맞는다
+      const version = on && isIsoDate(on) ? `&on=${on}` : "";
+      const law = await api<LawDetail>(`/api/items/law/${id}?diff_limit=1${version}`); // 첫 행만 쓴다
       const { fact } = law;
       const first = law.diff?.[0] ?? null;
       return {
@@ -207,8 +213,8 @@ export function fit(text: string, steps: [number, number][]): number {
 }
 
 /** 메타 태그용 OG 이미지 경로 (metadataBase 기준 상대경로). */
-export function ogImagePath(type: "law" | "bill", id: string): string {
-  return `/api/og?type=${type}&id=${encodeURIComponent(id)}`;
+export function ogImagePath(type: "law" | "bill", id: string, on?: string | null): string {
+  return `/api/og?type=${type}&id=${encodeURIComponent(id)}${on ? `&on=${on}` : ""}`;
 }
 
 export function cacheHeaders(): Record<string, string> {
