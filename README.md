@@ -38,7 +38,7 @@ pnpm dev
 ## 구조
 
 ```
-docs/         기획 문서 9종 (08_불확실성_검증계획.md 는 착수 전 필독)
+.docs/         기획 문서 9종 (08_불확실성_검증계획.md 는 착수 전 필독)
 .fixtures/    공공 API 응답 샘플 (키 없이 파이프라인을 돌리기 위함)
 api/          FastAPI + 수집 배치 (Python 3.12)
 web/          Next.js 15 App Router (TypeScript)
@@ -55,7 +55,7 @@ web/          Next.js 15 App Router (TypeScript)
 | `app/routers/` | 조회 API |
 | `alembic/` | 마이그레이션 |
 
-`web/` 화면 (디자인은 docs/06 12절):
+`web/` 화면 (디자인은 .docs/06 12절):
 
 | 라우트 | 화면 |
 |---|---|
@@ -108,7 +108,7 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 ---
 
-## 배포 · 운영 (docs/09 5·7절)
+## 배포 · 운영 (.docs/09 5·7절)
 
 | 구성 | 위치 | 비고 |
 |---|---|---|
@@ -177,7 +177,7 @@ Supabase 무료 한도는 500MB 입니다. 개발 DB 실측(2026-10)으로 추�
 
 ---
 
-## 텔레그램 채널 (docs/07 11절)
+## 텔레그램 채널 (.docs/07 11절)
 
 정책: **아침 요약 1건 + 관리자가 고른 2~3건**. 하루 수십 건이라 전건 자동 발송은 하지 않습니다.
 
@@ -200,7 +200,7 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 
 ---
 
-## 공유 이미지 (docs/07 2·10절)
+## 공유 이미지 (.docs/07 2·10절)
 
 | 경로 | 크기 | 용도 |
 |---|---|---|
@@ -215,7 +215,7 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 
 ---
 
-## 검증 도구 (docs/08 3절)
+## 검증 도구 (.docs/08 3절)
 
 키를 받으면 개발 착수 전에 이것부터 돌립니다. 지금은 fixture 로 출력 형식만 확인할 수 있습니다.
 
@@ -289,7 +289,7 @@ pnpm test:smoke                         # 다른 주소면 SMOKE_BASE_URL=http:/
 
 ## 아직 안 된 것
 
-법제처·국회 API 는 실호출로 스펙을 확정했고(docs/03, 결과는 docs/08 6절), Gemini 무료 키로 요약 경로도 확인했습니다.
+법제처·국회 API 는 실호출로 스펙을 확정했고(.docs/03, 결과는 .docs/08 6절), Gemini 무료 키로 요약 경로도 확인했습니다.
 
 ### 결제 · 키 발급 후
 
@@ -309,5 +309,5 @@ pnpm test:smoke                         # 다른 주소면 SMOKE_BASE_URL=http:/
 | Sentry | `SENTRY_DSN` 자리만 있고 SDK 미설치. `/privacy` 처리위탁 목록에는 올라가 있음 — 설치하거나 문구에서 빼기 |
 | 백업 · 모니터링 | Supabase 무료 티어는 PITR 없음 → `pg_dump` 주기 실행. `/api/health/sync` 업타임 체크 · Job 실패 알림 |
 | 문의 이메일 · 서비스 도메인 | `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_SITE_DOMAIN`, `NEXT_PUBLIC_SITE_URL` |
-| 이용약관 · 개인정보 처리방침 | 초안은 `/terms` · `/privacy` 에 있음 (docs/10). 공개 전에 운영자 이름 · 시행일만 채우면 됨 |
+| 이용약관 · 개인정보 처리방침 | 초안은 `/terms` · `/privacy` 에 있음 (.docs/10). 공개 전에 운영자 이름 · 시행일만 채우면 됨 |
 | 법제처 운영계정 트래픽 상향 | 출시 전 |

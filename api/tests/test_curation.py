@@ -1,4 +1,4 @@
-"""하루 목록 접기 규칙 (docs/06 4절)."""
+"""하루 목록 접기 규칙 (.docs/06 4절)."""
 
 from __future__ import annotations
 

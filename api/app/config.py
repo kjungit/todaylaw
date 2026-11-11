@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     law_api_oc: str | None = None
     law_api_base: str = "http://www.law.go.kr/DRF"
     # 시행일 법령 목록 target. eflaw(시행일 전용) 를 기본으로 두되,
-    # 키 발급 후 같은 efYd 로 law 와 결과를 비교해 확정한다 (docs/03 1절, docs/08 검증 2).
+    # 키 발급 후 같은 efYd 로 law 와 결과를 비교해 확정한다 (.docs/03 1절, .docs/08 검증 2).
     law_list_target: Literal["law", "eflaw"] = "eflaw"
     assembly_api_key: str | None = None
     assembly_api_base: str = "https://open.assembly.go.kr/portal/openapi"
@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     # 브라우저가 API 를 직접 부르는 출처(쉼표 구분). 운영은 웹 도메인으로 바꾼다.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # --- 텔레그램 채널 (docs/07 11절) ---
+    # --- 텔레그램 채널 (.docs/07 11절) ---
     # stub: 실제 발송 없이 로그만 / live: Bot API 호출 (토큰·채널·관리자·시크릿 필요)
     telegram_mode: Literal["stub", "live"] = "stub"
     telegram_bot_token: str | None = None

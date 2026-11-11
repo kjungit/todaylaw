@@ -1,6 +1,6 @@
 """실호출 어댑터 (`DATA_SOURCE=live`).
 
-법제처·국회 모두 2026-10-02 실호출로 서비스명·파라미터·응답 모양을 확인했다 (docs/03).
+법제처·국회 모두 2026-10-02 실호출로 서비스명·파라미터·응답 모양을 확인했다 (.docs/03).
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ class LiveLawClient:
 
 
 class LiveAssemblyClient:
-    # 2026-10-02 실호출로 확인한 서비스 코드 (docs/03 2절)
+    # 2026-10-02 실호출로 확인한 서비스 코드 (.docs/03 2절)
     BILL_SERVICE = "TVBPMBILL11"  # 의안정보 통합 — 의원·위원장·정부 발의 전부
     SUMMARY_SERVICE = "BPMBILLSUMMARY"  # 제안이유 및 주요내용 (BILL_NO 필수)
     PROPOSER_SERVICE = "BILLINFOPPSR"  # 발의자 명단 + 정당 + 대표발의 (BILL_ID)

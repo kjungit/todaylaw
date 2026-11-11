@@ -8,7 +8,7 @@ import { OPERATOR } from "@/lib/policy";
 
 export const metadata = { title: "이용약관" };
 
-/** 이용약관. 내용 근거는 docs/10_정책.md 5절. */
+/** 이용약관. 내용 근거는 .docs/10_정책.md 5절. */
 export default function TermsPage() {
   return (
     <Columns>
