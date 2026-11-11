@@ -75,6 +75,13 @@ async def react(session: SessionDep, payload: ReactionIn, user: CurrentUser) -> 
 
     check_rate_limit(f"react:{user.id}", _RATE_LIMIT)
 
+    # 없는 대상에 반응을 받으면 쓰레기 행과 집계가 남는다 (조회수 API 와 같은 검사)
+    model = Law if payload.target_type == ItemType.law else Bill
+    if await session.get(model, payload.target_id) is None:
+        raise HTTPException(
+            404, f"{payload.target_type.value} 를 찾을 수 없습니다: {payload.target_id}"
+        )
+
     existing = await session.execute(
         select(Reaction).where(
             Reaction.target_type == payload.target_type,
