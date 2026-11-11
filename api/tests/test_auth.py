@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -13,7 +15,8 @@ from app.auth import decode_token, issue_token, upsert_user
 from app.config import get_settings
 from app.db import get_session
 from app.main import app
-from app.models import Law
+from app.models import Bill, Law
+from app.models.enums import BillStatus
 from app.routers import auth as auth_router
 
 KAKAO_ME = {
@@ -82,9 +85,7 @@ async def test_login_url_carries_key_redirect_and_state(client):
 
 async def test_login_url_without_key_is_503(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "kakao_rest_key", None)
-    res = await client.get(
-        "/api/auth/kakao/login-url", params={"redirect_uri": "x", "state": "s"}
-    )
+    res = await client.get("/api/auth/kakao/login-url", params={"redirect_uri": "x", "state": "s"})
     assert res.status_code == 503
 
 
@@ -116,6 +117,7 @@ async def test_bad_code_is_401_with_korean_message(client):
 
 
 async def test_reactions_accept_jwt(client, session):
+    session.add(Law(law_id="901766", name="도로교통법"))
     user = await upsert_user(session, "kakao", "4040404040", "준")
     await session.commit()
     token = issue_token(user)
@@ -131,6 +133,13 @@ async def test_reactions_accept_jwt(client, session):
 async def test_my_reactions_have_title(client, session):
     """마이페이지 목록 — 최신순 + 대상 제목 포함 (지워진 대상은 title=None)."""
     session.add(Law(law_id="901766", name="도로교통법"))
+    ghost = Bill(
+        bill_id="GHOST-BILL",
+        name="사라질 법안",
+        propose_date=date(2026, 10, 1),
+        status=BillStatus.unknown,
+    )
+    session.add(ghost)
     user = await upsert_user(session, "kakao", "4040404040", "준")
     await session.commit()
     token = issue_token(user)
@@ -142,6 +151,9 @@ async def test_my_reactions_have_title(client, session):
             json={"target_type": target_type, "target_id": target_id, "reaction": 1},
         )
         assert res.status_code == 200
+    # 반응을 남긴 뒤 대상이 지워진 경우 — 목록에는 남되 제목이 없다
+    await session.delete(ghost)
+    await session.commit()
 
     res = await client.get("/api/reactions/me", headers=auth)
     assert res.status_code == 200
