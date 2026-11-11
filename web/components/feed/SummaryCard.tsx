@@ -81,16 +81,17 @@ function CardFrame({
 }) {
   return (
     // 1열(모바일)은 줄 구분선, 격자(md+)에서는 칸 자체가 구분이라 선을 뺀다. 높이를 맞춰 액션 줄이 바닥에 깔린다.
-    <article className="flex flex-col border-b border-border px-4 pb-2 pt-4 md:border-b-0 md:px-0 md:pb-4 md:pt-0">
-      <div className="flex flex-1 flex-col gap-4 rounded-[20px] border border-border p-5">
+    <article className="flex flex-col border-b border-border px-4 pb-4 pt-4 md:border-b-0 md:px-0 md:pt-0">
+      {/* 액션 줄(좋아요·상세·공유)도 카드 안에 — 밖에 두면 어느 카드의 것인지 흐려진다 */}
+      <div className="flex flex-1 flex-col gap-4 rounded-[20px] border border-border px-5 pb-2 pt-5">
         <Link href={href} className="group flex flex-1 flex-col gap-4">
           {children}
         </Link>
-        <p className="border-t border-border pt-3 text-[12px] leading-relaxed text-muted">
-          {source} · AI 해설은 참고용이며 법적 효력이 없습니다
-        </p>
+        <div className="border-t border-border pt-2.5">
+          <p className="text-[12px] leading-relaxed text-muted">{source} · AI 해설은 참고용이며 법적 효력이 없습니다</p>
+          {actions}
+        </div>
       </div>
-      {actions}
       {after}
     </article>
   );
