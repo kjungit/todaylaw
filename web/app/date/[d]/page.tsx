@@ -6,8 +6,10 @@ import { KeywordPromo, MiniCalendar } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { HeaderIconLink, PageHeader } from "@/components/feed/PageHeader";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
+import { FeedViewSwitch, FeedViewToggle } from "@/components/feed/FeedView";
 import { BundlePost, LawPost } from "@/components/feed/Post";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
+import { LawCard } from "@/components/feed/SummaryCard";
 import { apiSafe } from "@/lib/api";
 import { addDays, daysBetween, formatDayHeader, formatSlash, isIsoDate, todayIso } from "@/lib/format";
 import type { CalendarDay, LawBundle, LawDay, LawPostData } from "@/lib/types";
@@ -99,28 +101,45 @@ export default async function DatePage({
           {badge.rel && <span className="text-[13px] text-muted">{badge.rel}</span>}
         </div>
         <h2 className="text-[26px] font-bold tracking-[-0.03em]">{formatDayHeader(date)}</h2>
-        <p className="text-[15px] text-muted">
-          {badge.verb} <b className="tnum font-bold text-point">{total}건</b>
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[15px] text-muted">
+            {badge.verb} <b className="tnum font-bold text-point">{total}건</b>
+          </p>
+          {total > 0 && <FeedViewToggle />}
+        </div>
       </section>
 
       {total === 0 ? (
         <NoLaws date={date} />
       ) : (
         <>
-          {shown.map((block) =>
-            block.kind === "bundle" ? (
-              <BundlePost key={block.bundle.kind} bundle={block.bundle} />
-            ) : (
-              <LawPost
-                key={block.post.item.fact.law_id}
-                item={block.post.item}
-                children={block.post.children}
-                today={today}
-                linkDept
-              />
-            ),
-          )}
+          <FeedViewSwitch
+            card={shown.map((block) =>
+              block.kind === "bundle" ? (
+                <BundlePost key={block.bundle.kind} bundle={block.bundle} />
+              ) : (
+                <LawCard
+                  key={block.post.item.fact.law_id}
+                  item={block.post.item}
+                  children={block.post.children}
+                  today={today}
+                />
+              ),
+            )}
+            list={shown.map((block) =>
+              block.kind === "bundle" ? (
+                <BundlePost key={block.bundle.kind} bundle={block.bundle} />
+              ) : (
+                <LawPost
+                  key={block.post.item.fact.law_id}
+                  item={block.post.item}
+                  children={block.post.children}
+                  today={today}
+                  linkDept
+                />
+              ),
+            )}
+          />
           <Pager page={page} total={blocks.length} href={(n) => `/date/${date}${n > 1 ? `?page=${n}` : ""}`} />
         </>
       )}

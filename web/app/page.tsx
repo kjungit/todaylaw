@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 import { KeywordPromo, MiniCalendar, UpcomingList } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { HomeHeader } from "@/components/feed/PageHeader";
+import { FeedViewSwitch, FeedViewToggle } from "@/components/feed/FeedView";
 import { BillPost, BundlePost, LawPost } from "@/components/feed/Post";
 import { AccentRow, StickyBar, UpcomingRow } from "@/components/feed/Rows";
+import { BillCard, LawCard } from "@/components/feed/SummaryCard";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { PopularTicker, type TickerItem } from "@/components/PopularTicker";
@@ -96,14 +98,20 @@ async function LawTab({ today }: { today: string }) {
             오늘부터 시행 <b className="tnum font-bold text-point">{total}건</b>
           </>
         }
+        tools={total > 0 && <FeedViewToggle />}
       />
       {total === 0 ? (
         <EmptyToday />
       ) : (
         <>
-          {shown.map((post) => (
-            <LawPost key={post.item.fact.law_id} item={post.item} children={post.children} today={today} linkDept />
-          ))}
+          <FeedViewSwitch
+            card={shown.map((post) => (
+              <LawCard key={post.item.fact.law_id} item={post.item} children={post.children} today={today} />
+            ))}
+            list={shown.map((post) => (
+              <LawPost key={post.item.fact.law_id} item={post.item} children={post.children} today={today} linkDept />
+            ))}
+          />
           {hidden > 0 && (
             <AccentRow href={`/date/${today}`} indent>
               {laws.length === shown.length ? "하위 법령" : "나머지 법령"} {hidden}건 더 보기
@@ -149,6 +157,7 @@ async function BillTab({ today }: { today: string }) {
             {isToday ? "오늘 발의" : "최근 발의"} <b className="tnum font-bold text-point">{total}건</b>
           </>
         }
+        tools={items.length > 0 && <FeedViewToggle />}
       />
       {latest && !isToday && (
         <p className="border-b border-border bg-sunken px-4 py-2 text-[12px] text-muted">
@@ -160,7 +169,14 @@ async function BillTab({ today }: { today: string }) {
           발의된 법안 정보가 아직 없어요.
         </p>
       ) : (
-        items.map((item) => <BillPost key={item.fact.bill_id} item={item} />)
+        <FeedViewSwitch
+          card={items.map((item) => (
+            <BillCard key={item.fact.bill_id} item={item} />
+          ))}
+          list={items.map((item) => (
+            <BillPost key={item.fact.bill_id} item={item} />
+          ))}
+        />
       )}
       {total > items.length && (
         <AccentRow href="/bills" indent>

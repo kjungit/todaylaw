@@ -130,7 +130,7 @@ export function LawPost({
   );
 }
 
-function Thread({ items }: { items: LawItem[] }) {
+export function Thread({ items }: { items: LawItem[] }) {
   const kinds = new Set(items.map((c) => (c.fact.official_name.endsWith("시행령") ? "시행령" : "시행규칙")));
   return (
     <Collapsible className="-mx-4 mt-1 border-t border-border">

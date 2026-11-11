@@ -2,8 +2,10 @@ import { BillSteps, KeywordPromo } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
+import { FeedViewSwitch, FeedViewToggle } from "@/components/feed/FeedView";
 import { BillPost } from "@/components/feed/Post";
 import { StickyBar } from "@/components/feed/Rows";
+import { BillCard } from "@/components/feed/SummaryCard";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
@@ -78,16 +80,22 @@ export default async function BillsPage({
       {groups.length === 0 ? (
         <p className="px-6 py-16 text-center text-[15px] text-muted">해당 기간에 발의된 법안이 없어요.</p>
       ) : (
-        groups.map((group) => (
+        groups.map((group, i) => (
           <section key={group.date}>
             <StickyBar
               top={100}
               left={<span className="text-[15px] font-bold">{formatDayHeader(group.date)}</span>}
               right={<span className="tnum">{group.count}건</span>}
+              tools={i === 0 && <FeedViewToggle />}
             />
-            {(group.items as BillItem[]).map((item) => (
-              <BillPost key={item.fact.bill_id} item={item} />
-            ))}
+            <FeedViewSwitch
+              card={(group.items as BillItem[]).map((item) => (
+                <BillCard key={item.fact.bill_id} item={item} />
+              ))}
+              list={(group.items as BillItem[]).map((item) => (
+                <BillPost key={item.fact.bill_id} item={item} />
+              ))}
+            />
           </section>
         ))
       )}
