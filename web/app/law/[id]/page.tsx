@@ -46,7 +46,8 @@ async function getLaw(id: string, on: string | null): Promise<LawDetail | null> 
  */
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { id } = await params;
-  const law = await getLaw(id, await versionOf(searchParams));
+  const on = await versionOf(searchParams);
+  const law = await getLaw(id, on);
   if (!law) return { title: "찾을 수 없음" };
 
   const title = law.ai?.easy_name ?? law.fact.official_name;
@@ -63,9 +64,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       title,
       description,
       type: "article",
-      images: [{ url: ogImagePath("law", id), width: 1200, height: 630 }],
+      images: [{ url: ogImagePath("law", id, on), width: 1200, height: 630 }],
     },
-    twitter: { card: "summary_large_image", title, description, images: [ogImagePath("law", id)] },
+    twitter: { card: "summary_large_image", title, description, images: [ogImagePath("law", id, on)] },
   };
 }
 

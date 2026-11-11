@@ -11,7 +11,7 @@ export const runtime = "nodejs";
  */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "");
+  const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "", params.get("on"));
   if (!model) return new Response("not found", { status: 404 });
   return new ImageResponse(renderCard(model, "summary"), {
     width: 1080,

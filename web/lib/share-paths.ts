@@ -1,14 +1,31 @@
 import type { ShareInfo } from "@/components/ShareSheet";
 import type { BillItem, LawItem } from "@/lib/types";
 
+/**
+ * 한 법령에 시행일이 다른 버전이 여럿일 때(대기환경보전법: 11-12 · 12-10) 이미지도 상세와 같은 버전을
+ * 그려야 한다. 현행이면 생략, 아니면 `&on=` 로 그 버전을 가리킨다.
+ */
+export function lawVersion(fact: Pick<LawItem["fact"], "effective_date" | "is_current">): string | null {
+  return fact.is_current ? null : fact.effective_date;
+}
+
+function onQuery(on?: string | null): string {
+  return on ? `&on=${on}` : "";
+}
+
 /** 카카오 공유 카드 이미지(800×400). share-image.tsx 의 ogImagePath 는 서버 전용(fs)이라 여기 따로 둔다. */
-function kakaoOgPath(type: "law" | "bill", id: string): string {
-  return `/api/og?type=${type}&id=${encodeURIComponent(id)}&variant=kakao`;
+function kakaoOgPath(type: "law" | "bill", id: string, on?: string | null): string {
+  return `/api/og?type=${type}&id=${encodeURIComponent(id)}&variant=kakao${onQuery(on)}`;
 }
 
 /** 공유 이미지 경로. n: 1~4 = 카드뉴스, summary = 요약 1장 */
-export function cardImagePath(type: "law" | "bill", id: string, n: "1" | "2" | "3" | "4" | "summary") {
-  return `/api/card?type=${type}&id=${encodeURIComponent(id)}&n=${n}`;
+export function cardImagePath(
+  type: "law" | "bill",
+  id: string,
+  n: "1" | "2" | "3" | "4" | "summary",
+  on?: string | null,
+) {
+  return `/api/card?type=${type}&id=${encodeURIComponent(id)}&n=${n}${onQuery(on)}`;
 }
 
 /** `오늘의법_자동차관리법_20260921.png` */
@@ -27,14 +44,15 @@ export function lawPath(fact: Pick<LawItem["fact"], "law_id" | "effective_date" 
 
 export function lawShare(item: LawItem): ShareInfo {
   const { fact } = item;
+  const on = lawVersion(fact);
   return {
     path: lawPath(fact),
     title: item.ai?.easy_name ?? fact.official_name,
     text: item.ai?.one_liner,
-    imagePath: cardImagePath("law", fact.law_id, "summary"),
+    imagePath: cardImagePath("law", fact.law_id, "summary", on),
     imageFileName: imageFileName(fact.official_name, fact.effective_date),
-    cardPath: `/law/${fact.law_id}/card`,
-    ogPath: kakaoOgPath("law", fact.law_id),
+    cardPath: `/law/${fact.law_id}/card${on ? `?on=${on}` : ""}`,
+    ogPath: kakaoOgPath("law", fact.law_id, on),
   };
 }
 
