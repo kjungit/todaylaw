@@ -5,9 +5,9 @@
 
 import { useSyncExternalStore } from "react";
 
-export type FeedView = "card" | "list";
+import { FEED_VIEW_STORAGE_KEY as KEY } from "@/lib/feed-view-init";
 
-const KEY = "feed_view";
+export type FeedView = "card" | "list";
 const EVENT = "feed-view-change";
 
 export function getFeedView(): FeedView {
@@ -24,6 +24,7 @@ export function setFeedView(view: FeedView) {
   } catch {
     /* 저장 못 해도 이번 화면에서는 바뀐다 */
   }
+  document.documentElement.dataset.feedView = view; // 레이아웃 폭 (globals.css, lib/feed-view-init.ts)
   window.dispatchEvent(new Event(EVENT));
 }
 

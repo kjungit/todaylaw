@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 
 import { SideRail } from "@/components/feed/SideRail";
 import { THEME_INIT_SCRIPT } from "@/components/ThemeToggle";
+import { FEED_VIEW_INIT_SCRIPT } from "@/lib/feed-view-init";
 import { SITE_URL } from "@/lib/site";
 
 import "./globals.css";
@@ -48,6 +49,8 @@ export default function RootLayout({
       <head>
         {/* SSR + ISR 에서 다크모드 깜빡임(FOUC)을 막으려면 <head> 인라인 스크립트로 먼저 적용한다. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* 피드 카드/리스트 보기 — 카드는 컬럼이 넓어져서 레이아웃도 먼저 정해 둔다 */}
+        <script dangerouslySetInnerHTML={{ __html: FEED_VIEW_INIT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* 한글 글리프는 unicode-range 로 쪼개져 있어 쓰는 글자 묶음만 받는다 */}

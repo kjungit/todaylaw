@@ -64,7 +64,7 @@ export default async function Home({
   );
 
   return (
-    <Columns aside={aside}>
+    <Columns aside={aside} feed>
       <HomeHeader>
         <TabBar tabs={TABS} active={tab} />
       </HomeHeader>

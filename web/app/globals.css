@@ -171,3 +171,11 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 피드 카드 보기 — 컬럼을 넓혀 카드를 2~3열로 깐다 (lib/feed-view.ts 가 html 에 data-feed-view 를 둔다) */
+html[data-feed-view="card"] .feed-main {
+  max-width: 1040px;
+}
+html[data-feed-view="card"] .feed-aside {
+  display: none;
+}

@@ -58,6 +58,7 @@ export default async function BillsPage({
 
   return (
     <Columns
+      feed
       aside={
         <>
           <BillSteps />

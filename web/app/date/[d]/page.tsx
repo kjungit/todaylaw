@@ -6,7 +6,7 @@ import { KeywordPromo, MiniCalendar } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { HeaderIconLink, PageHeader } from "@/components/feed/PageHeader";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
-import { FeedViewSwitch, FeedViewToggle } from "@/components/feed/FeedView";
+import { FeedViewSwitch, FeedViewToggle, FullRow } from "@/components/feed/FeedView";
 import { BundlePost, LawPost } from "@/components/feed/Post";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
 import { LawCard } from "@/components/feed/SummaryCard";
@@ -59,6 +59,7 @@ export default async function DatePage({
 
   return (
     <Columns
+      feed
       aside={
         <>
           <MiniCalendar />
@@ -116,7 +117,9 @@ export default async function DatePage({
           <FeedViewSwitch
             card={shown.map((block) =>
               block.kind === "bundle" ? (
-                <BundlePost key={block.bundle.kind} bundle={block.bundle} />
+                <FullRow key={block.bundle.kind}>
+                  <BundlePost bundle={block.bundle} />
+                </FullRow>
               ) : (
                 <LawCard
                   key={block.post.item.fact.law_id}

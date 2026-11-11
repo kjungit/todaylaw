@@ -80,9 +80,10 @@ function CardFrame({
   children: React.ReactNode;
 }) {
   return (
-    <article className="border-b border-border px-4 pb-2 pt-4">
-      <div className="flex flex-col gap-4 rounded-[20px] border border-border p-5">
-        <Link href={href} className="group flex flex-col gap-4">
+    // 1열(모바일)은 줄 구분선, 격자(md+)에서는 칸 자체가 구분이라 선을 뺀다. 높이를 맞춰 액션 줄이 바닥에 깔린다.
+    <article className="flex flex-col border-b border-border px-4 pb-2 pt-4 md:border-b-0 md:px-0 md:pb-4 md:pt-0">
+      <div className="flex flex-1 flex-col gap-4 rounded-[20px] border border-border p-5">
+        <Link href={href} className="group flex flex-1 flex-col gap-4">
           {children}
         </Link>
         <p className="border-t border-border pt-3 text-[12px] leading-relaxed text-muted">
