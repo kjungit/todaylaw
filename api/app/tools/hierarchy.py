@@ -1,4 +1,4 @@
-"""검증 2-1 — 법령 위계 매칭 (docs/08 3절).
+"""검증 2-1 — 법령 위계 매칭 (.docs/08 3절).
 
     uv run python -m app.tools.hierarchy [--source live] [--ef-yd ...] [--verify-lsstmd 30]
 

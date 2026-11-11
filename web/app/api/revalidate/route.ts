@@ -5,7 +5,7 @@ import { revalidateTag } from "next/cache";
 import { API_CACHE_TAG } from "@/lib/api";
 
 /**
- * On-Demand Revalidation (docs/09 5절).
+ * On-Demand Revalidation (.docs/09 5절).
  *
  *   POST /api/revalidate   header: x-revalidate-secret: {REVALIDATE_SECRET}
  *

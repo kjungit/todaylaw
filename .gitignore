@@ -32,3 +32,6 @@ postgres_data/
 
 # next
 next-env.d.ts
+
+# 기획·운영 문서 — 저장소에 올리지 않는다 (로컬 .docs/)
+.docs/

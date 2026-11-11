@@ -1,4 +1,4 @@
-"""텔레그램 아침 요약 잡 + 관리자 선별 처리 (docs/07 11절).
+"""텔레그램 아침 요약 잡 + 관리자 선별 처리 (.docs/07 11절).
 
     uv run python -m app.ingest.run --job telegram_digest      # 매일 08:00 (요약 완료 후)
 

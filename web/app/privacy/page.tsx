@@ -6,7 +6,7 @@ import { OPERATOR } from "@/lib/policy";
 
 export const metadata = { title: "개인정보 처리방침" };
 
-/** 개인정보 처리방침. 항목 구성은 개인정보보호위원회 작성지침, 내용 근거는 docs/10_정책.md 4절. */
+/** 개인정보 처리방침. 항목 구성은 개인정보보호위원회 작성지침, 내용 근거는 .docs/10_정책.md 4절. */
 export default function PrivacyPage() {
   return (
     <Columns>

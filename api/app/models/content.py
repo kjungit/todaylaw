@@ -104,7 +104,7 @@ class ReactionCount(Base):
 class ViewCount(Base):
     """조회수 — KST 일 단위 버킷. 누가 봤는지는 저장하지 않는다(익명 집계만).
 
-    정책(docs/10_정책.md): 반응수 순위는 금지지만 조회수 기반 '많이 보는 법'은 허용.
+    정책(.docs/10_정책.md): 반응수 순위는 금지지만 조회수 기반 '많이 보는 법'은 허용.
     """
 
     __tablename__ = "view_counts"

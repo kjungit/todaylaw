@@ -1,4 +1,4 @@
-# API 서버와 수집 배치가 같은 이미지를 쓴다 (docs/09 7절).
+# API 서버와 수집 배치가 같은 이미지를 쓴다 (.docs/09 7절).
 #   Cloud Run 서비스:  기본 CMD (uvicorn)
 #   Cloud Run Job:     command 를 덮어써서 배치 실행
 #                      python -m app.ingest.run --job all

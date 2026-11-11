@@ -1,4 +1,4 @@
-"""텔레그램 채널 포스팅 (docs/07 11절) — stub 클라이언트로 발송 내용을 검증한다."""
+"""텔레그램 채널 포스팅 (.docs/07 11절) — stub 클라이언트로 발송 내용을 검증한다."""
 
 from __future__ import annotations
 

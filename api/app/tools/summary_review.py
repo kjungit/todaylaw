@@ -1,4 +1,4 @@
-"""검증 3 — AI 요약 품질 검수표 (docs/08 3절).
+"""검증 3 — AI 요약 품질 검수표 (.docs/08 3절).
 
     uv run python -m app.ingest.run --job law_sync          # 먼저 데이터 적재
     uv run python -m app.tools.summary_review [--provider gemini|groq|...] [--out review.md]

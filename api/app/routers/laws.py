@@ -45,7 +45,7 @@ async def day(
     return LawDay(date=target, total=len(items), posts=posts, bundles=bundles)
 
 
-# 홈 바로가기: 오늘 / 3일 후 / 일주일 후 (docs/06 4절)
+# 홈 바로가기: 오늘 / 3일 후 / 일주일 후 (.docs/06 4절)
 SHORTCUT_OFFSETS = (0, 3, 7)
 
 
