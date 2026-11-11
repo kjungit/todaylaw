@@ -16,6 +16,7 @@ PROD_OK = {
     "jwt_secret": "s3cret-for-prod-with-32-bytes-or-more!",
     "site_url": "https://todaylaw.kr",
     "cors_origins": "https://todaylaw.kr,https://www.todaylaw.kr",
+    "database_url": "postgresql://u:p@x.pooler.supabase.com:6543/postgres",
 }
 
 
@@ -56,6 +57,8 @@ def test_prod_reactions_on_with_login():
         # HS256 키는 32바이트 이상 (RFC 7518) — 짧으면 토큰 위조가 쉽다
         ({"jwt_secret": "short-secret"}, "32자"),
         ({"site_url": "http://localhost:3000"}, "SITE_URL"),
+        # 엔진은 지연 연결이라 localhost DB 로도 기동은 된다 — 그래서 여기서 잡아야 한다
+        ({"database_url": "postgresql+asyncpg://u:p@localhost:5432/d"}, "DATABASE_URL"),
         ({"cors_origins": "http://localhost:3000"}, "CORS_ORIGINS"),
         ({"cors_origins": ""}, "CORS_ORIGINS"),
         # 운영에서 반응을 켜려면 로그인(카카오 키)이 있어야 한다

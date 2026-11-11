@@ -1,4 +1,9 @@
-const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+import { requireProdEnv } from "@/lib/env";
+
+const BASE = requireProdEnv("NEXT_PUBLIC_API_BASE", "http://localhost:8000").replace(/\/$/, "");
+
+/** API 가 멈춰도 화면이 Vercel 함수 타임아웃까지 매달리지 않게. 정상 응답은 수백 ms 다. */
+const TIMEOUT_MS = 8000;
 
 /** 모든 API fetch 에 붙는 캐시 태그. 배치가 끝나면 /api/revalidate 가 이 태그를 무효화한다. */
 export const API_CACHE_TAG = "api";
@@ -20,6 +25,7 @@ type FetchOptions = RequestInit & {
 export async function api<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { revalidate = 3600, ...init } = options;
   const res = await fetch(`${BASE}${path}`, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     ...init,
     headers: { "Content-Type": "application/json", ...init.headers },
     ...(revalidate === false

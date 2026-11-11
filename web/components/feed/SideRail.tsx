@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { useAuth } from "@/lib/auth";
+import { rememberLoginOrigin, useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -98,6 +98,7 @@ function AuthRailButton() {
   return (
     <Link
       href="/login"
+      onClick={rememberLoginOrigin}
       className="mt-3.5 flex h-[52px] items-center justify-center rounded-full bg-text text-[16px] font-bold text-bg hover:opacity-90"
     >
       <LogIn className="h-5 w-5 lg:hidden" aria-label="로그인" />

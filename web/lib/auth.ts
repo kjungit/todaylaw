@@ -14,6 +14,39 @@ const TOKEN_KEY = "auth_token";
 const NICK_KEY = "auth_nickname";
 const RETURN_KEY = "auth_return_to";
 const STATE_KEY = "auth_state";
+const ORIGIN_KEY = "auth_origin";
+
+/** 같은 사이트 안의 경로만 복귀 대상으로 인정한다 (`//evil.com` 같은 프로토콜 상대 주소 차단). */
+function safeReturnTo(path: string | null | undefined): string {
+  if (!path || !/^\/(?!\/)/.test(path) || path.startsWith("/login")) return "/";
+  return path;
+}
+
+/**
+ * 로그인 화면으로 가기 직전의 경로를 남긴다. 로그인은 보던 화면 위에 모달로 뜨는데
+ * 클라이언트 라우팅에서는 document.referrer 가 바뀌지 않아 그걸로는 복귀 경로를 알 수 없다.
+ */
+export function rememberLoginOrigin() {
+  try {
+    sessionStorage.setItem(ORIGIN_KEY, location.pathname + location.search);
+  } catch {
+    /* noop — 홈으로 돌아간다 */
+  }
+}
+
+/** 로그인 버튼을 눌렀을 때 돌아갈 곳. 남겨둔 경로 > referrer > 홈. */
+export function loginReturnTo(): string {
+  let saved: string | null = null;
+  try {
+    saved = sessionStorage.getItem(ORIGIN_KEY);
+    sessionStorage.removeItem(ORIGIN_KEY);
+  } catch {
+    /* noop */
+  }
+  if (saved) return safeReturnTo(saved);
+  const ref = document.referrer;
+  return safeReturnTo(ref.startsWith(`${location.origin}/`) ? ref.slice(location.origin.length) : null);
+}
 
 export function getToken(): string | null {
   try {
@@ -124,7 +157,7 @@ export function popLoginState(): { state: string | null; returnTo: string } {
   let returnTo = "/";
   try {
     state = sessionStorage.getItem(STATE_KEY);
-    returnTo = sessionStorage.getItem(RETURN_KEY) ?? "/";
+    returnTo = safeReturnTo(sessionStorage.getItem(RETURN_KEY));
     sessionStorage.removeItem(STATE_KEY);
     sessionStorage.removeItem(RETURN_KEY);
   } catch {

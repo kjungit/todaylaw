@@ -4,6 +4,8 @@
 #                      python -m app.ingest.run --job all
 #                      python -m app.ingest.run --job telegram_digest
 #   마이그레이션:       alembic upgrade head  (배포 전 수동, 자동 실행 X)
+# APP_ENV=prod 를 이미지에 박는다 — 배포 때 빠뜨리면 /docs 공개·개발용 스텁 로그인이 켜진 채
+# "정상" 기동하기 때문. 서비스·Job 모두 JWT_SECRET·SITE_URL·CORS_ORIGINS·DATABASE_URL 이 필요하다.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -13,7 +15,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
     PORT=8080 \
-    DATA_SOURCE=live
+    DATA_SOURCE=live \
+    APP_ENV=prod
 
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 

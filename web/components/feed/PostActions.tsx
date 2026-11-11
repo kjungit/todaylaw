@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { ShareSheet, type ShareInfo } from "@/components/ShareSheet";
 import { API_BASE } from "@/lib/api";
-import { getToken } from "@/lib/auth";
+import { getToken, logout, rememberLoginOrigin } from "@/lib/auth";
 import type { ReactionOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +30,7 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
     const token = getToken();
     if (!token && process.env.NODE_ENV === "production") {
       // 로그인부터 — 반응은 1인 1표라 익명으로는 받지 않는다
+      rememberLoginOrigin();
       location.href = "/login";
       return;
     }
@@ -47,6 +48,13 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
         headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify({ target_type: targetType, target_id: targetId, reaction: next }),
       });
+      if (res.status === 401 && token) {
+        // 토큰 만료(30일) — 조용히 실패하면 "눌러도 안 되는" 버튼이 된다. 지우고 다시 로그인으로.
+        logout();
+        rememberLoginOrigin();
+        location.href = "/login";
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
       const body: ReactionOut = await res.json();
       setLikes(body.counts.likes);
