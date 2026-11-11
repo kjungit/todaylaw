@@ -33,7 +33,9 @@ router = APIRouter(
     prefix="/api/reactions", tags=["reactions"], dependencies=[Depends(_require_enabled)]
 )
 
-_RATE_LIMIT = 60  # 분당 — 좋아요↔싫어요를 오가며 눌러 보는 정도는 막지 않고, 스크립트 연타만 끊는다
+# 분당. 반응은 1인 1표 토글이라 많이 눌러도 집계가 부풀지 않는다 — 이 한도는 순위 조작이 아니라
+# DB 를 두드리는 스크립트를 끊는 용도라 사람 손으로는 닿지 않을 만큼 둔다 (초당 5번).
+_RATE_LIMIT = 300
 
 
 async def _recount(session: AsyncSession, target_type: ItemType, target_id: str) -> ReactionCounts:
