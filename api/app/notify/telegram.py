@@ -203,8 +203,28 @@ def digest_text(day: date, items: list[PostItem], site_url: str) -> str:
     lines += [
         "",
         f"시행령·규칙 포함 전체 {len(items)}건 보기",
-        f"→ {site_url.rstrip('/')}/?date={day.isoformat()}",
+        f"→ {day_url(site_url, day)}",
     ]
+    return "\n".join(lines)
+
+
+def day_url(site_url: str, day: date) -> str:
+    return f"{site_url.rstrip('/')}/date/{day.isoformat()}"
+
+
+SOCIAL_DIGEST_LIMIT = 5  # SNS 요약은 짧게 — 스레드는 500자 상한
+
+
+def digest_social_text(day: date, items: list[PostItem], site_url: str) -> str:
+    """SNS 용 아침 요약(HTML 없음). 법률 위주 5건 + 전체 보기 링크."""
+    picked = pick_digest(items)[:SOCIAL_DIGEST_LIMIT]
+    law_count = sum(1 for i in items if i.law_type == "법률")
+    lines = [f"📅 {_day(day)} 오늘부터 시행되는 법 (법률 {law_count}건 · 전체 {len(items)}건)", ""]
+    for n, item in enumerate(picked, 1):
+        name = item.easy_name or item.official_name
+        tail = "" if name == item.official_name else f" ({item.official_name})"
+        lines.append(f"{n}. {name}{tail}")
+    lines += ["", f"전체 보기 → {day_url(site_url, day)}", "", "#오늘의법 #법령 #시행"]
     return "\n".join(lines)
 
 
@@ -238,8 +258,31 @@ def post_caption(item: PostItem, today: date, site_url: str) -> str:
     return "\n".join(lines)
 
 
-def capture_url(site_url: str, law_id: str) -> str:
-    return f"{site_url.rstrip('/')}/api/capture?type=law&id={law_id}"
+def social_caption(item: PostItem, today: date, site_url: str) -> str:
+    """SNS 캡션(HTML 없음) — 스레드·인스타 공용. 해시태그는 끝에."""
+    head = "오늘부터 시행" if item.effective_date == today else f"{_day(item.effective_date)} 시행"
+    lines = [f"💡 {head}", "", item.easy_name or item.official_name]
+    if item.one_liner:
+        lines.append(item.one_liner)
+    meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
+    lines += ["", meta, f"자세히 → {item_url(site_url, item)}", "", "#오늘의법 #법령 #시행"]
+    return "\n".join(lines)
+
+
+def capture_url(
+    site_url: str, law_id: str, on: date | None = None, fmt: str | None = None
+) -> str:
+    """요약 카드 이미지 주소 (웹 /api/capture). 현행이 아닌 버전은 on=, 인스타는 format=jpg."""
+    url = f"{site_url.rstrip('/')}/api/capture?type=law&id={law_id}"
+    if on:
+        url += f"&on={on.isoformat()}"
+    if fmt:
+        url += f"&format={fmt}"
+    return url
+
+
+def item_capture_url(site_url: str, item: PostItem, fmt: str | None = None) -> str:
+    return capture_url(site_url, item.law_id, None if item.is_current else item.effective_date, fmt)
 
 
 def mark_posted(reply_markup: dict | None, callback_data: str) -> dict:

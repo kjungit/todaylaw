@@ -1,11 +1,12 @@
-"""텔레그램 아침 요약 잡 + 관리자 선별 처리 (.docs/07 11절).
+"""텔레그램 아침 요약 잡 + 관리자 선별 처리 (.docs/07 11절, SNS 는 .docs/12).
 
     uv run python -m app.ingest.run --job telegram_digest      # 매일 08:00 (요약 완료 후)
 
 1. 채널에 '오늘 시행' 요약 1건 (법률 위주 10건 + 전체 보기 링크). 0건이면 보내지 않는다.
+   스레드가 연결돼 있으면 같은 요약(짧은 판)을 글로 올린다 (인스타는 이미지 없는 글이 안 된다).
 2. 관리자 DM 에 후보 목록 + 인라인 '발송' 버튼.
 3. 관리자가 버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해
-   캡처 이미지와 함께 채널에 올린다.
+   캡처 이미지와 함께 채널 + 연결된 SNS(스레드·인스타) 에 올린다.
 
 중복 발송 방지: law_versions.posted_at 이 NULL 인 건만 대상이고, 발송 직전에
 `UPDATE … WHERE posted_at IS NULL RETURNING` 으로 선점한다 —
@@ -14,6 +15,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy import func, select, update
@@ -24,13 +26,17 @@ from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
 from app.models import AISummary, Law, LawVersion
 from app.models.enums import ItemType
+from app.notify.social import LABELS, SocialPoster, load_posters, refresh_expiring_tokens
 from app.notify.telegram import (
     PostItem,
     Telegram,
     candidates_message,
-    capture_url,
+    day_url,
+    digest_social_text,
     digest_text,
+    item_capture_url,
     post_caption,
+    social_caption,
 )
 
 
@@ -79,11 +85,17 @@ async def telegram_digest(
     session: AsyncSession,
     telegram: Telegram,
     settings: Settings,
-    day: date | None = None,
+    today: date | None = None,
+    social: list[SocialPoster] | None = None,
 ) -> JobResult:
-    day = day or today_kst()
+    day = today or today_kst()
     async with run_tracked(session, "telegram_digest") as tracker:
         result = tracker.result
+        if social is None:
+            # 토큰 갱신은 하루 한 번 여기서 — 60일 토큰이 조용히 죽는 걸 막는다
+            result.notes.extend(await refresh_expiring_tokens(session))
+            social = await load_posters(session)
+
         items = await load_items(session, day=day)
         result.fetched = len(items)
         if not items:
@@ -98,6 +110,18 @@ async def telegram_digest(
         else:
             result.failed += 1  # 로그는 클라이언트가 남겼다. 본 서비스엔 영향 없음.
 
+        for poster in social:
+            if not poster.text_posts:
+                continue
+            posted = await poster.post_text(
+                digest_social_text(day, items, settings.site_url),
+                link=day_url(settings.site_url, day),
+            )
+            label = LABELS.get(poster.name, poster.name)
+            result.notes.append(f"{label} 아침 요약 {'게시' if posted else '실패'}")
+            if not posted:
+                result.failed += 1
+
         candidates = await load_items(session, day=day, unposted_only=True)
         if settings.telegram_admin_chat_id is None:
             result.notes.append("TELEGRAM_ADMIN_CHAT_ID 미설정 → 선별 DM 생략")
@@ -111,10 +135,31 @@ async def telegram_digest(
         return result
 
 
+@dataclass(slots=True)
+class PublishResult:
+    """status: posted / already_posted / not_found / failed. channels: SNS 별 성공 여부."""
+
+    status: str
+    channels: dict[str, bool] = field(default_factory=dict)
+
+    def answer(self, base: str) -> str:
+        """버튼 알림 문구 — 채널 결과를 뒤에 붙인다 (예: '… · 스레드 ✅ · 인스타 ❌')."""
+        parts = [f"{LABELS.get(k, k)} {'✅' if ok else '❌'}" for k, ok in self.channels.items()]
+        return " · ".join([base, *parts])
+
+
 async def publish(
-    session: AsyncSession, telegram: Telegram, settings: Settings, version_id: int
-) -> str:
-    """관리자가 고른 한 건을 채널에 올린다. 결과: posted / already_posted / not_found / failed."""
+    session: AsyncSession,
+    telegram: Telegram,
+    settings: Settings,
+    version_id: int,
+    social: list[SocialPoster] | None = None,
+) -> PublishResult:
+    """관리자가 고른 한 건을 채널(+SNS)에 올린다.
+
+    텔레그램이 먼저다 — 실패하면 선점을 풀고 SNS 는 시도하지 않는다(다시 누르면 전부 다시).
+    텔레그램이 나간 뒤 SNS 가 실패하면 그 채널만 ❌ 로 알리고 끝낸다(재시도하면 텔레그램이 중복).
+    """
     claimed = await session.scalar(
         update(LawVersion)
         .where(LawVersion.id == version_id, LawVersion.posted_at.is_(None))
@@ -124,15 +169,16 @@ async def publish(
     if claimed is None:
         exists = await session.scalar(select(LawVersion.id).where(LawVersion.id == version_id))
         await session.rollback()
-        return "already_posted" if exists else "not_found"
+        return PublishResult("already_posted" if exists else "not_found")
     await session.commit()  # 선점을 먼저 확정한다 — 동시 탭이 와도 한 번만 나간다
 
     items = await load_items(session, version_id=version_id)
     item = items[0]
+    today = today_kst()
     sent = await telegram.send_photo(
         settings.telegram_channel_id,
-        capture_url(settings.site_url, item.law_id),
-        post_caption(item, today_kst(), settings.site_url),
+        item_capture_url(settings.site_url, item),
+        post_caption(item, today, settings.site_url),
     )
     if sent is None:
         # 발송 실패 → 선점을 풀어 다시 누를 수 있게 한다 (선별 기록 is_featured 는 남긴다)
@@ -140,5 +186,13 @@ async def publish(
             update(LawVersion).where(LawVersion.id == version_id).values(posted_at=None)
         )
         await session.commit()
-        return "failed"
-    return "posted"
+        return PublishResult("failed")
+
+    if social is None:
+        social = await load_posters(session)
+    caption = social_caption(item, today, settings.site_url)
+    channels: dict[str, bool] = {}
+    for poster in social:
+        image = item_capture_url(settings.site_url, item, poster.image_format)
+        channels[poster.name] = await poster.post_image(image, caption) is not None
+    return PublishResult("posted", channels)

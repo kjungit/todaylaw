@@ -1,0 +1,276 @@
+"""SNS 자동 게시(.docs/12) — 스레드·인스타 Graph API 는 MockTransport 로 흉내 낸다."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.ingest.fixture import FixtureLawClient
+from app.ingest.jobs import law_sync
+from app.models import LawVersion, SocialToken
+from app.notify import social as social_module
+from app.notify.digest import publish, telegram_digest
+from app.notify.social import (
+    SPECS,
+    MetaPoster,
+    StubSocial,
+    clip,
+    load_posters,
+    refresh_expiring_tokens,
+    save_token,
+)
+from app.notify.telegram import PostItem, StubTelegram, digest_social_text, social_caption
+from app.tools.social_auth import authorize_url, code_from_redirect
+
+DAY = date(2026, 9, 21)
+SITE = "https://todaylaw.kr"
+
+
+@pytest.fixture
+def settings(monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "telegram_admin_chat_id", 4242)
+    monkeypatch.setattr(s, "site_url", SITE)
+    return s
+
+
+@pytest.fixture
+async def synced(session, fixtures_dir):
+    await law_sync(session, FixtureLawClient(fixtures_dir), ["20260901~20260930"])
+    return session
+
+
+def _item(**kw) -> PostItem:
+    base = dict(
+        version_id=1, law_id="000001", official_name="자동차관리법", law_type="법률",
+        dept_name="국토교통부", effective_date=DAY, easy_name="자동차 검사 주기 연장",
+        one_liner="신차 첫 검사가 4년 뒤로 늦춰집니다",
+    )
+    return PostItem(**{**base, **kw})
+
+
+# --- 문구 ------------------------------------------------------------------------
+
+def test_social_caption_is_plain_text_with_link_and_tags():
+    text = social_caption(_item(), DAY, SITE)
+    assert text.startswith("💡 오늘부터 시행")
+    assert "자동차 검사 주기 연장" in text and "자동차관리법 · 국토교통부" in text
+    assert f"{SITE}/law/000001" in text and "<b>" not in text
+    assert text.endswith("#오늘의법 #법령 #시행")
+
+
+def test_social_caption_links_that_days_version_when_not_current():
+    text = social_caption(_item(is_current=False), date(2026, 9, 1), SITE)
+    assert "9월 21일 시행" in text and "/law/000001?on=2026-09-21" in text
+
+
+def test_digest_social_text_caps_at_five_and_links_day_page():
+    items = [_item(version_id=i, official_name=f"법{i}", easy_name=None) for i in range(8)]
+    text = digest_social_text(DAY, items, SITE)
+    assert "법률 8건 · 전체 8건" in text
+    assert "5. 법4" in text and "6. 법5" not in text
+    assert f"{SITE}/date/2026-09-21" in text
+    assert len(text) <= 500
+
+
+def test_clip_keeps_link_line():
+    text = "가" * 600 + "\n자세히 → https://x/y"
+    out = clip(text, 500)
+    assert len(out) <= 500 and out.endswith("https://x/y") and "…" in out
+
+
+# --- Graph API 흐름 -----------------------------------------------------------------
+
+class Graph:
+    """컨테이너 생성 → 상태 조회(IN_PROGRESS 한 번) → 게시 를 흉내 내는 가짜 서버."""
+
+    def __init__(self, *, fail_at: str | None = None, status_field: str = "status") -> None:
+        self.calls: list[tuple[str, str, dict]] = []
+        self.fail_at = fail_at
+        self.status_field = status_field
+        self.polls = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET":
+            params = dict(request.url.params)
+        else:
+            params = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        self.calls.append((request.method, path, params))
+        assert params.get("access_token") == "tok"
+        if path.endswith("/threads") or path.endswith("/media"):
+            if self.fail_at == "create":
+                return httpx.Response(400, json={"error": {"message": "bad image"}})
+            return httpx.Response(200, json={"id": "c1"})
+        if path.endswith("/c1"):
+            self.polls += 1
+            if self.polls == 1:
+                state = "IN_PROGRESS"
+            else:
+                state = "ERROR" if self.fail_at == "status" else "FINISHED"
+            return httpx.Response(200, json={"id": "c1", self.status_field: state})
+        if path.endswith("_publish"):
+            assert params["creation_id"] == "c1"
+            if self.fail_at == "publish":
+                return httpx.Response(500, json={"error": {"message": "boom"}})
+            return httpx.Response(200, json={"id": "post9"})
+        if path.endswith("/me"):
+            return httpx.Response(200, json={"id": "17841", "user_id": "9001"})
+        if path.endswith("/refresh_access_token"):
+            return httpx.Response(200, json={"access_token": "tok2", "expires_in": 5184000})
+        return httpx.Response(404, json={"error": {"message": path}})
+
+
+@pytest.fixture
+def graph(monkeypatch):
+    server = Graph()
+    monkeypatch.setattr(
+        social_module,
+        "http_client_factory",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(server)),
+    )
+    monkeypatch.setattr(MetaPoster, "poll_interval", 0)
+    return server
+
+
+def _poster(name: str) -> MetaPoster:
+    return MetaPoster(SPECS[name], "9001", "tok")
+
+
+async def test_threads_image_post_walks_create_wait_publish(graph):
+    post_id = await _poster("threads").post_image("https://todaylaw.kr/api/capture?x", "본문")
+    assert post_id == "post9"
+    methods = [(m, p.rsplit("/", 1)[-1]) for m, p, _ in graph.calls]
+    assert methods == [
+        ("POST", "threads"), ("GET", "c1"), ("GET", "c1"), ("POST", "threads_publish"),
+    ]
+    create = graph.calls[0][2]
+    assert create["media_type"] == "IMAGE" and "image_url" in create and create["text"] == "본문"
+
+
+async def test_threads_text_post_carries_link_attachment(graph):
+    assert await _poster("threads").post_text("요약", link="https://todaylaw.kr/date/2026-09-21")
+    create = graph.calls[0][2]
+    assert create["media_type"] == "TEXT" and "link_attachment" in create
+
+
+async def test_instagram_uses_caption_and_status_code(graph, monkeypatch):
+    graph.status_field = "status_code"
+    poster = _poster("instagram")
+    assert await poster.post_image("https://todaylaw.kr/api/capture?format=jpg", "캡션") == "post9"
+    create = graph.calls[0][2]
+    assert create["caption"] == "캡션" and "media_type" not in create
+    assert graph.calls[1][2]["fields"] == "status_code"
+    # 인스타는 글만 올리는 건 없다
+    assert await poster.post_text("x") is None and len(graph.calls) == 4
+
+
+@pytest.mark.parametrize("stage", ["create", "status", "publish"])
+async def test_failures_return_none_without_raising(graph, stage):
+    graph.fail_at = stage
+    assert await _poster("threads").post_image("https://i", "t") is None
+
+
+async def test_whoami_prefers_instagram_user_id(graph):
+    assert await _poster("instagram").whoami() == "9001"
+
+
+# --- 토큰 저장소 --------------------------------------------------------------------
+
+async def test_load_posters_only_for_saved_providers(session):
+    assert await load_posters(session) == []
+    await save_token(session, "threads", "9001", "tok", None)
+    posters = await load_posters(session)
+    assert [p.name for p in posters] == ["threads"]
+    assert posters[0].image_format is None and SPECS["instagram"].image_format == "jpg"
+
+
+async def test_refresh_only_when_expiring(session, graph):
+    now = datetime.now(UTC)
+    await save_token(session, "threads", "9001", "tok", now + timedelta(days=50))
+    await save_token(session, "instagram", "9001", "tok", now + timedelta(days=5))
+    notes = await refresh_expiring_tokens(session, now)
+    assert notes == [f"인스타 토큰 갱신 → {(now + timedelta(days=60)):%Y-%m-%d} 까지"]
+    rows = {r.provider: r for r in (await session.execute(select(SocialToken))).scalars()}
+    assert rows["threads"].access_token == "tok" and rows["instagram"].access_token == "tok2"
+
+
+async def test_refresh_failure_is_noted_not_raised(session, graph, monkeypatch):
+    def refuse(request):
+        return httpx.Response(400, json={"error": {"message": "too fresh"}})
+
+    monkeypatch.setattr(
+        social_module, "http_client_factory",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(refuse)),
+    )
+    await save_token(session, "threads", "9001", "tok", None)
+    notes = await refresh_expiring_tokens(session)
+    assert "스레드 토큰 갱신 실패" in notes[0]
+
+
+# --- 발송 흐름에 붙기 --------------------------------------------------------------
+
+async def test_digest_posts_short_summary_to_text_channels_only(synced, settings):
+    telegram = StubTelegram()
+    threads = StubSocial("threads")
+    instagram = StubSocial("instagram", text_posts=False, image_format="jpg")
+    result = await telegram_digest(synced, telegram, settings, DAY, social=[threads, instagram])
+    assert result.upserted == 2
+    assert len(threads.sent) == 1 and threads.sent[0]["kind"] == "text"
+    assert threads.sent[0]["link"] == f"{SITE}/date/2026-09-21"
+    assert instagram.sent == []
+    assert "스레드 아침 요약 게시" in result.notes
+
+
+async def test_publish_posts_image_to_every_channel_with_right_format(synced, settings):
+    telegram = StubTelegram()
+    threads = StubSocial("threads")
+    instagram = StubSocial("instagram", text_posts=False, image_format="jpg")
+    version_id = await synced.scalar(
+        select(LawVersion.id).where(LawVersion.law_id == "901766", LawVersion.effective_date == DAY)
+    )
+    result = await publish(synced, telegram, settings, version_id, social=[threads, instagram])
+    assert result.status == "posted" and result.channels == {"threads": True, "instagram": True}
+    assert threads.sent[0]["image_url"].endswith("/api/capture?type=law&id=901766")
+    assert instagram.sent[0]["image_url"].endswith("/api/capture?type=law&id=901766&format=jpg")
+    assert "<b>" not in instagram.sent[0]["text"]
+    assert result.answer("채널에 발송했습니다") == "채널에 발송했습니다 · 스레드 ✅ · 인스타 ✅"
+
+
+async def test_publish_skips_social_when_telegram_fails(synced, settings):
+    telegram = StubTelegram(fail=True)
+    threads = StubSocial("threads")
+    version_id = await synced.scalar(
+        select(LawVersion.id).where(LawVersion.law_id == "901766", LawVersion.effective_date == DAY)
+    )
+    result = await publish(synced, telegram, settings, version_id, social=[threads])
+    assert result.status == "failed" and threads.sent == []
+
+
+async def test_publish_reports_social_failure_per_channel(synced, settings):
+    telegram = StubTelegram()
+    version_id = await synced.scalar(
+        select(LawVersion.id).where(LawVersion.law_id == "901766", LawVersion.effective_date == DAY)
+    )
+    result = await publish(
+        synced, telegram, settings, version_id,
+        social=[StubSocial("threads", fail=True), StubSocial("instagram", text_posts=False)],
+    )
+    assert result.status == "posted" and result.channels == {"threads": False, "instagram": True}
+    assert result.answer("ok") == "ok · 스레드 ❌ · 인스타 ✅"
+
+
+# --- 발급 도구 ----------------------------------------------------------------------
+
+def test_authorize_url_and_code_parsing():
+    url = authorize_url("threads", "app1", "https://todaylaw.site/")
+    assert url.startswith("https://threads.net/oauth/authorize?")
+    assert "threads_content_publish" in url
+    assert code_from_redirect("https://todaylaw.site/?code=AQBx#_") == "AQBx"
+    assert code_from_redirect("  AQBx#_ ") == "AQBx"
+    assert code_from_redirect("https://todaylaw.site/?error=denied") is None

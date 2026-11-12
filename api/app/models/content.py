@@ -118,6 +118,24 @@ class ViewCount(Base):
     __table_args__ = (Index("idx_view_counts_day", "day"),)
 
 
+class SocialToken(Base):
+    """SNS(스레드·인스타그램) 게시용 장기 토큰. 행이 있으면 그 채널에 올린다.
+
+    Meta 장기 토큰은 60일짜리라 배치가 주기적으로 갱신해 여기 다시 쓴다 —
+    env 에 두면 갱신한 값을 저장할 곳이 없다. 발급은 `app.tools.social_auth`.
+    """
+
+    __tablename__ = "social_tokens"
+
+    provider: Mapped[str] = mapped_column(String(20), primary_key=True)  # threads|instagram
+    user_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class SyncRun(Base):
     """배치 실행 이력. '마지막 동기화 시각' 노출과 실패 알림의 근거."""
 
