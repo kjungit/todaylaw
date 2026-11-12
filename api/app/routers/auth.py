@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 
-from app.auth import CurrentUser, issue_token, upsert_user
+from app.auth import CurrentUser, is_admin, issue_token, upsert_user
 from app.config import get_settings
 from app.db import SessionDep
 from app.models import Reaction, User
@@ -59,6 +59,7 @@ class TokenOut(BaseModel):
 class MeOut(BaseModel):
     provider: str
     nickname: str | None
+    is_admin: bool = False  # 관리자 페이지(/admin/posts) 링크를 보여줄지
 
 
 def _rest_key() -> str:
@@ -195,7 +196,7 @@ async def google_login(session: SessionDep, payload: CodeIn) -> TokenOut:
 
 @router.get("/me", response_model=MeOut)
 async def me(user: CurrentUser) -> MeOut:
-    return MeOut(provider=user.provider, nickname=user.nickname)
+    return MeOut(provider=user.provider, nickname=user.nickname, is_admin=is_admin(user))
 
 
 @router.delete("/me", status_code=204)

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import { API_BASE } from "@/lib/api";
 import { authHeader, getToken, logout, useAuth } from "@/lib/auth";
-import type { MyReactionOut } from "@/lib/types";
+import type { MeOut, MyReactionOut } from "@/lib/types";
 
 const PROVIDER_LABEL: Record<string, string> = { kakao: "카카오", google: "구글", dev: "개발용" };
 
@@ -16,6 +16,7 @@ export function MyPage() {
   const router = useRouter();
   const { nickname } = useAuth();
   const [provider, setProvider] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [reactions, setReactions] = useState<MyReactionOut[] | null>(null);
   const [failed, setFailed] = useState(false);
   // 전부 나열하면 끝없이 길어진다 — 20개씩 끊어 보여준다 (API 는 최신 200개까지 내려준다)
@@ -39,7 +40,11 @@ export function MyPage() {
           router.replace("/login");
           return;
         }
-        if (meRes.ok) setProvider(((await meRes.json()) as { provider: string }).provider);
+        if (meRes.ok) {
+          const me = (await meRes.json()) as MeOut;
+          setProvider(me.provider);
+          setIsAdmin(me.is_admin ?? false);
+        }
         // 반응 API 가 꺼져 있으면(403) 목록만 숨긴다
         setReactions(listRes.ok ? ((await listRes.json()) as MyReactionOut[]) : []);
       } catch {
@@ -123,6 +128,14 @@ export function MyPage() {
       </section>
 
       <section className="flex flex-col gap-2.5">
+        {isAdmin && (
+          <Link
+            href="/admin/posts"
+            className="flex h-[48px] items-center justify-center rounded-xl bg-point text-[15px] font-bold text-on-point hover:opacity-90"
+          >
+            게시 관리 (관리자)
+          </Link>
+        )}
         <Link
           href="/keywords"
           className="flex h-[48px] items-center justify-center rounded-xl border border-border text-[15px] font-bold hover:bg-sunken"

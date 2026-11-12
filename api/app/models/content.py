@@ -136,6 +136,31 @@ class SocialToken(Base):
     )
 
 
+class SocialPost(Base):
+    """채널별 게시 기록 — 한 법령 버전이 텔레그램·스레드·인스타 각각에 언제 나갔는지.
+
+    (version_id, channel) 유일 제약이 선점 역할을 한다: 발송 직전에 INSERT 해 두고 실패하면 지운다.
+    law_versions.posted_at 은 텔레그램 발송 시각을 그대로 비추는 열로 남긴다(선별 DM 목록·인덱스).
+    """
+
+    __tablename__ = "social_posts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    version_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("law_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)  # telegram|threads|instagram
+    post_id: Mapped[str | None] = mapped_column(String(100))  # 플랫폼이 준 게시물 ID (있으면)
+    posted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("version_id", "channel", name="uq_social_post"),
+        Index("idx_social_posts_posted", text("posted_at DESC")),
+    )
+
+
 class SyncRun(Base):
     """배치 실행 이력. '마지막 동기화 시각' 노출과 실패 알림의 근거."""
 

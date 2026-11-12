@@ -105,7 +105,7 @@ async def test_kakao_login_issues_token_and_reuses_account(client, session):
     headers = {"Authorization": f"Bearer {first.json()['token']}"}
     me = await client.get("/api/auth/me", headers=headers)
     assert me.status_code == 200
-    assert me.json() == {"provider": "kakao", "nickname": "준"}
+    assert me.json() == {"provider": "kakao", "nickname": "준", "is_admin": False}
 
 
 async def test_bad_code_is_401_with_korean_message(client):
