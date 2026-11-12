@@ -37,6 +37,7 @@ def settings(monkeypatch):
     monkeypatch.setattr(s, "telegram_admin_chat_id", ADMIN)
     monkeypatch.setattr(s, "telegram_webhook_secret", SECRET)
     monkeypatch.setattr(s, "site_url", "https://todaylaw.kr")
+    monkeypatch.setattr(s, "auto_post_mode", "off")  # 여기선 관리자 선별 흐름을 본다
     return s
 
 

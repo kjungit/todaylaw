@@ -7,14 +7,14 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.ingest.fixture import FixtureLawClient
 from app.ingest.jobs import law_sync
 from app.models import LawVersion, SocialToken
 from app.notify import social as social_module
-from app.notify.digest import publish, telegram_digest
+from app.notify.digest import pick_auto, publish, telegram_digest
 from app.notify.social import (
     SPECS,
     MetaPoster,
@@ -36,6 +36,8 @@ def settings(monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "telegram_admin_chat_id", 4242)
     monkeypatch.setattr(s, "site_url", SITE)
+    monkeypatch.setattr(s, "auto_post_mode", "off")
+    monkeypatch.setattr(s, "auto_post_interval", 0)
     return s
 
 
@@ -274,3 +276,52 @@ def test_authorize_url_and_code_parsing():
     assert code_from_redirect("https://todaylaw.site/?code=AQBx#_") == "AQBx"
     assert code_from_redirect("  AQBx#_ ") == "AQBx"
     assert code_from_redirect("https://todaylaw.site/?error=denied") is None
+
+
+# --- 전건 자동 게시 ----------------------------------------------------------------
+
+def test_pick_auto_laws_first_then_cap():
+    items = [_item(version_id=i, law_type="대통령령") for i in range(3)]
+    items += [_item(version_id=10 + i, law_type="법률") for i in range(2)]
+    assert [i.version_id for i in pick_auto(items, "all", 4)] == [10, 11, 0, 1]
+    assert [i.version_id for i in pick_auto(items, "laws", 4)] == [10, 11]
+
+
+async def test_auto_post_sends_every_item_separately(synced, settings, monkeypatch):
+    monkeypatch.setattr(settings, "auto_post_mode", "all")
+    telegram = StubTelegram()
+    threads = StubSocial("threads")
+    result = await telegram_digest(synced, telegram, settings, DAY, social=[threads])
+    photos = [m for m in telegram.sent if m["method"] == "sendPhoto"]
+    assert len(photos) == 3  # 픽스처: 그날 시행 3건 전부 한 건씩
+    assert len({m["photo"] for m in photos}) == 3
+    # 스레드: 아침 요약 글 1 + 카드 이미지 3
+    assert [m["kind"] for m in threads.sent] == ["text", "image", "image", "image"]
+    assert "자동 게시 3건 (대상 3/3건) · 스레드 3건" in result.notes
+    # 전부 나갔으니 관리자 선별 DM 은 없다
+    assert not any("reply_markup" in m and m["reply_markup"] for m in telegram.sent)
+    assert await synced.scalar(
+        select(func.count()).select_from(LawVersion).where(
+            LawVersion.effective_date == DAY, LawVersion.posted_at.is_(None)
+        )
+    ) == 0
+
+
+async def test_auto_post_laws_mode_leaves_rest_for_admin(synced, settings, monkeypatch):
+    monkeypatch.setattr(settings, "auto_post_mode", "laws")
+    telegram = StubTelegram()
+    await telegram_digest(synced, telegram, settings, DAY, social=[])
+    photos = [m for m in telegram.sent if m["method"] == "sendPhoto"]
+    assert len(photos) == 1  # 법률 1건만 자동
+    admin = [m for m in telegram.sent if m.get("reply_markup")]
+    assert len(admin) == 1 and len(admin[0]["reply_markup"]["inline_keyboard"]) == 2
+
+
+async def test_auto_post_is_idempotent_on_rerun(synced, settings, monkeypatch):
+    monkeypatch.setattr(settings, "auto_post_mode", "all")
+    telegram = StubTelegram()
+    await telegram_digest(synced, telegram, settings, DAY, social=[])
+    first = len(telegram.sent)
+    await telegram_digest(synced, telegram, settings, DAY, social=[])
+    # 두 번째 실행: 요약 1건만 다시 나가고 카드는 다시 안 나간다 (posted_at 선점)
+    assert len(telegram.sent) == first + 1

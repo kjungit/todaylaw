@@ -4,9 +4,10 @@
 
 1. 채널에 '오늘 시행' 요약 1건 (법률 위주 10건 + 전체 보기 링크). 0건이면 보내지 않는다.
    스레드가 연결돼 있으면 같은 요약(짧은 판)을 글로 올린다 (인스타는 이미지 없는 글이 안 된다).
-2. 관리자 DM 에 후보 목록 + 인라인 '발송' 버튼.
-3. 관리자가 버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해
-   캡처 이미지와 함께 채널 + 연결된 SNS(스레드·인스타) 에 올린다.
+2. AUTO_POST_MODE 가 all/laws 면 오늘 시행분을 한 건씩 자동 게시 — 채널 + 연결된 SNS 에
+   캡처 이미지와 캡션(법률 먼저, 건 사이 AUTO_POST_INTERVAL 초). 하루 AUTO_POST_LIMIT 건까지.
+3. 남은 것(laws 모드의 시행령·규칙, 상한 초과분, 실패분)은 관리자 DM 에 '발송' 버튼으로.
+   버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해 같은 방식으로 올린다.
 
 중복 발송 방지: law_versions.posted_at 이 NULL 인 건만 대상이고, 발송 직전에
 `UPDATE … WHERE posted_at IS NULL RETURNING` 으로 선점한다 —
@@ -15,6 +16,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -122,6 +124,9 @@ async def telegram_digest(
             if not posted:
                 result.failed += 1
 
+        if settings.auto_post_mode != "off":
+            result.notes.extend(await auto_post(session, telegram, settings, day, social))
+
         candidates = await load_items(session, day=day, unposted_only=True)
         if settings.telegram_admin_chat_id is None:
             result.notes.append("TELEGRAM_ADMIN_CHAT_ID 미설정 → 선별 DM 생략")
@@ -133,6 +138,42 @@ async def telegram_digest(
                 result.failed += 1
         await session.commit()
         return result
+
+
+def pick_auto(items: list[PostItem], mode: str, limit: int) -> list[PostItem]:
+    """자동 게시 대상 — 법률 먼저, laws 모드는 법률만, 상한까지."""
+    laws = [i for i in items if i.law_type == "법률"]
+    rest = [] if mode == "laws" else [i for i in items if i.law_type != "법률"]
+    return (laws + rest)[:limit]
+
+
+async def auto_post(
+    session: AsyncSession,
+    telegram: Telegram,
+    settings: Settings,
+    day: date,
+    social: list[SocialPoster],
+) -> list[str]:
+    """오늘 시행분을 한 건씩 채널 + SNS 에 올린다. 돌려주는 값은 보고용 메모."""
+    candidates = await load_items(session, day=day, unposted_only=True)
+    targets = pick_auto(candidates, settings.auto_post_mode, settings.auto_post_limit)
+    posted = failed = 0
+    per_channel: dict[str, int] = {}
+    for n, item in enumerate(targets):
+        if n:
+            await asyncio.sleep(settings.auto_post_interval)
+        outcome = await publish(session, telegram, settings, item.version_id, social=social)
+        if outcome.status == "posted":
+            posted += 1
+            for name, ok in outcome.channels.items():
+                per_channel[name] = per_channel.get(name, 0) + int(ok)
+        elif outcome.status == "failed":
+            failed += 1
+    parts = [f"자동 게시 {posted}건 (대상 {len(targets)}/{len(candidates)}건)"]
+    parts += [f"{LABELS.get(k, k)} {v}건" for k, v in per_channel.items()]
+    if failed:
+        parts.append(f"텔레그램 실패 {failed}건 → 관리자 DM 으로")
+    return [" · ".join(parts)]
 
 
 @dataclass(slots=True)
