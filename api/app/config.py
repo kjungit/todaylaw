@@ -135,6 +135,16 @@ class Settings(BaseSettings):
     # 배치 결과 보고를 관리자 DM 으로 — all: 매 실행 / problems: 실패·한도 소진 때만 / off
     telegram_ops_report: Literal["all", "problems", "off"] = "all"
 
+    # --- SNS 자동 게시 (.docs/12) — 토큰은 DB(social_tokens)에, 여기엔 발급용 앱 정보만 ---
+    # Meta 앱 대시보드 > Threads 사용 사례 / Instagram API with Instagram Login 의 앱 ID·시크릿.
+    # `python -m app.tools.social_auth threads --login` 이 쓴다. 비워도 게시 자체는 돈다.
+    threads_app_id: str | None = None
+    threads_app_secret: str | None = None
+    instagram_app_id: str | None = None
+    instagram_app_secret: str | None = None
+    # OAuth 가 code 를 돌려보낼 주소. Meta 앱에 등록한 값과 글자까지 같아야 한다.
+    social_oauth_redirect: str = "https://todaylaw.site/"
+
     # 공개 사이트 주소 — 메시지 링크와 캡처 이미지 URL 에 쓴다(텔레그램이 직접 가져간다).
     site_url: str = Field(
         "http://localhost:3000",

@@ -58,11 +58,11 @@ async def webhook(
     except ValueError:
         raise HTTPException(400, "bad callback data") from None
 
-    status = await publish(session, telegram, settings, version_id)
-    await telegram.answer_callback(callback["id"], _ANSWER[status])
+    result = await publish(session, telegram, settings, version_id)
+    await telegram.answer_callback(callback["id"], result.answer(_ANSWER[result.status]))
 
     message = callback.get("message") or {}
-    if status in ("posted", "already_posted") and message.get("message_id"):
+    if result.status in ("posted", "already_posted") and message.get("message_id"):
         keyboard = mark_posted(message.get("reply_markup"), data)
         await telegram.edit_reply_markup(message["chat"]["id"], message["message_id"], keyboard)
-    return {"status": status}
+    return {"status": result.status, **{k: str(v) for k, v in result.channels.items()}}
