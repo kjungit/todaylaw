@@ -14,7 +14,7 @@
   --bg: 255 255 255;
   --surface: 255 255 255;
   --surface-sunken: 247 249 249;
-  --border: 239 243 244;
+  --border: 223 229 232;
   --text: 15 20 25;
   --text-muted: 83 100 113;
   --avatar: 239 243 244;
@@ -51,7 +51,7 @@
     --bg: 0 0 0;
     --surface: 0 0 0;
     --surface-sunken: 22 24 28;
-    --border: 47 51 54;
+    --border: 62 67 72;
     --text: 231 233 234;
     --text-muted: 139 152 165;
     --avatar: 32 35 39;
@@ -81,7 +81,7 @@
   --bg: 0 0 0;
   --surface: 0 0 0;
   --surface-sunken: 22 24 28;
-  --border: 47 51 54;
+  --border: 62 67 72;
   --text: 231 233 234;
   --text-muted: 139 152 165;
   --avatar: 32 35 39;
@@ -170,4 +170,12 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* 피드 카드 보기 — 컬럼을 넓혀 카드를 2~3열로 깐다 (lib/feed-view.ts 가 html 에 data-feed-view 를 둔다) */
+html[data-feed-view="card"] .app-shell {
+  max-width: 1440px;
+}
+html[data-feed-view="card"] .feed-main {
+  max-width: 860px;
 }

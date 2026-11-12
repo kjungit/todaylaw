@@ -228,6 +228,16 @@ async def test_reaction_requires_auth(client):
     assert resp.status_code == 401
 
 
+async def test_reaction_rejects_unknown_target(client):
+    # 없는 대상에 반응을 받으면 쓰레기 행·집계가 남는다
+    resp = await client.post(
+        "/api/reactions",
+        json={"target_type": "law", "target_id": "NOPE", "reaction": 1},
+        headers={"X-Dev-User": "tester"},
+    )
+    assert resp.status_code == 404
+
+
 async def test_reaction_one_vote_per_user(client):
     payload = {"target_type": "law", "target_id": "901766", "reaction": 1}
     headers = {"X-Dev-User": "tester"}

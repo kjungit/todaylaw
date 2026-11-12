@@ -9,24 +9,32 @@ import { cn } from "@/lib/utils";
 export function StickyBar({
   left,
   right,
+  tools,
   top = 52,
   className,
 }: {
   left: React.ReactNode;
   right?: React.ReactNode;
+  /** 오른쪽 끝의 버튼류 (카드/리스트 전환 등) */
+  tools?: React.ReactNode;
   top?: 0 | 52 | 100;
   className?: string;
 }) {
   return (
     <div
       className={cn(
-        "sticky z-10 flex items-baseline justify-between gap-3 border-b border-border bg-bg/90 px-4 py-2.5 backdrop-blur",
+        "sticky z-10 flex items-center justify-between gap-3 border-b border-border bg-bg/90 px-4 py-2 backdrop-blur",
         top === 0 ? "top-0" : top === 52 ? "top-[52px]" : "top-[100px]",
         className,
       )}
     >
       <span className="min-w-0">{left}</span>
-      {right && <span className="shrink-0 text-[13px] text-muted">{right}</span>}
+      {(right || tools) && (
+        <span className="flex shrink-0 items-center gap-2.5 text-[13px] text-muted">
+          {right}
+          {tools}
+        </span>
+      )}
     </div>
   );
 }
