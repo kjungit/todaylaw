@@ -237,7 +237,7 @@ async def test_publish_posts_image_to_every_channel_with_right_format(synced, se
         select(LawVersion.id).where(LawVersion.law_id == "901766", LawVersion.effective_date == DAY)
     )
     result = await publish(synced, telegram, settings, version_id, social=[threads, instagram])
-    assert result.status == "posted" and result.channels == {"threads": True, "instagram": True}
+    assert result.status == "posted" and result.social == {"threads": True, "instagram": True}
     assert threads.sent[0]["image_url"].endswith("/api/capture?type=law&id=901766")
     assert instagram.sent[0]["image_url"].endswith("/api/capture?type=law&id=901766&format=jpg")
     assert "<b>" not in instagram.sent[0]["text"]
@@ -263,7 +263,7 @@ async def test_publish_reports_social_failure_per_channel(synced, settings):
         synced, telegram, settings, version_id,
         social=[StubSocial("threads", fail=True), StubSocial("instagram", text_posts=False)],
     )
-    assert result.status == "posted" and result.channels == {"threads": False, "instagram": True}
+    assert result.status == "posted" and result.social == {"threads": False, "instagram": True}
     assert result.answer("ok") == "ok · 스레드 ❌ · 인스타 ✅"
 
 
@@ -289,6 +289,7 @@ def test_pick_auto_laws_first_then_cap():
 
 async def test_auto_post_sends_every_item_separately(synced, settings, monkeypatch):
     monkeypatch.setattr(settings, "auto_post_mode", "all")
+    monkeypatch.setattr(settings, "auto_post_channels", "telegram,threads")
     telegram = StubTelegram()
     threads = StubSocial("threads")
     result = await telegram_digest(synced, telegram, settings, DAY, social=[threads])

@@ -13,6 +13,7 @@ from app.cache import PageCacheMiddleware
 from app.config import get_settings
 from app.redact import install_log_redaction
 from app.routers import (
+    admin,
     auth,
     bills,
     calendar,
@@ -72,6 +73,7 @@ for router in (
     views.router,
     health.router,
     telegram.router,
+    admin.router,
 ):
     app.include_router(router)
 

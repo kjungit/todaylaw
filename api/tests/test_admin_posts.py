@@ -1,0 +1,191 @@
+"""관리자 페이지 API (/api/admin/posts) — 채널별 선별 게시."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+
+from app.auth import upsert_user
+from app.config import get_settings
+from app.db import get_session
+from app.ingest.fixture import FixtureLawClient
+from app.ingest.jobs import law_sync
+from app.main import app
+from app.models import LawVersion, SocialPost
+from app.notify.digest import telegram_digest
+from app.notify.social import StubSocial, load_posters, save_token
+from app.notify.telegram import StubTelegram, telegram_dependency
+
+DAY = date(2026, 9, 21)
+LAW = "901766"
+
+
+@pytest_asyncio.fixture
+async def synced(session, fixtures_dir):
+    await law_sync(session, FixtureLawClient(fixtures_dir), ["20260901~20260930"])
+    return session
+
+
+@pytest_asyncio.fixture
+async def client(synced, monkeypatch):
+    admin = await upsert_user(synced, "dev", "boss", "boss")
+    await synced.commit()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "admin_user_ids", f" {admin.id} ")
+    monkeypatch.setattr(settings, "site_url", "https://todaylaw.kr")
+    monkeypatch.setattr(settings, "auto_post_mode", "off")
+    telegram = StubTelegram()
+    threads = StubSocial("threads")
+
+    async def _session():
+        yield synced
+
+    async def _posters(_session):
+        return [threads]
+
+    monkeypatch.setattr("app.notify.digest.load_posters", _posters)
+    monkeypatch.setattr("app.routers.admin.load_posters", _posters)
+    app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[telegram_dependency] = lambda: telegram
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c, telegram, threads, synced
+    app.dependency_overrides.clear()
+
+
+def _as(user: str) -> dict[str, str]:
+    return {"X-Dev-User": user}
+
+
+async def _vid(session, law_id: str = LAW) -> int:
+    return await session.scalar(
+        select(LawVersion.id).where(LawVersion.law_id == law_id, LawVersion.effective_date == DAY)
+    )
+
+
+async def test_only_admin_can_enter(client):
+    c, *_ = client
+    assert (await c.get("/api/admin/posts")).status_code == 401
+    assert (await c.get("/api/admin/posts", headers=_as("someone"))).status_code == 403
+    assert (await c.get("/api/admin/posts", headers=_as("boss"))).status_code == 200
+
+
+async def test_me_tells_whether_admin(client):
+    c, *_ = client
+    assert (await c.get("/api/auth/me", headers=_as("boss"))).json()["is_admin"] is True
+    assert (await c.get("/api/auth/me", headers=_as("someone"))).json()["is_admin"] is False
+
+
+async def test_list_shows_items_channels_and_default_caption(client):
+    c, *_ = client
+    body = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
+    assert body["day"] == DAY.isoformat()
+    assert [ch["name"] for ch in body["channels"]] == ["telegram", "threads"]
+    assert len(body["items"]) == 3
+    item = next(i for i in body["items"] if i["law_id"] == LAW)
+    assert item["law_type"] == "법률" and item["posted"] == {}
+    assert item["image_url"] == "https://todaylaw.kr/api/capture?type=law&id=901766"
+    assert "https://todaylaw.kr/law/901766" in item["caption"]
+    assert item["caption"].endswith("#오늘의법 #법령 #시행")
+
+
+async def test_publish_per_channel_with_custom_caption(client):
+    c, telegram, threads, session = client
+    vid = await _vid(session)
+
+    first = await c.post(
+        f"/api/admin/posts/{vid}/publish",
+        headers=_as("boss"),
+        json={"channels": ["threads"], "caption": "내가 고친 문구 <b>"},
+    )
+    assert first.status_code == 200
+    body = first.json()
+    assert body["status"] == "posted" and body["channels"] == {"threads": True}
+    assert list(body["posted"]) == ["threads"]
+    assert threads.sent[-1]["text"] == "내가 고친 문구 <b>"
+    assert telegram.sent == [], "고른 채널에만 나간다"
+
+    # 텔레그램은 나중에 따로 — 캡션은 HTML 이스케이프
+    second = await c.post(
+        f"/api/admin/posts/{vid}/publish",
+        headers=_as("boss"),
+        json={"channels": ["telegram", "threads"], "caption": "내가 고친 문구 <b>"},
+    )
+    body = second.json()
+    assert body["status"] == "posted"
+    assert body["channels"] == {"telegram": True} and body["already"] == ["threads"]
+    assert sorted(body["posted"]) == ["telegram", "threads"]
+    assert telegram.sent[-1]["caption"] == "내가 고친 문구 &lt;b&gt;"
+    assert len(threads.sent) == 1, "이미 나간 채널엔 다시 안 올린다"
+
+    third = await c.post(
+        f"/api/admin/posts/{vid}/publish", headers=_as("boss"), json={"channels": ["telegram"]}
+    )
+    assert third.json()["status"] == "already_posted"
+
+    version = await session.get(LawVersion, vid)
+    await session.refresh(version)
+    assert version.posted_at is not None and version.is_featured
+
+    listed = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
+    item = next(i for i in listed["items"] if i["law_id"] == LAW)
+    assert sorted(item["posted"]) == ["telegram", "threads"]
+
+
+async def test_failed_social_post_can_be_retried(client):
+    c, telegram, threads, session = client
+    vid = await _vid(session)
+    threads.fail = True
+    body = (
+        await c.post(
+            f"/api/admin/posts/{vid}/publish", headers=_as("boss"), json={"channels": ["threads"]}
+        )
+    ).json()
+    assert body["status"] == "failed" and body["channels"] == {"threads": False}
+    assert body["posted"] == {}
+    rows = await session.scalar(select(SocialPost.id).where(SocialPost.version_id == vid))
+    assert rows is None, "실패하면 선점을 풀어 다시 올릴 수 있어야 한다"
+
+    threads.fail = False
+    body = (
+        await c.post(
+            f"/api/admin/posts/{vid}/publish", headers=_as("boss"), json={"channels": ["threads"]}
+        )
+    ).json()
+    assert body["status"] == "posted"
+
+
+async def test_unknown_channel_and_missing_item(client):
+    c, *_ = client
+    res = await c.post("/api/admin/posts/1/publish", headers=_as("boss"), json={"channels": ["x"]})
+    assert res.status_code == 422
+    res = await c.post(
+        "/api/admin/posts/999999999/publish", headers=_as("boss"), json={"channels": ["telegram"]}
+    )
+    assert res.status_code == 404
+
+
+async def test_auto_post_goes_to_telegram_only_by_default(synced, monkeypatch):
+    """SNS 는 관리자 페이지에서 골라 올리는 게 기본 — 아침 자동 게시는 텔레그램만."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "site_url", "https://todaylaw.kr")
+    monkeypatch.setattr(settings, "auto_post_mode", "all")
+    monkeypatch.setattr(settings, "auto_post_interval", 0)
+    monkeypatch.setattr(settings, "telegram_admin_chat_id", 4242)
+    telegram = StubTelegram()
+    threads = StubSocial("threads")
+    result = await telegram_digest(synced, telegram, settings, DAY, social=[threads])
+    assert len([m for m in telegram.sent if m["method"] == "sendPhoto"]) == 3
+    assert [m["kind"] for m in threads.sent] == ["text"], "아침 요약 글만, 카드는 안 올린다"
+    assert "자동 게시 3건 (대상 3/3건)" in result.notes
+    # 자동으로 나간 텔레그램도 채널별 기록에 남아 관리자 페이지에 ✅ 로 보인다
+    channels = (await synced.execute(select(SocialPost.channel))).scalars().all()
+    assert channels == ["telegram"] * 3
+
+
+async def test_load_posters_is_patchable(session):
+    """픽스처가 load_posters 를 바꿔치기하므로 실제 함수도 계약을 지키는지 한 번 확인."""
+    await save_token(session, "threads", "u1", "t1", None)
+    assert [p.name for p in await load_posters(session)] == ["threads"]

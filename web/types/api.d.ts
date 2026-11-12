@@ -83,7 +83,14 @@ export interface paths {
         get: operations["me_api_auth_me_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Withdraw
+         * @description 탈퇴 — 계정과 반응 기록을 지체 없이 삭제하고 좋아요·싫어요 수를 다시 센다.
+         *
+         *     개인정보 처리방침 3절의 약속이다. 반응은 FK ON DELETE CASCADE 로 함께 지워지고,
+         *     비정규화 집계(reaction_counts)는 대상별로 재계산해야 숫자가 맞는다.
+         */
+        delete: operations["withdraw_api_auth_me_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -606,6 +613,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Posts
+         * @description 그날 시행분 전부 + 채널별 게시 상태. 기본은 오늘.
+         */
+        get: operations["list_posts_api_admin_posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/posts/{version_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Post */
+        post: operations["publish_post_api_admin_posts__version_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -679,6 +723,57 @@ export interface components {
             prompt_version: string;
             /** Summary */
             summary: string;
+        };
+        /** AdminChannel */
+        AdminChannel: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+        };
+        /** AdminPostItem */
+        AdminPostItem: {
+            /** Version Id */
+            version_id: number;
+            /** Law Id */
+            law_id: string;
+            /** Official Name */
+            official_name: string;
+            /** Law Type */
+            law_type: string | null;
+            /** Dept Name */
+            dept_name: string | null;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /** Easy Name */
+            easy_name: string | null;
+            /** One Liner */
+            one_liner: string | null;
+            /** Url */
+            url: string;
+            /** Image Url */
+            image_url: string;
+            /** Caption */
+            caption: string;
+            /** Posted */
+            posted: {
+                [key: string]: string;
+            };
+        };
+        /** AdminPostsOut */
+        AdminPostsOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Channels */
+            channels: components["schemas"]["AdminChannel"][];
+            /** Items */
+            items: components["schemas"]["AdminPostItem"][];
         };
         /** BillCounts */
         BillCounts: {
@@ -1143,6 +1238,11 @@ export interface components {
             provider: string;
             /** Nickname */
             nickname: string | null;
+            /**
+             * Is Admin
+             * @default false
+             */
+            is_admin: boolean;
         };
         /**
          * MyReactionOut
@@ -1202,6 +1302,28 @@ export interface components {
             party?: string | null;
             /** Is Primary */
             is_primary: boolean;
+        };
+        /** PublishIn */
+        PublishIn: {
+            /** Channels */
+            channels: string[];
+            /** Caption */
+            caption?: string | null;
+        };
+        /** PublishOut */
+        PublishOut: {
+            /** Status */
+            status: string;
+            /** Channels */
+            channels: {
+                [key: string]: boolean;
+            };
+            /** Already */
+            already: string[];
+            /** Posted */
+            posted: {
+                [key: string]: string;
+            };
         };
         /** ReactionCounts */
         ReactionCounts: {
@@ -1598,6 +1720,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MeOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_api_auth_me_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2394,6 +2546,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncHealth"];
+                };
+            };
+        };
+    };
+    list_posts_api_admin_posts_get: {
+        parameters: {
+            query?: {
+                day?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPostsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_post_api_admin_posts__version_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

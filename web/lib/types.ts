@@ -44,6 +44,10 @@ export type ChangeInfo = S["ChangeInfo"];
 export type BillLead = S["BillLead"];
 export type UpcomingDay = S["UpcomingDay"];
 export type SitemapOut = S["SitemapOut"];
+export type MeOut = S["MeOut"];
+export type AdminPostsOut = S["AdminPostsOut"];
+export type AdminPostItem = S["AdminPostItem"];
+export type AdminPublishOut = S["PublishOut"];
 
 export type AnyItem = LawItem | BillItem;
 
