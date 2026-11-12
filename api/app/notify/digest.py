@@ -4,31 +4,41 @@
 
 1. 채널에 '오늘 시행' 요약 1건 (법률 위주 10건 + 전체 보기 링크). 0건이면 보내지 않는다.
    스레드가 연결돼 있으면 같은 요약(짧은 판)을 글로 올린다 (인스타는 이미지 없는 글이 안 된다).
-2. AUTO_POST_MODE 가 all/laws 면 오늘 시행분을 한 건씩 자동 게시 — 채널 + 연결된 SNS 에
-   캡처 이미지와 캡션(법률 먼저, 건 사이 AUTO_POST_INTERVAL 초). 하루 AUTO_POST_LIMIT 건까지.
+2. AUTO_POST_MODE 가 all/laws 면 오늘 시행분을 한 건씩 자동 게시 — AUTO_POST_CHANNELS 에 적힌
+   채널(기본 텔레그램만)에 캡처 이미지와 캡션(법률 먼저, 건 사이 AUTO_POST_INTERVAL 초).
 3. 남은 것(laws 모드의 시행령·규칙, 상한 초과분, 실패분)은 관리자 DM 에 '발송' 버튼으로.
-   버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해 같은 방식으로 올린다.
+   버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해 텔레그램 + 연결된 SNS 에 올린다.
+4. SNS 는 관리자 페이지(/admin/posts, routers/admin.py)에서 내용을 보고 채널별로 골라 올린다.
 
-중복 발송 방지: law_versions.posted_at 이 NULL 인 건만 대상이고, 발송 직전에
-`UPDATE … WHERE posted_at IS NULL RETURNING` 으로 선점한다 —
-배치 재실행이나 버튼 중복 탭에도 한 번만 나간다.
+중복 발송 방지: 채널마다 social_posts (version_id, channel) 행을 발송 직전에 INSERT 해 선점한다 —
+배치 재실행·버튼 중복 탭·동시 클릭에도 한 번만 나간다. 실패하면 행을 지워 다시 올릴 수 있다.
+law_versions.posted_at 은 텔레그램 발송 시각을 비추는 열(선별 DM 목록은 이게 NULL 인 건만).
 """
 
 from __future__ import annotations
 
 import asyncio
+import html
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
+from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import today_kst
 from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
-from app.models import AISummary, Law, LawVersion
+from app.models import AISummary, Law, LawVersion, SocialPost
 from app.models.enums import ItemType
-from app.notify.social import LABELS, SocialPoster, load_posters, refresh_expiring_tokens
+from app.notify.social import (
+    LABELS,
+    SPECS,
+    SocialPoster,
+    load_posters,
+    refresh_expiring_tokens,
+)
 from app.notify.telegram import (
     PostItem,
     Telegram,
@@ -40,6 +50,8 @@ from app.notify.telegram import (
     post_caption,
     social_caption,
 )
+
+TELEGRAM = "telegram"
 
 
 async def load_items(
@@ -157,15 +169,18 @@ async def auto_post(
     """오늘 시행분을 한 건씩 채널 + SNS 에 올린다. 돌려주는 값은 보고용 메모."""
     candidates = await load_items(session, day=day, unposted_only=True)
     targets = pick_auto(candidates, settings.auto_post_mode, settings.auto_post_limit)
+    channels = set(settings.auto_post_channel_list)
     posted = failed = 0
     per_channel: dict[str, int] = {}
     for n, item in enumerate(targets):
         if n:
             await asyncio.sleep(settings.auto_post_interval)
-        outcome = await publish(session, telegram, settings, item.version_id, social=social)
+        outcome = await publish(
+            session, telegram, settings, item.version_id, social=social, channels=channels
+        )
         if outcome.status == "posted":
             posted += 1
-            for name, ok in outcome.channels.items():
+            for name, ok in outcome.social.items():
                 per_channel[name] = per_channel.get(name, 0) + int(ok)
         elif outcome.status == "failed":
             failed += 1
@@ -178,15 +193,84 @@ async def auto_post(
 
 @dataclass(slots=True)
 class PublishResult:
-    """status: posted / already_posted / not_found / failed. channels: SNS 별 성공 여부."""
+    """status: posted / already_posted / not_found / failed.
+
+    channels: 이번에 시도한 채널별 성공 여부(텔레그램 포함). already: 이미 나가 있어 건너뛴 채널.
+    """
 
     status: str
     channels: dict[str, bool] = field(default_factory=dict)
+    already: list[str] = field(default_factory=list)
+
+    @property
+    def social(self) -> dict[str, bool]:
+        """SNS 채널만 — 텔레그램 결과는 status 가 말한다."""
+        return {k: v for k, v in self.channels.items() if k != TELEGRAM}
 
     def answer(self, base: str) -> str:
-        """버튼 알림 문구 — 채널 결과를 뒤에 붙인다 (예: '… · 스레드 ✅ · 인스타 ❌')."""
-        parts = [f"{LABELS.get(k, k)} {'✅' if ok else '❌'}" for k, ok in self.channels.items()]
+        """버튼 알림 문구 — SNS 결과를 뒤에 붙인다 (예: '… · 스레드 ✅ · 인스타 ❌')."""
+        parts = [f"{LABELS.get(k, k)} {'✅' if ok else '❌'}" for k, ok in self.social.items()]
         return " · ".join([base, *parts])
+
+
+async def _claim(session: AsyncSession, version_id: int, channel: str) -> bool:
+    """(버전, 채널) 행을 먼저 넣어 선점한다. 이미 있으면 False — 동시 클릭·재실행에도 한 번만."""
+    claimed = await session.scalar(
+        pg_insert(SocialPost)
+        .values(version_id=version_id, channel=channel)
+        .on_conflict_do_nothing(constraint="uq_social_post")
+        .returning(SocialPost.id)
+    )
+    if claimed is not None and channel == TELEGRAM:
+        await session.execute(
+            update(LawVersion)
+            .where(LawVersion.id == version_id)
+            .values(is_featured=True, featured_at=func.now(), posted_at=func.now())
+        )
+    await session.commit()  # 선점을 먼저 확정한다
+    return claimed is not None
+
+
+async def _release(session: AsyncSession, version_id: int, channel: str) -> None:
+    """발송 실패 → 선점을 풀어 다시 올릴 수 있게 한다 (선별 기록 is_featured 는 남긴다)."""
+    await session.execute(
+        delete(SocialPost).where(
+            SocialPost.version_id == version_id, SocialPost.channel == channel
+        )
+    )
+    if channel == TELEGRAM:
+        await session.execute(
+            update(LawVersion).where(LawVersion.id == version_id).values(posted_at=None)
+        )
+    await session.commit()
+
+
+async def _record(session: AsyncSession, version_id: int, channel: str, post_id: Any) -> None:
+    if post_id is None:
+        return
+    await session.execute(
+        update(SocialPost)
+        .where(SocialPost.version_id == version_id, SocialPost.channel == channel)
+        .values(post_id=str(post_id)[:100])
+    )
+    await session.commit()
+
+
+async def posted_channels(
+    session: AsyncSession, version_ids: list[int]
+) -> dict[int, dict[str, datetime]]:
+    """버전별 {채널: 게시 시각}. 관리자 페이지가 ✅ 표시에 쓴다."""
+    if not version_ids:
+        return {}
+    rows = await session.execute(
+        select(SocialPost.version_id, SocialPost.channel, SocialPost.posted_at).where(
+            SocialPost.version_id.in_(version_ids)
+        )
+    )
+    result: dict[int, dict[str, datetime]] = {}
+    for version_id, channel, posted_at in rows:
+        result.setdefault(version_id, {})[channel] = posted_at
+    return result
 
 
 async def publish(
@@ -195,45 +279,69 @@ async def publish(
     settings: Settings,
     version_id: int,
     social: list[SocialPoster] | None = None,
+    channels: set[str] | None = None,
+    caption: str | None = None,
 ) -> PublishResult:
-    """관리자가 고른 한 건을 채널(+SNS)에 올린다.
+    """한 건을 고른 채널에 올린다. 채널마다 따로 선점·기록하므로 나중에 다른 채널만 더 올릴 수 있다.
 
+    channels 가 None 이면 텔레그램 + 연결된 SNS 전부(DM 버튼). caption 은 관리자가 고쳐 쓴 문구 —
+    없으면 기본 캡션(텔레그램은 HTML, SNS 는 해시태그 포함 평문).
     텔레그램이 먼저다 — 실패하면 선점을 풀고 SNS 는 시도하지 않는다(다시 누르면 전부 다시).
-    텔레그램이 나간 뒤 SNS 가 실패하면 그 채널만 ❌ 로 알리고 끝낸다(재시도하면 텔레그램이 중복).
+    SNS 가 실패하면 그 채널 선점만 풀어 관리자 페이지에서 다시 올릴 수 있게 한다.
     """
-    claimed = await session.scalar(
-        update(LawVersion)
-        .where(LawVersion.id == version_id, LawVersion.posted_at.is_(None))
-        .values(is_featured=True, featured_at=func.now(), posted_at=func.now())
-        .returning(LawVersion.id)
-    )
-    if claimed is None:
-        exists = await session.scalar(select(LawVersion.id).where(LawVersion.id == version_id))
-        await session.rollback()
-        return PublishResult("already_posted" if exists else "not_found")
-    await session.commit()  # 선점을 먼저 확정한다 — 동시 탭이 와도 한 번만 나간다
-
-    items = await load_items(session, version_id=version_id)
-    item = items[0]
-    today = today_kst()
-    sent = await telegram.send_photo(
-        settings.telegram_channel_id,
-        item_capture_url(settings.site_url, item),
-        post_caption(item, today, settings.site_url),
-    )
-    if sent is None:
-        # 발송 실패 → 선점을 풀어 다시 누를 수 있게 한다 (선별 기록 is_featured 는 남긴다)
-        await session.execute(
-            update(LawVersion).where(LawVersion.id == version_id).values(posted_at=None)
-        )
-        await session.commit()
-        return PublishResult("failed")
-
     if social is None:
         social = await load_posters(session)
-    caption = social_caption(item, today, settings.site_url)
-    channels: dict[str, bool] = {}
-    for poster in social:
+    posters = {poster.name: poster for poster in social}
+    if channels is None:
+        channels = {TELEGRAM, *posters}
+
+    items = await load_items(session, version_id=version_id)
+    if not items:
+        return PublishResult("not_found")
+    item = items[0]
+    today = today_kst()
+
+    done = await posted_channels(session, [version_id])
+    already = [c for c in (TELEGRAM, *SPECS) if c in channels and c in done.get(version_id, {})]
+    todo = [c for c in (TELEGRAM, *SPECS) if c in channels and c not in already]
+    if not todo:
+        return PublishResult("already_posted", already=already)
+
+    result = PublishResult("posted", already=already)
+    if TELEGRAM in todo:
+        if not await _claim(session, version_id, TELEGRAM):
+            return PublishResult("already_posted", already=[*already, TELEGRAM])
+        text = html.escape(caption, quote=False) if caption else None
+        sent = await telegram.send_photo(
+            settings.telegram_channel_id,
+            item_capture_url(settings.site_url, item),
+            text or post_caption(item, today, settings.site_url),
+        )
+        if sent is None:
+            await _release(session, version_id, TELEGRAM)
+            return PublishResult("failed", {TELEGRAM: False}, already)
+        await _record(session, version_id, TELEGRAM, (sent.get("result") or {}).get("message_id"))
+        result.channels[TELEGRAM] = True
+
+    text = caption or social_caption(item, today, settings.site_url)
+    for name in todo:
+        if name == TELEGRAM:
+            continue
+        poster = posters.get(name)
+        if poster is None:
+            result.channels[name] = False  # 토큰이 없는 채널 — 관리자 페이지엔 애초에 안 보인다
+            continue
+        if not await _claim(session, version_id, name):
+            result.already.append(name)
+            continue
         image = item_capture_url(settings.site_url, item, poster.image_format)
-        channels[poster.name] = await poster.post_image(image, caption) is not None
-    return PublishResult("posted", channels)
+        post_id = await poster.post_image(image, text)
+        if post_id is None:
+            await _release(session, version_id, name)
+        else:
+            await _record(session, version_id, name, post_id)
+        result.channels[name] = post_id is not None
+
+    if result.channels and not any(result.channels.values()):
+        result.status = "failed"
+    return result

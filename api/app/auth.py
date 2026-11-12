@@ -95,3 +95,19 @@ async def current_user(
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def is_admin(user: User, settings: Settings | None = None) -> bool:
+    """ADMIN_USER_IDS 에 적힌 계정만 관리자다 (config 참고)."""
+    settings = settings or get_settings()
+    return str(user.id).lower() in settings.admin_user_id_set
+
+
+async def admin_user(user: CurrentUser) -> User:
+    """관리자 페이지 의존성 — 로그인은 됐지만 관리자가 아니면 403."""
+    if not is_admin(user):
+        raise HTTPException(403, "관리자만 쓸 수 있어요.")
+    return user
+
+
+AdminUser = Annotated[User, Depends(admin_user)]

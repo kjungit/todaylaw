@@ -140,6 +140,14 @@ class Settings(BaseSettings):
     auto_post_mode: Literal["all", "laws", "off"] = "all"
     auto_post_limit: int = 60  # 하루 상한 (인스타 API 한도 100/일, 법률 먼저 채운다)
     auto_post_interval: float = 5.0  # 건 사이 간격(초) — 텔레그램 채널 분당 20건 한도
+    # 자동 게시가 나가는 채널(쉼표). SNS 는 관리자 페이지(/admin/posts)에서 골라 올리는 게 기본.
+    #   telegram / telegram,threads / telegram,threads,instagram
+    auto_post_channels: str = "telegram"
+
+    # --- 관리자 페이지 (/admin/posts) ---
+    # 들어갈 수 있는 사용자 id(users.id, 쉼표). 비우면 아무도 못 들어간다.
+    # 찾기: `uv run python -m app.tools.admin_users` (닉네임·로그인 수단과 함께 찍힌다).
+    admin_user_ids: str = ""
 
     # --- SNS 자동 게시 (.docs/12) — 토큰은 DB(social_tokens)에, 여기엔 발급용 앱 정보만 ---
     # Meta 앱 대시보드 > Threads 사용 사례 / Instagram API with Instagram Login 의 앱 ID·시크릿.
@@ -179,6 +187,14 @@ class Settings(BaseSettings):
     @property
     def reactions_on(self) -> bool:
         return self.reactions_enabled if self.reactions_enabled is not None else not self.is_prod
+
+    @property
+    def auto_post_channel_list(self) -> list[str]:
+        return [c.strip() for c in self.auto_post_channels.split(",") if c.strip()]
+
+    @property
+    def admin_user_id_set(self) -> frozenset[str]:
+        return frozenset(u.strip().lower() for u in self.admin_user_ids.split(",") if u.strip())
 
     @model_validator(mode="after")
     def _reject_dev_defaults_in_prod(self) -> Settings:

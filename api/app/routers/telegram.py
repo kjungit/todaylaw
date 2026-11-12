@@ -65,4 +65,4 @@ async def webhook(
     if result.status in ("posted", "already_posted") and message.get("message_id"):
         keyboard = mark_posted(message.get("reply_markup"), data)
         await telegram.edit_reply_markup(message["chat"]["id"], message["message_id"], keyboard)
-    return {"status": result.status, **{k: str(v) for k, v in result.channels.items()}}
+    return {"status": result.status, **{k: str(v) for k, v in result.social.items()}}
