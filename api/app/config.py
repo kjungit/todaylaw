@@ -135,6 +135,22 @@ class Settings(BaseSettings):
     # 배치 결과 보고를 관리자 DM 으로 — all: 매 실행 / problems: 실패·한도 소진 때만 / off
     telegram_ops_report: Literal["all", "problems", "off"] = "all"
 
+    # 아침 배치가 오늘 시행분을 한 건씩 자동 게시(텔레그램 + 연결된 SNS).
+    #   all: 전건 / laws: 법률만(시행령·규칙은 관리자 DM 선별로) / off: 전부 관리자 선별
+    auto_post_mode: Literal["all", "laws", "off"] = "all"
+    auto_post_limit: int = 60  # 하루 상한 (인스타 API 한도 100/일, 법률 먼저 채운다)
+    auto_post_interval: float = 5.0  # 건 사이 간격(초) — 텔레그램 채널 분당 20건 한도
+
+    # --- SNS 자동 게시 (.docs/12) — 토큰은 DB(social_tokens)에, 여기엔 발급용 앱 정보만 ---
+    # Meta 앱 대시보드 > Threads 사용 사례 / Instagram API with Instagram Login 의 앱 ID·시크릿.
+    # `python -m app.tools.social_auth threads --login` 이 쓴다. 비워도 게시 자체는 돈다.
+    threads_app_id: str | None = None
+    threads_app_secret: str | None = None
+    instagram_app_id: str | None = None
+    instagram_app_secret: str | None = None
+    # OAuth 가 code 를 돌려보낼 주소. Meta 앱에 등록한 값과 글자까지 같아야 한다.
+    social_oauth_redirect: str = "https://todaylaw.site/"
+
     # 공개 사이트 주소 — 메시지 링크와 캡처 이미지 URL 에 쓴다(텔레그램이 직접 가져간다).
     site_url: str = Field(
         "http://localhost:3000",

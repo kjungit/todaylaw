@@ -37,6 +37,7 @@ def settings(monkeypatch):
     monkeypatch.setattr(s, "telegram_admin_chat_id", ADMIN)
     monkeypatch.setattr(s, "telegram_webhook_secret", SECRET)
     monkeypatch.setattr(s, "site_url", "https://todaylaw.kr")
+    monkeypatch.setattr(s, "auto_post_mode", "off")  # 여기선 관리자 선별 흐름을 본다
     return s
 
 
@@ -76,7 +77,7 @@ def test_digest_text_escapes_html_and_links_full_list():
     text = digest_text(DAY, [item], "https://todaylaw.kr")
     assert "A&lt;B&gt; 법" in text
     assert "https://todaylaw.kr/law/000001" in text
-    assert "전체 1건 보기" in text and "https://todaylaw.kr/?date=2026-09-21" in text
+    assert "전체 1건 보기" in text and "https://todaylaw.kr/date/2026-09-21" in text
 
 
 def test_mark_posted_replaces_only_pressed_button():

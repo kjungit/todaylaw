@@ -33,7 +33,9 @@ router = APIRouter(
     prefix="/api/reactions", tags=["reactions"], dependencies=[Depends(_require_enabled)]
 )
 
-_RATE_LIMIT = 30  # 분당
+# 분당. 반응은 1인 1표 토글이라 많이 눌러도 집계가 부풀지 않는다 — 이 한도는 순위 조작이 아니라
+# DB 를 두드리는 스크립트를 끊는 용도라 사람 손으로는 닿지 않을 만큼 둔다 (초당 5번).
+_RATE_LIMIT = 300
 
 
 async def _recount(session: AsyncSession, target_type: ItemType, target_id: str) -> ReactionCounts:
@@ -72,6 +74,13 @@ async def react(session: SessionDep, payload: ReactionIn, user: CurrentUser) -> 
         raise HTTPException(400, "reaction 은 1(좋아요) / -1(싫어요) / 0(취소) 중 하나입니다.")
 
     check_rate_limit(f"react:{user.id}", _RATE_LIMIT)
+
+    # 없는 대상에 반응을 받으면 쓰레기 행과 집계가 남는다 (조회수 API 와 같은 검사)
+    model = Law if payload.target_type == ItemType.law else Bill
+    if await session.get(model, payload.target_id) is None:
+        raise HTTPException(
+            404, f"{payload.target_type.value} 를 찾을 수 없습니다: {payload.target_id}"
+        )
 
     existing = await session.execute(
         select(Reaction).where(
