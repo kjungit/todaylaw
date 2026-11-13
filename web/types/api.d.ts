@@ -792,6 +792,8 @@ export interface components {
             easy_name: string;
             /** One Liner */
             one_liner: string;
+            /** Impact */
+            impact?: string | null;
             /** Model */
             model: string;
             /** Prompt Version */
@@ -806,6 +808,8 @@ export interface components {
             easy_name: string;
             /** One Liner */
             one_liner: string;
+            /** Impact */
+            impact?: string | null;
             /** Model */
             model: string;
             /** Prompt Version */
@@ -841,6 +845,8 @@ export interface components {
             easy_name: string | null;
             /** One Liner */
             one_liner: string | null;
+            /** Impact */
+            impact: string | null;
             /** Url */
             url: string;
             /** Image Url */

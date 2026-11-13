@@ -176,10 +176,27 @@ function Compare(m: ShareModel) {
   );
 }
 
-/** 3 · 해설 */
+/** 카드 3에 넣을 해설 본문 — 7줄 안에 들어갈 만큼. 문장 중간에서 "…"로 끊기는 것보다 문단 단위로 줄이는 게 낫다. */
+const EXPLAIN_MAX = 200;
+
+/**
+ * 3 · 해설 — 해설은 문단(한마디로 · 누구에게 · 배경 · 📖 용어)으로 온다.
+ * 첫 문단(한마디로)은 항상, 둘째 문단(누구에게)은 합쳐서 EXPLAIN_MAX 자 안에 들어갈 때만.
+ */
+export function explainBody(explanation: string | null): string | null {
+  const paragraphs = (explanation ?? "")
+    .split("\n")
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return null;
+  const [first, second] = paragraphs;
+  if (second && first.length + second.length + 1 <= EXPLAIN_MAX) return `${first} ${second}`;
+  return first;
+}
+
 function Explain(m: ShareModel) {
   const headline = m.oneLiner ?? m.title;
-  const body = m.explanation?.replace(/\s+/g, " ") ?? null;
+  const body = explainBody(m.explanation);
   return (
     <Frame page="3 / 4" footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : SOURCE}>
       <Pill size={32} outline>
@@ -188,7 +205,11 @@ function Explain(m: ShareModel) {
       <div style={{ ...clamp(4), fontSize: fit(headline, [[30, 72], [60, 60], [120, 52]]), fontWeight: 700, lineHeight: 1.38, letterSpacing: "-0.03em" }}>
         {glue(headline)}
       </div>
-      {body && <div style={{ ...clamp(6), fontSize: 44, color: C.sub, lineHeight: 1.55 }}>{glue(body)}</div>}
+      {body && (
+        <div style={{ ...clamp(7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
+          {glue(body)}
+        </div>
+      )}
     </Frame>
   );
 }

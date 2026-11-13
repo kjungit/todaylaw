@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
+import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { ViewBeacon } from "@/components/ViewBeacon";
@@ -98,6 +99,11 @@ export default async function LawPage({ params, searchParams }: Props) {
       node: (last) => (
         <ThreadSection label="AI" title="AI 해설" sub="AI 작성" last={last}>
           <div className="flex flex-col gap-2 text-[15px] leading-[1.65]">
+            {ai.impact && (
+              <span className="self-start">
+                <ImpactTag impact={ai.impact} size={12} />
+              </span>
+            )}
             {ai.summary.split("\n").filter(Boolean).map((line, i) => (
               <p key={i}>{line}</p>
             ))}

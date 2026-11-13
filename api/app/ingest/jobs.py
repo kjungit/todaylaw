@@ -467,31 +467,41 @@ async def ai_summary(
     bill_budget: int | None = None,
     bill_since: date | None = None,
     today: date | None = None,
+    resummarize_since: date | None = None,
 ) -> JobResult:
     """신규 항목만 요약하고 캐싱한다. 사용자 요청 시에는 절대 호출되지 않는다.
 
     순서는 `curation.summary_rank` — 오늘 피드 위쪽부터. 예산(budget)은 AI 를 실제로 부른 횟수로,
     무료 한도(Gemini 하루 20건)를 법령 15 + 법안 5 처럼 나눠 쓰기 위한 것이다(None = 제한 없음).
     공급자가 일일 한도 소진을 알리면(`exhausted`) 그 자리에서 멈춘다.
+
+    `resummarize_since`: 프롬프트 버전이 올라가도 이 날짜 이전 시행·발의분은 이전 버전 요약이
+    있으면 다시 만들지 않는다(요약이 아예 없는 것은 만든다). 수천 건 전량 재생성 방지.
     """
     async with run_tracked(session, "ai_summary") as tracker:
         result = tracker.result
-        existing = {
-            (row.target_type, row.target_id)
-            for row in (
-                await session.execute(
-                    select(AISummary.target_type, AISummary.target_id).where(
-                        AISummary.prompt_version == prompt_version
-                    )
-                )
-            )
-        }
+        rows = await session.execute(
+            select(AISummary.target_type, AISummary.target_id, AISummary.prompt_version)
+        )
+        existing: set[tuple[ItemType, str]] = set()  # 현재 버전 요약이 있는 대상
+        any_version: set[tuple[ItemType, str]] = set()  # 어떤 버전이든 요약이 있는 대상
+        for target_type, target_id, version_tag in rows:
+            any_version.add((target_type, target_id))
+            if version_tag == prompt_version:
+                existing.add((target_type, target_id))
+
+        def done(key: tuple[ItemType, str], when: date | None) -> bool:
+            if key in existing:
+                return True
+            if resummarize_since is None or when is None or when >= resummarize_since:
+                return False
+            return key in any_version  # 기준일 이전은 옛 버전이라도 있으면 그대로 둔다
 
         calls = 0
         for version, law in await prioritized_laws(session, today or today_kst()):
             if law_budget is not None and calls >= law_budget:
                 break
-            if (ItemType.law, law.law_id) in existing:
+            if done((ItemType.law, law.law_id), version.effective_date):
                 continue
             ctx = await _law_context(session, version, law)
             if not ctx.has_material:
@@ -511,7 +521,7 @@ async def ai_summary(
         for ctx in await _bill_contexts(session, bill_since):
             if _exhausted(summarizer) or (bill_budget is not None and calls >= bill_budget):
                 break
-            if (ItemType.bill, ctx.target_id) in existing or not ctx.has_material:
+            if done((ItemType.bill, ctx.target_id), ctx.propose_date) or not ctx.has_material:
                 continue
             calls += 1
             result.fetched += 1
@@ -556,6 +566,7 @@ async def _store(
             summary=summary.summary,
             model=summary.model or model,
             prompt_version=summary.prompt_version or prompt_version,
+            impact=summary.impact,
         )
     )
     await session.flush()

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from app.ai.claude import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt, parse_response
+from app.ai.claude import SYSTEM_PROMPT, build_user_prompt, parse_response, to_result
 from app.ai.summarizer import SummaryContext, SummaryResult
 from app.config import Settings, get_settings
 
@@ -181,12 +181,6 @@ class OpenAICompatSummarizer:
             text = self._generate(prompt, label=f"오늘의 법 / {ctx.official_name}")
             data = parse_response(text) if text else None
             if data is not None:
-                return SummaryResult(
-                    easy_name=data["easy_name"].strip(),
-                    one_liner=data["one_liner"].strip(),
-                    summary=data["summary"].strip(),
-                    model=self.model,
-                    prompt_version=PROMPT_VERSION,
-                )
+                return to_result(data, self.model)
         # 재시도까지 실패 — 깨진 요약을 내보내느니 요약 없이 간다.
         return None

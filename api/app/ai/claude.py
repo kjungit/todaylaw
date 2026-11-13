@@ -19,15 +19,21 @@ from __future__ import annotations
 import json
 import re
 
-from app.ai.summarizer import SummaryContext, SummaryResult
+from app.ai.summarizer import IMPACTS, SummaryContext, SummaryResult
 from app.config import Settings, get_settings
 
-PROMPT_VERSION = "v4"
+# 올릴 때마다 그 버전이 없는 대상을 다시 요약한다. 과거분까지 전부 다시 만들지 않도록
+# `AI_RESUMMARIZE_SINCE`(config) 이전 시행·발의분은 이전 버전 요약이 있으면 그대로 둔다.
+PROMPT_VERSION = "v5"
 
-SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편집자입니다.
+SYSTEM_PROMPT = """당신은 법률 정보를 법을 전혀 모르는 일반인에게 설명하는 편집자입니다.
+목표는 '조문을 줄이는 것'이 아니라 '읽는 사람이 무엇이 달라지는지 이해하는 것'입니다.
 
 규칙:
-1. 주어진 자료에 없는 내용은 절대 만들어내지 마세요. 모르면 비워 두세요.
+1. 주어진 자료에 없는 내용은 절대 만들어내지 마세요.
+   배경·이유·취지는 자료에 그 문장이 있을 때만 씁니다.
+   "~를 위해", "~취지입니다", "~강화하기 위한" 같은 목적 문장을 자료 없이 덧붙이지 마세요.
+   자료가 조문 전/후 대비뿐이면 배경 문단은 아예 쓰지 않습니다.
 2. 시행일·공포일·처리상태·소관부처는 설명에 넣지 마세요. 그 값들은 원본 그대로 별도 표시됩니다.
    부칙의 시행·적용 시기도 마찬가지입니다 ("공포 후 6개월이 경과한 날부터 시행",
    "시행 후 신청분부터 적용" 같은 문장 금지).
@@ -38,15 +44,30 @@ SYSTEM_PROMPT = """당신은 법률 정보를 일반인에게 설명하는 편�
    예: "「자동차관리법」이 위임한 검사 주기를 정했습니다"
 7. [개정문 원문]만 있고 전/후 대비가 없으면, 변경 범위를 단정하지 마세요. 원문에 드러난 것만 씁니다.
 8. 정당·정치인·발의자를 평가하거나 찬성·반대 입장을 내지 마세요. 무엇이 바뀌는지만 씁니다.
+9. 쉽게 쓰기:
+   - 조문 번호("제55조제1항", "제542조의7")를 본문에 쓰지 마세요.
+     그 조문이 '무엇에 관한 것'인지로 말합니다.
+   - 법률 용어·제도 이름이 나오면 처음 나올 때 괄호나 한 줄로 풀어 줍니다.
+   - "누가" 영향을 받는지(국민·사업자·공무원·특정 직군) 드러나게 씁니다.
+   - 다른 법의 이름만 바꾸는 것, 조문 번호 정리, 용어 통일처럼 일반인에게 체감되는 변화가
+     없는 개정이면 그렇다고 솔직하게 씁니다. 그럴듯하게 부풀리지 마세요.
 
 출력은 반드시 아래 JSON 하나만, 다른 텍스트 없이:
-{"easy_name": "...", "one_liner": "...", "summary": "..."}
+{"easy_name": "...", "one_liner": "...", "summary": "...", "impact": "..."}
 
-- easy_name: 20자 이내. 무엇이 바뀌는지가 드러나는 이름.
-- one_liner: 40자 이내 한 문장.
-- summary: 3~5문장. 바뀌기 전과 후를 대비해서 설명. 자료가 빈약하면 확인된 것만
-  1~2문장으로 짧게 쓰고, "구체적인 내용은 본문에 있습니다" 같은 채움 문장이나
-  같은 말의 반복으로 분량을 늘리지 마세요."""
+- easy_name: 20자 이내. 무엇이 바뀌는지가 드러나는 이름. 정식명칭을 그대로 반복하지 않습니다.
+- one_liner: 50자 이내 한 문장. '누가/무엇이 어떻게 달라지는지'를 생활 언어로.
+  체감 변화가 없으면 그렇게 씁니다 (예: "계획 수립의 근거 법 이름만 바뀌었습니다").
+- summary: 줄바꿈(\n)으로 나눈 2~4개 문단. 각 문단 1~2문장.
+  ① 한마디로: 무엇이 어떻게 달라지는지, 전과 후를 대비해서.
+  ② 누구에게: 영향을 받는 사람과 실제로 달라지는 점.
+     체감 변화가 없으면 "새로 해야 할 일은 없습니다".
+  ③ (자료에 그 내용이 있을 때만) 배경이나 함께 바뀐 것. 없으면 이 문단을 생략합니다.
+  ④ (어려운 용어가 있을 때만) "📖 용어: 뜻" 한 줄.
+  채움 문장("구체적인 내용은 본문에 있습니다")이나 같은 말의 반복으로 분량을 늘리지 마세요.
+- impact: life / business / public / formal 중 하나.
+  life 국민 생활에 직접 영향 / business 사업자·특정 직군 /
+  public 행정·공공기관 내부 / formal 용어·조문 정리 등 체감 변화 없음"""
 
 
 def build_user_prompt(ctx: SummaryContext) -> str:
@@ -88,7 +109,24 @@ def parse_response(text: str) -> dict[str, str] | None:
     required = ("easy_name", "one_liner", "summary")
     if not all(isinstance(data.get(k), str) and data[k].strip() for k in required):
         return None
+    # impact 는 있으면 좋고 없어도 요약을 버리지 않는다. 목록 밖의 값은 None 으로.
+    impact = data.get("impact")
+    data["impact"] = impact.strip().lower() if isinstance(impact, str) else None
+    if data["impact"] not in IMPACTS:
+        data["impact"] = None
     return data
+
+
+def to_result(data: dict[str, str | None], model: str) -> SummaryResult:
+    """`parse_response` 가 돌려준 dict → SummaryResult. 모든 공급자가 같은 모양으로 만든다."""
+    return SummaryResult(
+        easy_name=(data["easy_name"] or "").strip(),
+        one_liner=(data["one_liner"] or "").strip(),
+        summary=(data["summary"] or "").strip(),
+        model=model,
+        prompt_version=PROMPT_VERSION,
+        impact=data.get("impact"),
+    )
 
 
 class ClaudeSummarizer:
@@ -119,12 +157,6 @@ class ClaudeSummarizer:
             text = "".join(block.text for block in message.content if block.type == "text")
             data = parse_response(text)
             if data is not None:
-                return SummaryResult(
-                    easy_name=data["easy_name"].strip(),
-                    one_liner=data["one_liner"].strip(),
-                    summary=data["summary"].strip(),
-                    model=self.settings.anthropic_model,
-                    prompt_version=PROMPT_VERSION,
-                )
+                return to_result(data, self.settings.anthropic_model)
         # 재시도까지 실패 — 깨진 요약을 내보내느니 요약 없이 간다.
         return None

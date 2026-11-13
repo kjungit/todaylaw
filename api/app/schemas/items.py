@@ -28,6 +28,8 @@ class AIBrief(BaseModel):
 
     easy_name: str
     one_liner: str
+    # 영향도: life 생활 / business 사업자·직군 / public 행정 내부 / formal 형식 정비. 옛 요약은 None
+    impact: str | None = None
     model: str
     prompt_version: str
 

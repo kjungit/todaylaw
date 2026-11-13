@@ -163,6 +163,7 @@ class PostItem:
     effective_date: date
     easy_name: str | None = None
     one_liner: str | None = None
+    impact: str | None = None  # 영향도 (ai.summarizer.IMPACTS). 관리자 "생활 밀접만" 필터용
     # 현행(그 법령의 마지막 버전)이 아니면 링크가 그날 버전을 가리켜야 한다 (?on=)
     is_current: bool = True
 

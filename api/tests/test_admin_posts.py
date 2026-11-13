@@ -86,6 +86,7 @@ async def test_list_shows_items_channels_and_default_caption(client):
     assert len(body["items"]) == 3
     item = next(i for i in body["items"] if i["law_id"] == LAW)
     assert item["law_type"] == "법률" and item["posted"] == {}
+    assert item["impact"] is None  # 스텁 요약엔 영향도가 없다 — 키는 항상 있어야 한다
     assert item["image_url"] == "https://todaylaw.kr/api/capture?type=law&id=901766"
     assert "https://todaylaw.kr/law/901766" in item["caption"]
     assert item["caption"].endswith("#오늘의법 #법령 #시행")
