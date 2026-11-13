@@ -1,15 +1,23 @@
 "use client";
 
 import { Check, ExternalLink, Loader2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { API_BASE } from "@/lib/api";
-import { authHeader, getToken, logout } from "@/lib/auth";
+import { ImpactTag, isCloseToLife } from "@/components/ImpactTag";
+import { adminFetch } from "@/lib/admin";
 import { todayIso } from "@/lib/format";
 import type { AdminPostItem, AdminPostsOut, AdminPublishOut } from "@/lib/types";
 
-type Filter = "laws" | "all";
+import { AdminHeading } from "./AdminShell";
+
+// laws 법률만 · life 생활 밀접(생활·사업자 영향도, 법령 종류 무관) · all 전부
+type Filter = "laws" | "life" | "all";
+
+function matches(filter: Filter, item: AdminPostItem): boolean {
+  if (filter === "all") return true;
+  if (filter === "life") return isCloseToLife(item.impact);
+  return item.law_type === "법률";
+}
 
 const STATUS_TEXT: Record<string, string> = {
   posted: "올렸어요",
@@ -19,46 +27,24 @@ const STATUS_TEXT: Record<string, string> = {
 
 /** 관리자 게시 관리 — 날짜별 시행분을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
 export function AdminPosts() {
-  const router = useRouter();
   const [day, setDay] = useState(todayIso());
   const [data, setData] = useState<AdminPostsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("laws");
 
-  const load = useCallback(
-    async (target: string) => {
-      setData(null);
-      setError(null);
-      try {
-        const res = await fetch(`${API_BASE}/api/admin/posts?day=${target}`, {
-          headers: authHeader(),
-          cache: "no-store",
-        });
-        if (res.status === 401) {
-          logout();
-          router.replace("/login");
-          return;
-        }
-        if (res.status === 403) {
-          setError("관리자 계정으로 로그인해야 볼 수 있어요.");
-          return;
-        }
-        if (!res.ok) throw new Error(String(res.status));
-        setData((await res.json()) as AdminPostsOut);
-      } catch {
-        setError("목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-      }
-    },
-    [router],
-  );
+  const load = useCallback(async (target: string) => {
+    setData(null);
+    setError(null);
+    try {
+      setData(await adminFetch<AdminPostsOut>(`/api/admin/posts?day=${target}`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "목록을 불러오지 못했어요.");
+    }
+  }, []);
 
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
-    }
     void load(day);
-  }, [day, load, router]);
+  }, [day, load]);
 
   // 올린 뒤 그 건의 상태만 바꾼다 — 목록 전체를 다시 받으면 편집 중인 캡션이 날아간다
   function patchItem(versionId: number, posted: AdminPostItem["posted"]) {
@@ -71,13 +57,15 @@ export function AdminPosts() {
 
   const items = data
     ? [...data.items]
-        .filter((i) => filter === "all" || i.law_type === "법률")
+        .filter((i) => matches(filter, i))
         .sort((a, b) => Number(b.law_type === "법률") - Number(a.law_type === "법률"))
     : [];
   const lawCount = data?.items.filter((i) => i.law_type === "법률").length ?? 0;
+  const lifeCount = data?.items.filter((i) => isCloseToLife(i.impact)).length ?? 0;
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-5">
+    <div className="flex flex-col gap-4">
+      <AdminHeading title="게시 관리" description="시행분을 보고 채널별로 골라 올립니다. SNS 버튼은 토큰이 연결된 채널만 보여요" />
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="date"
@@ -93,6 +81,14 @@ export function AdminPosts() {
             className={`h-10 px-3 ${filter === "laws" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
           >
             법률만 {data && <span className="tnum">({lawCount})</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter("life")}
+            title="AI 영향도가 '생활' 또는 '사업자'인 것 — 시행령·규칙 포함"
+            className={`h-10 px-3 ${filter === "life" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
+          >
+            생활 밀접만 {data && <span className="tnum">({lifeCount})</span>}
           </button>
           <button
             type="button"
@@ -117,7 +113,11 @@ export function AdminPosts() {
       )}
       {data && items.length === 0 && (
         <p className="text-[14px] text-muted">
-          {data.items.length === 0 ? "이날 시행되는 법령이 없어요." : "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요."}
+          {data.items.length === 0
+            ? "이날 시행되는 법령이 없어요."
+            : filter === "life"
+              ? "생활·사업자에 영향이 있다고 분류된 요약이 없어요. 영향도는 11월분 이후 요약(v5)에만 붙어요."
+              : "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요."}
         </p>
       )}
 
@@ -156,13 +156,10 @@ function PostCard({
     setBusy(label);
     setNote(null);
     try {
-      const res = await fetch(`${API_BASE}/api/admin/posts/${item.version_id}/publish`, {
+      const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${item.version_id}/publish`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ channels: names, caption: edited ? caption : null }),
       });
-      if (!res.ok) throw new Error(String(res.status));
-      const out = (await res.json()) as AdminPublishOut;
       onPosted(out.posted);
       const failed = Object.entries(out.channels)
         .filter(([, ok]) => !ok)
@@ -172,8 +169,8 @@ function PostCard({
           ? `일부 실패: ${failed.join(", ")} — 다시 눌러 주세요`
           : (STATUS_TEXT[out.status] ?? out.status),
       );
-    } catch {
-      setNote("요청이 실패했어요. 잠시 후 다시 시도해 주세요.");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "요청이 실패했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBusy(null);
     }
@@ -197,6 +194,7 @@ function PostCard({
           <span className={`rounded-md px-1.5 py-0.5 font-semibold ${item.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken"}`}>
             {item.law_type ?? "법령"}
           </span>
+          <ImpactTag impact={item.impact} size={12} />
           {item.dept_name && <span>{item.dept_name}</span>}
           <a href={item.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 hover:underline">
             상세 <ExternalLink className="h-3 w-3" />

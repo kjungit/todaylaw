@@ -8,6 +8,7 @@ API 키는 전부 Optional 이다. 키가 없어도 fixture/stub 모드로 전�
 from __future__ import annotations
 
 import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -105,6 +106,9 @@ class Settings(BaseSettings):
     # 배치 1회에 AI 를 부를 최대 횟수. 비우면 제한 없음(유료). 무료 티어(하루 20건)는 15 + 5.
     ai_law_budget: int | None = None
     ai_bill_budget: int | None = None
+    # 프롬프트 버전을 올렸을 때 다시 요약할 하한(시행일·발의일).
+    # 그 전 것은 옛 버전 요약을 그대로 쓴다. 비우면 전부 다시 만든다(비용 주의). v5 는 11월 1일부터.
+    ai_resummarize_since: date | None = date(2026, 11, 1)
 
     # --- 소셜 / 공유 ---
     kakao_js_key: str | None = None

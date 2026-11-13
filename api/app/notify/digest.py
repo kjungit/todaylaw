@@ -90,6 +90,7 @@ async def load_items(
             effective_date=version.effective_date,
             easy_name=summary.easy_name if summary else None,
             one_liner=summary.one_liner if summary else None,
+            impact=summary.impact if summary else None,
             is_current=version.is_current,
         )
     return list(items.values())

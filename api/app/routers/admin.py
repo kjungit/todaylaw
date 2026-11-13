@@ -1,29 +1,46 @@
-"""관리자 페이지 API (/admin/posts) — 시행분을 보고 채널별로 골라 올린다 (.docs/12 D절).
+"""관리자 페이지 API (/admin/*) — .docs/12 D절.
 
-인증: JWT 로그인 + ADMIN_USER_IDS (app/auth.py admin_user). 텔레그램 DM 버튼과 같은 publish() 를
-쓰되 채널을 지정하고, 관리자가 고친 캡션을 넘길 수 있다.
+  /posts      시행분을 보고 채널별로 골라 올린다 (텔레그램 DM 버튼과 같은 publish(), 캡션 수정 가능)
+  /overview   운영 현황 — 마지막 배치, 오늘 건수, 미해결 실패, DB 용량
+  /history    채널별 게시 이력
+  /social     스레드·인스타 토큰 상태 · 연결 해제
+  /settings   재배포 없이 바꾸는 운영 설정 (app_settings → 배치가 기동 때 읽는다)
+
+인증: JWT 로그인 + ADMIN_USER_IDS (app/auth.py admin_user).
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
 
 from app.auth import admin_user
 from app.clock import today_kst
 from app.config import get_settings
 from app.db import SessionDep
+from app.models import AISummary, IngestFailure, Law, LawVersion, SocialPost, SocialToken, SyncRun
+from app.models.enums import ItemType
+from app.notify.db_size import check_db_size
 from app.notify.digest import TELEGRAM, load_items, posted_channels, publish
-from app.notify.social import SPECS, load_posters
+from app.notify.social import LABELS, SPECS, load_posters
 from app.notify.telegram import (
     Telegram,
     item_capture_url,
     item_url,
     social_caption,
     telegram_dependency,
+)
+from app.routers.health import STALE_AFTER
+from app.runtime_settings import (
+    OVERRIDABLE,
+    env_value,
+    load_overrides,
+    save_overrides,
+    validate,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_user)])
@@ -40,6 +57,7 @@ class AdminPostItem(BaseModel):
     effective_date: date
     easy_name: str | None
     one_liner: str | None
+    impact: str | None  # life/business/public/formal — "생활 밀접만 보기" 필터
     url: str  # 사이트 상세
     image_url: str  # 카드 이미지(PNG) — 미리보기와 텔레그램·스레드가 같은 그림
     caption: str  # SNS 기본 캡션(평문). 관리자가 고쳐서 보낼 수 있다
@@ -97,6 +115,7 @@ async def list_posts(
                 effective_date=i.effective_date,
                 easy_name=i.easy_name,
                 one_liner=i.one_liner,
+                impact=i.impact,
                 url=item_url(settings.site_url, i),
                 image_url=item_capture_url(settings.site_url, i),
                 caption=social_caption(i, today, settings.site_url),
@@ -134,3 +153,312 @@ async def publish_post(
         already=result.already,
         posted=done.get(version_id, {}),
     )
+
+
+# --- 운영 현황 -------------------------------------------------------------------
+
+JOBS = ("law_sync", "bill_sync", "ai_summary", "telegram_digest", "bill_refresh")
+JOB_LABELS = {
+    "law_sync": "법령 수집",
+    "bill_sync": "의안 수집",
+    "ai_summary": "AI 요약",
+    "telegram_digest": "아침 발송",
+    "bill_refresh": "의안 상태 갱신",
+}
+
+
+class RunOut(BaseModel):
+    job_name: str
+    label: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None
+    fetched: int
+    upserted: int
+    failed: int
+    error_message: str | None
+    notes: list[str]
+
+
+class FailureOut(BaseModel):
+    id: int
+    source: str
+    source_id: str | None
+    error_type: str | None
+    error_message: str | None
+    created_at: datetime
+
+
+class TodayOut(BaseModel):
+    day: date
+    laws: int  # 오늘 시행
+    laws_summarized: int  # 그중 AI 요약이 있는 것
+    posted: dict[str, int]  # 채널별 게시 건수 (오늘 시행분)
+
+
+class OverviewOut(BaseModel):
+    now: datetime
+    stale: bool  # 36시간 넘게 성공 기록이 없음
+    latest: list[RunOut]  # 잡별 마지막 실행
+    recent: list[RunOut]  # 최근 실행 10건
+    today: TodayOut
+    failures_unresolved: int
+    failures: list[FailureOut]
+    db_size_mb: float | None
+    db_size_limit_mb: int
+    env: dict[str, str]  # app_env · data_source · ai_provider · telegram_mode
+
+
+def _run_out(run: SyncRun) -> RunOut:
+    return RunOut(
+        job_name=run.job_name,
+        label=JOB_LABELS.get(run.job_name, run.job_name),
+        status=run.status,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        fetched=run.items_fetched or 0,
+        upserted=run.items_upserted or 0,
+        failed=run.items_failed or 0,
+        error_message=run.error_message,
+        notes=list((run.cursor_state or {}).get("notes") or []),
+    )
+
+
+@router.get("/overview", response_model=OverviewOut)
+async def overview(session: SessionDep) -> OverviewOut:
+    settings = get_settings()
+    now = datetime.now(UTC)
+    latest: list[RunOut] = []
+    newest_success: datetime | None = None
+    for job_name in JOBS:
+        run = await session.scalar(
+            select(SyncRun)
+            .where(SyncRun.job_name == job_name)
+            .order_by(SyncRun.started_at.desc())
+            .limit(1)
+        )
+        if run is None:
+            continue
+        latest.append(_run_out(run))
+        ok = run.status in ("success", "partial") and run.finished_at
+        if ok and job_name != "telegram_digest":
+            newest_success = max(newest_success or run.finished_at, run.finished_at)
+    recent = (
+        await session.execute(select(SyncRun).order_by(SyncRun.started_at.desc()).limit(10))
+    ).scalars()
+
+    day = today_kst()
+    versions = (
+        await session.execute(
+            select(LawVersion.id, Law.law_id)
+            .join(Law, Law.law_id == LawVersion.law_id)
+            .where(LawVersion.effective_date == day)
+        )
+    ).all()
+    law_ids = [law_id for _, law_id in versions]
+    summarized = 0
+    if law_ids:
+        summarized = await session.scalar(
+            select(func.count(func.distinct(AISummary.target_id))).where(
+                AISummary.target_type == ItemType.law, AISummary.target_id.in_(law_ids)
+            )
+        )
+    posted: dict[str, int] = {}
+    if versions:
+        rows = await session.execute(
+            select(SocialPost.channel, func.count())
+            .where(SocialPost.version_id.in_([vid for vid, _ in versions]))
+            .group_by(SocialPost.channel)
+        )
+        posted = {channel: count for channel, count in rows}
+
+    unresolved = await session.scalar(
+        select(func.count()).select_from(IngestFailure).where(~IngestFailure.resolved)
+    )
+    failures = (
+        await session.execute(
+            select(IngestFailure)
+            .where(~IngestFailure.resolved)
+            .order_by(IngestFailure.created_at.desc())
+            .limit(20)
+        )
+    ).scalars()
+    size, _ = await check_db_size(session, settings.db_size_limit_mb)
+
+    return OverviewOut(
+        now=now,
+        stale=newest_success is None or (now - newest_success) > STALE_AFTER,
+        latest=latest,
+        recent=[_run_out(r) for r in recent],
+        today=TodayOut(
+            day=day, laws=len(versions), laws_summarized=summarized or 0, posted=posted
+        ),
+        failures_unresolved=unresolved or 0,
+        failures=[
+            FailureOut(
+                id=f.id,
+                source=f.source,
+                source_id=f.source_id,
+                error_type=f.error_type,
+                error_message=(f.error_message or "")[:300] or None,
+                created_at=f.created_at,
+            )
+            for f in failures
+        ],
+        db_size_mb=round(size / 1024 / 1024, 1) if size is not None else None,
+        db_size_limit_mb=settings.db_size_limit_mb,
+        env={
+            "app_env": settings.app_env,
+            "data_source": settings.data_source,
+            "ai_provider": settings.ai_provider,
+            "telegram_mode": settings.telegram_mode,
+        },
+    )
+
+
+# --- 게시 이력 -------------------------------------------------------------------
+
+class HistoryItem(BaseModel):
+    version_id: int
+    law_id: str
+    official_name: str
+    law_type: str | None
+    effective_date: date
+    channel: str
+    post_id: str | None
+    posted_at: datetime
+    url: str
+
+
+@router.get("/history", response_model=list[HistoryItem])
+async def history(
+    session: SessionDep,
+    channel: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[HistoryItem]:
+    settings = get_settings()
+    stmt = (
+        select(SocialPost, LawVersion, Law)
+        .join(LawVersion, LawVersion.id == SocialPost.version_id)
+        .join(Law, Law.law_id == LawVersion.law_id)
+        .order_by(SocialPost.posted_at.desc())
+        .limit(limit)
+    )
+    if channel:
+        stmt = stmt.where(SocialPost.channel == channel)
+    out = []
+    for post, version, law in await session.execute(stmt):
+        on = None if version.is_current else version.effective_date
+        url = f"{settings.site_url.rstrip('/')}/law/{law.law_id}"
+        out.append(
+            HistoryItem(
+                version_id=version.id,
+                law_id=law.law_id,
+                official_name=law.name,
+                law_type=law.law_type,
+                effective_date=version.effective_date,
+                channel=post.channel,
+                post_id=post.post_id,
+                posted_at=post.posted_at,
+                url=f"{url}?on={on.isoformat()}" if on else url,
+            )
+        )
+    return out
+
+
+# --- SNS 연결 ---------------------------------------------------------------------
+
+class SocialStatus(BaseModel):
+    provider: str
+    label: str
+    connected: bool
+    user_id: str | None
+    expires_at: datetime | None
+    updated_at: datetime | None
+    days_left: int | None
+
+
+@router.get("/social", response_model=list[SocialStatus])
+async def social_status(session: SessionDep) -> list[SocialStatus]:
+    rows = {
+        row.provider: row for row in (await session.execute(select(SocialToken))).scalars()
+    }
+    now = datetime.now(UTC)
+    out = []
+    for name in SPECS:
+        row = rows.get(name)
+        out.append(
+            SocialStatus(
+                provider=name,
+                label=LABELS.get(name, name),
+                connected=row is not None,
+                user_id=row.user_id if row else None,
+                expires_at=row.expires_at if row else None,
+                updated_at=row.updated_at if row else None,
+                days_left=(row.expires_at - now).days if row and row.expires_at else None,
+            )
+        )
+    return out
+
+
+@router.delete("/social/{provider}", status_code=204)
+async def social_disconnect(provider: str, session: SessionDep) -> None:
+    """토큰 행을 지운다 — 그 채널엔 더 올리지 않는다. 다시 연결은 social_auth CLI."""
+    if provider not in SPECS:
+        raise HTTPException(404, "모르는 채널")
+    await session.execute(delete(SocialToken).where(SocialToken.provider == provider))
+    await session.commit()
+
+
+# --- 운영 설정 -------------------------------------------------------------------
+
+class SettingOut(BaseModel):
+    key: str
+    label: str
+    help: str
+    kind: str  # choice | channels | int
+    options: list[str]
+    minimum: int
+    maximum: int
+    env_value: str  # 배포된 env 값
+    value: str  # 지금 적용되는 값 (DB 가 있으면 DB)
+    overridden: bool
+
+
+class SettingsIn(BaseModel):
+    values: dict[str, str | None]  # None 이면 env 값으로 되돌림
+
+
+@router.get("/settings", response_model=list[SettingOut])
+async def get_settings_(session: SessionDep) -> list[SettingOut]:
+    settings = get_settings()
+    db = await load_overrides(session)
+    return [
+        SettingOut(
+            key=spec.key,
+            label=spec.label,
+            help=spec.help,
+            kind=spec.kind,
+            options=list(spec.options),
+            minimum=spec.minimum,
+            maximum=spec.maximum,
+            env_value=env_value(settings, spec.key),
+            value=db.get(spec.key, env_value(settings, spec.key)),
+            overridden=spec.key in db,
+        )
+        for spec in OVERRIDABLE.values()
+    ]
+
+
+@router.put("/settings", response_model=list[SettingOut])
+async def put_settings(body: SettingsIn, session: SessionDep) -> list[SettingOut]:
+    clean: dict[str, str | None] = {}
+    for key, value in body.values.items():
+        if key not in OVERRIDABLE:
+            raise HTTPException(422, f"바꿀 수 없는 설정: {key}")
+        try:
+            clean[key] = None if value is None else validate(key, value)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+    await save_overrides(session, clean)
+    return await get_settings_(session)

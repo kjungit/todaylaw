@@ -71,6 +71,12 @@ class SummaryContext:
         return any(c.strip() for c in self.raw_clauses)
 
 
+# 영향도 꼬리표 — 누구에게 체감되는 변화인가. 피드 배지와 관리자 "생활 밀접만 보기"에 쓴다.
+#   life 국민 생활 / business 사업자·특정 직군 / public 행정·공공기관 내부
+#   formal 용어·조문 정리(체감 변화 없음)
+IMPACTS = ("life", "business", "public", "formal")
+
+
 @dataclass(slots=True)
 class SummaryResult:
     easy_name: str
@@ -78,6 +84,7 @@ class SummaryResult:
     summary: str
     model: str
     prompt_version: str
+    impact: str | None = None  # IMPACTS 중 하나. 모델이 안 주거나 엉뚱한 값이면 None
 
 
 class Summarizer(Protocol):

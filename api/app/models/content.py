@@ -45,6 +45,8 @@ class AISummary(Base, TimestampMixin):
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(String(50), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    # 영향도 꼬리표 (ai.summarizer.IMPACTS). v5 이전 요약과 모델이 안 준 경우는 NULL.
+    impact: Mapped[str | None] = mapped_column(String(10))
 
     __table_args__ = (
         UniqueConstraint("target_type", "target_id", "prompt_version", name="uq_summary"),
@@ -131,6 +133,21 @@ class SocialToken(Base):
     user_id: Mapped[str] = mapped_column(String(50), nullable=False)
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AppSetting(Base):
+    """재배포 없이 바꾸는 운영 설정 (관리자 페이지 /admin/settings).
+
+    env 값 위에 덮어쓴다(app/runtime_settings.py). 행이 없으면 env 그대로.
+    """
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )

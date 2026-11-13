@@ -4,6 +4,7 @@ import Link from "next/link";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { ChangePreview } from "@/components/feed/ChangePreview";
 import { PostActions } from "@/components/feed/PostActions";
+import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { initials, shortDept } from "@/lib/avatar";
@@ -67,11 +68,16 @@ function PostShell({
   );
 }
 
-function Meta({ who, rest }: { who: string; rest: string }) {
+function Meta({ who, rest, impact }: { who: string; rest: string; impact?: string | null }) {
   return (
     <>
       <span className="truncate font-bold">{who}</span>
       <span className="shrink-0 whitespace-nowrap text-muted">· {rest}</span>
+      {impact && (
+        <span className="ml-1 shrink-0">
+          <ImpactTag impact={impact} />
+        </span>
+      )}
     </>
   );
 }
@@ -102,7 +108,7 @@ export function LawPost({
           href={linkDept && deptCode ? `/dept/${deptCode}` : undefined}
         />
       }
-      meta={<Meta who={shortDept(fact.dept_name)} rest={kind} />}
+      meta={<Meta who={shortDept(fact.dept_name)} rest={kind} impact={item.ai?.impact} />}
       href={href}
       title={title}
       body={
@@ -172,7 +178,7 @@ export function BillPost({ item }: { item: BillItem }) {
           <InitialAvatar text={lead ? lead.name.slice(0, 1) : who.slice(0, 2)} />
         </span>
       }
-      meta={<Meta who={who} rest={stage} />}
+      meta={<Meta who={who} rest={stage} impact={item.ai?.impact} />}
       badge={lead?.party && <PartyBadge party={lead.party} />}
       href={href}
       title={title}

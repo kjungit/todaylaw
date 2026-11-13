@@ -86,6 +86,7 @@ async def test_list_shows_items_channels_and_default_caption(client):
     assert len(body["items"]) == 3
     item = next(i for i in body["items"] if i["law_id"] == LAW)
     assert item["law_type"] == "법률" and item["posted"] == {}
+    assert item["impact"] is None  # 스텁 요약엔 영향도가 없다 — 키는 항상 있어야 한다
     assert item["image_url"] == "https://todaylaw.kr/api/capture?type=law&id=901766"
     assert "https://todaylaw.kr/law/901766" in item["caption"]
     assert item["caption"].endswith("#오늘의법 #법령 #시행")
@@ -189,3 +190,100 @@ async def test_load_posters_is_patchable(session):
     """픽스처가 load_posters 를 바꿔치기하므로 실제 함수도 계약을 지키는지 한 번 확인."""
     await save_token(session, "threads", "u1", "t1", None)
     assert [p.name for p in await load_posters(session)] == ["threads"]
+
+
+# --- 운영 현황 · 이력 · SNS · 설정 -------------------------------------------------
+
+async def test_overview_shows_runs_today_and_failures(client):
+    c, telegram, threads, session = client
+    vid = await _vid(session)
+    await c.post(
+        f"/api/admin/posts/{vid}/publish", headers=_as("boss"), json={"channels": ["telegram"]}
+    )
+    body = (await c.get("/api/admin/overview", headers=_as("boss"))).json()
+    assert body["env"]["data_source"] == "fixture"
+    assert {r["job_name"] for r in body["latest"]} >= {"law_sync"}
+    law_sync = next(r for r in body["latest"] if r["job_name"] == "law_sync")
+    assert law_sync["label"] == "법령 수집" and law_sync["status"] == "success"
+    assert law_sync["upserted"] > 0
+    assert body["failures_unresolved"] == 0 and body["failures"] == []
+    assert body["db_size_limit_mb"] == get_settings().db_size_limit_mb
+    assert "today" in body and "posted" in body["today"]
+
+
+async def test_history_lists_posts_newest_first_with_channel_filter(client):
+    c, telegram, threads, session = client
+    vid = await _vid(session)
+    await c.post(
+        f"/api/admin/posts/{vid}/publish",
+        headers=_as("boss"),
+        json={"channels": ["telegram", "threads"]},
+    )
+    rows = (await c.get("/api/admin/history", headers=_as("boss"))).json()
+    assert sorted(r["channel"] for r in rows) == ["telegram", "threads"]
+    assert rows[0]["law_id"] == LAW and rows[0]["url"] == "https://todaylaw.kr/law/901766"
+    only = (await c.get("/api/admin/history?channel=threads", headers=_as("boss"))).json()
+    assert [r["channel"] for r in only] == ["threads"]
+
+
+async def test_social_status_and_disconnect(client):
+    c, *_, session = client
+    await save_token(session, "threads", "u1", "t1", None)
+    rows = (await c.get("/api/admin/social", headers=_as("boss"))).json()
+    assert [(r["provider"], r["connected"]) for r in rows] == [
+        ("threads", True), ("instagram", False),
+    ]
+    assert rows[0]["label"] == "스레드" and rows[0]["user_id"] == "u1"
+    assert (await c.delete("/api/admin/social/threads", headers=_as("boss"))).status_code == 204
+    rows = (await c.get("/api/admin/social", headers=_as("boss"))).json()
+    assert rows[0]["connected"] is False
+    assert (await c.delete("/api/admin/social/x", headers=_as("boss"))).status_code == 404
+
+
+async def test_settings_override_env_and_batch_reads_them(client):
+    c, *_, session = client
+    settings = get_settings()
+    items = (await c.get("/api/admin/settings", headers=_as("boss"))).json()
+    mode = next(i for i in items if i["key"] == "auto_post_mode")
+    assert mode["value"] == settings.auto_post_mode and mode["overridden"] is False
+    assert mode["options"] == ["all", "laws", "off"]
+
+    res = await c.put(
+        "/api/admin/settings",
+        headers=_as("boss"),
+        json={"values": {"auto_post_mode": "laws", "auto_post_channels": "telegram, threads"}},
+    )
+    assert res.status_code == 200
+    by_key = {i["key"]: i for i in res.json()}
+    assert by_key["auto_post_mode"]["value"] == "laws" and by_key["auto_post_mode"]["overridden"]
+    assert by_key["auto_post_channels"]["value"] == "telegram,threads"
+
+    # 배치가 기동 때 적용한다
+    from app.runtime_settings import apply_overrides
+
+    before = settings.auto_post_mode
+    try:
+        notes = await apply_overrides(session, settings)
+        assert settings.auto_post_mode == "laws"
+        assert settings.auto_post_channel_list == ["telegram", "threads"]
+        assert any("아침 자동 게시: laws" in n for n in notes)
+    finally:
+        settings.auto_post_mode = before
+        settings.auto_post_channels = "telegram"
+
+    # 잘못된 값은 거부, None 은 env 로 되돌림
+    bad = await c.put(
+        "/api/admin/settings", headers=_as("boss"), json={"values": {"auto_post_mode": "x"}}
+    )
+    assert bad.status_code == 422
+    bad = await c.put(
+        "/api/admin/settings", headers=_as("boss"), json={"values": {"jwt_secret": "x"}}
+    )
+    assert bad.status_code == 422
+    res = await c.put(
+        "/api/admin/settings",
+        headers=_as("boss"),
+        json={"values": {"auto_post_mode": None, "auto_post_channels": None}},
+    )
+    by_key = {i["key"]: i for i in res.json()}
+    assert by_key["auto_post_mode"]["overridden"] is False
