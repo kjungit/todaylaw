@@ -48,6 +48,11 @@ export type MeOut = S["MeOut"];
 export type AdminPostsOut = S["AdminPostsOut"];
 export type AdminPostItem = S["AdminPostItem"];
 export type AdminPublishOut = S["PublishOut"];
+export type AdminOverview = S["OverviewOut"];
+export type AdminRun = S["RunOut"];
+export type AdminHistoryItem = S["HistoryItem"];
+export type AdminSocialStatus = S["SocialStatus"];
+export type AdminSetting = S["SettingOut"];
 
 export type AnyItem = LawItem | BillItem;
 

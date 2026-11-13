@@ -2,6 +2,7 @@ from app.models.base import Base
 from app.models.bill import Bill, BillLawLink, BillProposer, BillStatusLog
 from app.models.content import (
     AISummary,
+    AppSetting,
     IngestFailure,
     Reaction,
     ReactionCount,
@@ -23,6 +24,7 @@ from app.models.law import ArticleDiff, Law, LawHierarchy, LawVersion
 
 __all__ = [
     "AISummary",
+    "AppSetting",
     "ArticleDiff",
     "Base",
     "Bill",
