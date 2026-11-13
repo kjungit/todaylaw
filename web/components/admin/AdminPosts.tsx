@@ -3,13 +3,21 @@
 import { Check, ExternalLink, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { ImpactTag, isCloseToLife } from "@/components/ImpactTag";
 import { adminFetch } from "@/lib/admin";
 import { todayIso } from "@/lib/format";
 import type { AdminPostItem, AdminPostsOut, AdminPublishOut } from "@/lib/types";
 
 import { AdminHeading } from "./AdminShell";
 
-type Filter = "laws" | "all";
+// laws 법률만 · life 생활 밀접(생활·사업자 영향도, 법령 종류 무관) · all 전부
+type Filter = "laws" | "life" | "all";
+
+function matches(filter: Filter, item: AdminPostItem): boolean {
+  if (filter === "all") return true;
+  if (filter === "life") return isCloseToLife(item.impact);
+  return item.law_type === "법률";
+}
 
 const STATUS_TEXT: Record<string, string> = {
   posted: "올렸어요",
@@ -49,10 +57,11 @@ export function AdminPosts() {
 
   const items = data
     ? [...data.items]
-        .filter((i) => filter === "all" || i.law_type === "법률")
+        .filter((i) => matches(filter, i))
         .sort((a, b) => Number(b.law_type === "법률") - Number(a.law_type === "법률"))
     : [];
   const lawCount = data?.items.filter((i) => i.law_type === "법률").length ?? 0;
+  const lifeCount = data?.items.filter((i) => isCloseToLife(i.impact)).length ?? 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -72,6 +81,14 @@ export function AdminPosts() {
             className={`h-10 px-3 ${filter === "laws" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
           >
             법률만 {data && <span className="tnum">({lawCount})</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter("life")}
+            title="AI 영향도가 '생활' 또는 '사업자'인 것 — 시행령·규칙 포함"
+            className={`h-10 px-3 ${filter === "life" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
+          >
+            생활 밀접만 {data && <span className="tnum">({lifeCount})</span>}
           </button>
           <button
             type="button"
@@ -96,7 +113,11 @@ export function AdminPosts() {
       )}
       {data && items.length === 0 && (
         <p className="text-[14px] text-muted">
-          {data.items.length === 0 ? "이날 시행되는 법령이 없어요." : "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요."}
+          {data.items.length === 0
+            ? "이날 시행되는 법령이 없어요."
+            : filter === "life"
+              ? "생활·사업자에 영향이 있다고 분류된 요약이 없어요. 영향도는 11월분 이후 요약(v5)에만 붙어요."
+              : "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요."}
         </p>
       )}
 
@@ -173,6 +194,7 @@ function PostCard({
           <span className={`rounded-md px-1.5 py-0.5 font-semibold ${item.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken"}`}>
             {item.law_type ?? "법령"}
           </span>
+          <ImpactTag impact={item.impact} size={12} />
           {item.dept_name && <span>{item.dept_name}</span>}
           <a href={item.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 hover:underline">
             상세 <ExternalLink className="h-3 w-3" />

@@ -11,6 +11,7 @@ import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
+import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -210,6 +211,11 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         {bill.ai && (
           <ThreadSection label="AI" title="AI 해설" sub="제안이유 기반">
             <div className="flex flex-col gap-2 text-[15px] leading-[1.65]">
+              {bill.ai.impact && (
+                <span className="self-start">
+                  <ImpactTag impact={bill.ai.impact} size={12} />
+                </span>
+              )}
               {bill.ai.summary.split("\n").filter(Boolean).map((line, i) => (
                 <p key={i}>{line}</p>
               ))}

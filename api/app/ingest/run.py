@@ -212,6 +212,7 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                         law_budget=law_budget,
                         bill_budget=bill_budget,
                         bill_since=_summary_since(args.since, settings),
+                        resummarize_since=settings.ai_resummarize_since,
                     ),
                 )
                 usage_note = getattr(summarizer, "usage_note", lambda: None)()

@@ -73,6 +73,7 @@ def _ai_brief(summary: AISummary | None) -> AIBrief | None:
     return AIBrief(
         easy_name=summary.easy_name,
         one_liner=summary.one_liner,
+        impact=summary.impact,
         model=summary.model,
         prompt_version=summary.prompt_version,
     )
@@ -85,6 +86,7 @@ def _ai_fields(summary: AISummary | None) -> AIFields | None:
     return AIFields(
         easy_name=summary.easy_name,
         one_liner=summary.one_liner,
+        impact=summary.impact,
         summary=summary.summary,
         model=summary.model,
         prompt_version=summary.prompt_version,

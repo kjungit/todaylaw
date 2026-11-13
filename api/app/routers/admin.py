@@ -57,6 +57,7 @@ class AdminPostItem(BaseModel):
     effective_date: date
     easy_name: str | None
     one_liner: str | None
+    impact: str | None  # life/business/public/formal — "생활 밀접만 보기" 필터
     url: str  # 사이트 상세
     image_url: str  # 카드 이미지(PNG) — 미리보기와 텔레그램·스레드가 같은 그림
     caption: str  # SNS 기본 캡션(평문). 관리자가 고쳐서 보낼 수 있다
@@ -114,6 +115,7 @@ async def list_posts(
                 effective_date=i.effective_date,
                 easy_name=i.easy_name,
                 one_liner=i.one_liner,
+                impact=i.impact,
                 url=item_url(settings.site_url, i),
                 image_url=item_capture_url(settings.site_url, i),
                 caption=social_caption(i, today, settings.site_url),

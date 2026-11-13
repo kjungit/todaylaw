@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.stub import PROMPT_VERSION as STUB_VERSION
@@ -444,6 +445,58 @@ async def test_new_prompt_version_replaces_old_summary(ingested):
         )
     ).all()
     assert len(versions) == 1 and versions[0][1] == 1
+
+
+async def test_resummarize_since_keeps_older_items_on_old_version(ingested):
+    """기준일 이전 시행분은 옛 버전 요약을 그대로 두고, 요약이 아예 없던 것만 새로 만든다."""
+    floor = date(2026, 9, 1)
+    old_laws = set(
+        (
+            await ingested.scalars(
+                select(LawVersion.law_id).where(LawVersion.effective_date < floor)
+            )
+        ).all()
+    )
+    assert old_laws  # 픽스처에 2024-03 시행분이 있어야 의미 있는 테스트
+    orphan = sorted(old_laws)[0]
+    await ingested.execute(
+        delete(AISummary).where(
+            AISummary.target_type == ItemType.law, AISummary.target_id == orphan
+        )
+    )
+
+    class _NextStub(StubSummarizer):
+        def summarize(self, ctx):  # 스텁은 자기 버전표를 돌려주므로 새 버전으로 바꿔 단다
+            result = super().summarize(ctx)
+            return replace(result, prompt_version="v-next") if result else None
+
+    await ai_summary(
+        ingested, _NextStub(), prompt_version="v-next", model="stub", resummarize_since=floor
+    )
+    rows = (
+        await ingested.execute(
+            select(AISummary.target_id, AISummary.prompt_version).where(
+                AISummary.target_type == ItemType.law
+            )
+        )
+    ).all()
+    by_law = dict(rows)
+    assert by_law[orphan] == "v-next"  # 요약이 없던 것은 기준일 전이라도 만든다
+    assert all(by_law[law] == STUB_VERSION for law in old_laws - {orphan})
+    assert all(v == "v-next" for law, v in by_law.items() if law not in old_laws)
+
+
+def test_store_keeps_impact_tag(ingested):
+    """SummaryResult.impact 가 그대로 저장되고 목록 밖 값은 parse 단계에서 걸러진다."""
+    from app.ai.claude import parse_response, to_result
+
+    data = parse_response('{"easy_name":"a","one_liner":"b","summary":"c","impact":" Life "}')
+    assert data is not None and data["impact"] == "life"
+    assert to_result(data, "m").impact == "life"
+    junk = parse_response('{"easy_name":"a","one_liner":"b","summary":"c","impact":"huge"}')
+    assert junk is not None and junk["impact"] is None
+    missing = parse_response('{"easy_name":"a","one_liner":"b","summary":"c"}')
+    assert missing is not None and missing["impact"] is None
 
 
 class _UpcomingOnlyClient(FixtureLawClient):

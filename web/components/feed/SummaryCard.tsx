@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Thread } from "@/components/feed/Post";
 import { PostActions } from "@/components/feed/PostActions";
+import { ImpactTag } from "@/components/ImpactTag";
 import { formatMonthDay, todayIso } from "@/lib/format";
 import { billShare, lawPath, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawItem } from "@/lib/types";
@@ -34,10 +35,13 @@ function Pill({ outline = false, children }: { outline?: boolean; children: Reac
   );
 }
 
-function OneLiner({ text }: { text: string }) {
+function OneLiner({ text, impact }: { text: string; impact?: string | null }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-2xl bg-point/10 px-4 py-3.5">
-      <span className="text-[12px] font-bold text-point">한 줄 정리 · AI</span>
+      <span className="flex items-center gap-2 text-[12px] font-bold text-point">
+        한 줄 정리 · AI
+        <ImpactTag impact={impact} />
+      </span>
       <p className="line-clamp-5 text-[17px] font-bold leading-[1.45] tracking-[-0.02em] text-point">{text}</p>
     </div>
   );
@@ -143,7 +147,7 @@ export function LawCard({
         </h3>
         {meta && <p className="truncate text-[14px] text-muted">{meta}</p>}
       </div>
-      {item.ai?.one_liner && <OneLiner text={item.ai.one_liner} />}
+      {item.ai?.one_liner && <OneLiner text={item.ai.one_liner} impact={item.ai.impact} />}
       {hasChange && <BeforeAfter before={preview!.before!} after={preview!.after!} />}
       {!item.ai?.one_liner && !hasChange && <Chip>{fact.official_name}</Chip>}
     </CardFrame>
@@ -182,7 +186,7 @@ export function BillCard({ item }: { item: BillItem }) {
           {who} · {fact.committee ?? "소관위 미정"}
         </p>
       </div>
-      {summary ? <OneLiner text={summary} /> : <Chip>{fact.official_name}</Chip>}
+      {summary ? <OneLiner text={summary} impact={item.ai?.impact} /> : <Chip>{fact.official_name}</Chip>}
     </CardFrame>
   );
 }

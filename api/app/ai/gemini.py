@@ -16,7 +16,7 @@ import time
 
 import httpx
 
-from app.ai.claude import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt, parse_response
+from app.ai.claude import SYSTEM_PROMPT, build_user_prompt, parse_response, to_result
 from app.ai.summarizer import SummaryContext, SummaryResult
 from app.config import Settings, get_settings
 
@@ -82,12 +82,6 @@ class GeminiSummarizer:
             text = self._generate(prompt)
             data = parse_response(text) if text else None
             if data is not None:
-                return SummaryResult(
-                    easy_name=data["easy_name"].strip(),
-                    one_liner=data["one_liner"].strip(),
-                    summary=data["summary"].strip(),
-                    model=self.settings.gemini_model,
-                    prompt_version=PROMPT_VERSION,
-                )
+                return to_result(data, self.settings.gemini_model)
         # 재시도까지 실패 — 깨진 요약을 내보내느니 요약 없이 간다.
         return None
