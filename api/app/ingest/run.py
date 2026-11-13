@@ -160,6 +160,12 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
     law_client = assembly_client = None
     try:
         async with SessionLocal() as session:
+            # 관리자 페이지에서 바꾼 운영 설정(자동 게시 모드 등)이 env 보다 우선한다
+            from app.runtime_settings import apply_overrides
+
+            for note in await apply_overrides(session, settings):
+                print(f"  · {note}")
+
             writes = args.job in ("law_sync", "bill_sync", "bill_refresh", "all")
             if writes and settings.data_source == "fixture" and not args.force:
                 if await live_data_present(session):

@@ -130,7 +130,7 @@ export function MyPage() {
       <section className="flex flex-col gap-2.5">
         {isAdmin && (
           <Link
-            href="/admin/posts"
+            href="/admin"
             className="flex h-[48px] items-center justify-center rounded-xl bg-point text-[15px] font-bold text-on-point hover:opacity-90"
           >
             게시 관리 (관리자)

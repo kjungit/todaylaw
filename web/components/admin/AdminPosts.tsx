@@ -1,13 +1,13 @@
 "use client";
 
 import { Check, ExternalLink, Loader2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { API_BASE } from "@/lib/api";
-import { authHeader, getToken, logout } from "@/lib/auth";
+import { adminFetch } from "@/lib/admin";
 import { todayIso } from "@/lib/format";
 import type { AdminPostItem, AdminPostsOut, AdminPublishOut } from "@/lib/types";
+
+import { AdminHeading } from "./AdminShell";
 
 type Filter = "laws" | "all";
 
@@ -19,46 +19,24 @@ const STATUS_TEXT: Record<string, string> = {
 
 /** 관리자 게시 관리 — 날짜별 시행분을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
 export function AdminPosts() {
-  const router = useRouter();
   const [day, setDay] = useState(todayIso());
   const [data, setData] = useState<AdminPostsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("laws");
 
-  const load = useCallback(
-    async (target: string) => {
-      setData(null);
-      setError(null);
-      try {
-        const res = await fetch(`${API_BASE}/api/admin/posts?day=${target}`, {
-          headers: authHeader(),
-          cache: "no-store",
-        });
-        if (res.status === 401) {
-          logout();
-          router.replace("/login");
-          return;
-        }
-        if (res.status === 403) {
-          setError("관리자 계정으로 로그인해야 볼 수 있어요.");
-          return;
-        }
-        if (!res.ok) throw new Error(String(res.status));
-        setData((await res.json()) as AdminPostsOut);
-      } catch {
-        setError("목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-      }
-    },
-    [router],
-  );
+  const load = useCallback(async (target: string) => {
+    setData(null);
+    setError(null);
+    try {
+      setData(await adminFetch<AdminPostsOut>(`/api/admin/posts?day=${target}`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "목록을 불러오지 못했어요.");
+    }
+  }, []);
 
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
-    }
     void load(day);
-  }, [day, load, router]);
+  }, [day, load]);
 
   // 올린 뒤 그 건의 상태만 바꾼다 — 목록 전체를 다시 받으면 편집 중인 캡션이 날아간다
   function patchItem(versionId: number, posted: AdminPostItem["posted"]) {
@@ -77,7 +55,8 @@ export function AdminPosts() {
   const lawCount = data?.items.filter((i) => i.law_type === "법률").length ?? 0;
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-5">
+    <div className="flex flex-col gap-4">
+      <AdminHeading title="게시 관리" description="시행분을 보고 채널별로 골라 올립니다. SNS 버튼은 토큰이 연결된 채널만 보여요" />
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="date"
@@ -156,13 +135,10 @@ function PostCard({
     setBusy(label);
     setNote(null);
     try {
-      const res = await fetch(`${API_BASE}/api/admin/posts/${item.version_id}/publish`, {
+      const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${item.version_id}/publish`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ channels: names, caption: edited ? caption : null }),
       });
-      if (!res.ok) throw new Error(String(res.status));
-      const out = (await res.json()) as AdminPublishOut;
       onPosted(out.posted);
       const failed = Object.entries(out.channels)
         .filter(([, ok]) => !ok)
@@ -172,8 +148,8 @@ function PostCard({
           ? `일부 실패: ${failed.join(", ")} — 다시 눌러 주세요`
           : (STATUS_TEXT[out.status] ?? out.status),
       );
-    } catch {
-      setNote("요청이 실패했어요. 잠시 후 다시 시도해 주세요.");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "요청이 실패했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBusy(null);
     }

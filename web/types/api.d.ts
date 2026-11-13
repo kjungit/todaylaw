@@ -650,6 +650,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_admin_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_api_admin_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/social": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Social Status */
+        get: operations["social_status_api_admin_social_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/social/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Social Disconnect
+         * @description 토큰 행을 지운다 — 그 채널엔 더 올리지 않는다. 다시 연결은 social_auth CLI.
+         */
+        delete: operations["social_disconnect_api_admin_social__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings__api_admin_settings_get"];
+        /** Put Settings */
+        put: operations["put_settings_api_admin_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -1034,10 +1123,55 @@ export interface components {
          * @enum {string}
          */
         DiffSource: "api" | "parsed" | "raw";
+        /** FailureOut */
+        FailureOut: {
+            /** Id */
+            id: number;
+            /** Source */
+            source: string;
+            /** Source Id */
+            source_id: string | null;
+            /** Error Type */
+            error_type: string | null;
+            /** Error Message */
+            error_message: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HistoryItem */
+        HistoryItem: {
+            /** Version Id */
+            version_id: number;
+            /** Law Id */
+            law_id: string;
+            /** Official Name */
+            official_name: string;
+            /** Law Type */
+            law_type: string | null;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /** Channel */
+            channel: string;
+            /** Post Id */
+            post_id: string | null;
+            /**
+             * Posted At
+             * Format: date-time
+             */
+            posted_at: string;
+            /** Url */
+            url: string;
         };
         /**
          * ItemType
@@ -1263,6 +1397,33 @@ export interface components {
              */
             reacted_at: string;
         };
+        /** OverviewOut */
+        OverviewOut: {
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Stale */
+            stale: boolean;
+            /** Latest */
+            latest: components["schemas"]["RunOut"][];
+            /** Recent */
+            recent: components["schemas"]["RunOut"][];
+            today: components["schemas"]["TodayOut"];
+            /** Failures Unresolved */
+            failures_unresolved: number;
+            /** Failures */
+            failures: components["schemas"]["FailureOut"][];
+            /** Db Size Mb */
+            db_size_mb: number | null;
+            /** Db Size Limit Mb */
+            db_size_limit_mb: number;
+            /** Env */
+            env: {
+                [key: string]: string;
+            };
+        };
         /**
          * ParentRef
          * @description 하위법령 카드의 모법 한 줄 — 「자동차관리법」(9.21 시행)의 세부 규정.
@@ -1386,6 +1547,32 @@ export interface components {
              */
             children: components["schemas"]["RelatedLaw"][];
         };
+        /** RunOut */
+        RunOut: {
+            /** Job Name */
+            job_name: string;
+            /** Label */
+            label: string;
+            /** Status */
+            status: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Fetched */
+            fetched: number;
+            /** Upserted */
+            upserted: number;
+            /** Failed */
+            failed: number;
+            /** Error Message */
+            error_message: string | null;
+            /** Notes */
+            notes: string[];
+        };
         /**
          * SearchOut
          * @description 검색 결과. 법령은 법령당 한 건(다가올 시행 버전, 없으면 가장 최근 버전).
@@ -1407,6 +1594,36 @@ export interface components {
              * @default []
              */
             bills: components["schemas"]["BillItem"][];
+        };
+        /** SettingOut */
+        SettingOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Help */
+            help: string;
+            /** Kind */
+            kind: string;
+            /** Options */
+            options: string[];
+            /** Minimum */
+            minimum: number;
+            /** Maximum */
+            maximum: number;
+            /** Env Value */
+            env_value: string;
+            /** Value */
+            value: string;
+            /** Overridden */
+            overridden: boolean;
+        };
+        /** SettingsIn */
+        SettingsIn: {
+            /** Values */
+            values: {
+                [key: string]: string | null;
+            };
         };
         /**
          * Shortcut
@@ -1469,6 +1686,23 @@ export interface components {
              */
             depts: string[];
         };
+        /** SocialStatus */
+        SocialStatus: {
+            /** Provider */
+            provider: string;
+            /** Label */
+            label: string;
+            /** Connected */
+            connected: boolean;
+            /** User Id */
+            user_id: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Days Left */
+            days_left: number | null;
+        };
         /** SyncHealth */
         SyncHealth: {
             /** Data Source */
@@ -1514,6 +1748,22 @@ export interface components {
             kind: string;
             /** Law Id */
             law_id?: string | null;
+        };
+        /** TodayOut */
+        TodayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Laws */
+            laws: number;
+            /** Laws Summarized */
+            laws_summarized: number;
+            /** Posted */
+            posted: {
+                [key: string]: number;
+            };
         };
         /** TokenOut */
         TokenOut: {
@@ -2609,6 +2859,205 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_admin_overview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_admin_history_get: {
+        parameters: {
+            query?: {
+                channel?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    social_status_api_admin_social_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SocialStatus"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    social_disconnect_api_admin_social__provider__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings__api_admin_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_settings_api_admin_settings_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingOut"][];
                 };
             };
             /** @description Validation Error */

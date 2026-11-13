@@ -136,6 +136,21 @@ class SocialToken(Base):
     )
 
 
+class AppSetting(Base):
+    """재배포 없이 바꾸는 운영 설정 (관리자 페이지 /admin/settings).
+
+    env 값 위에 덮어쓴다(app/runtime_settings.py). 행이 없으면 env 그대로.
+    """
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class SocialPost(Base):
     """채널별 게시 기록 — 한 법령 버전이 텔레그램·스레드·인스타 각각에 언제 나갔는지.
 

@@ -1,6 +1,7 @@
 import { GoogleAnalytics } from "@next/third-parties/google";
 import type { Metadata, Viewport } from "next";
 
+import { AppShell } from "@/components/AppShell";
 import { SideRail } from "@/components/feed/SideRail";
 import { THEME_INIT_SCRIPT } from "@/components/ThemeToggle";
 import { FEED_VIEW_INIT_SCRIPT } from "@/lib/feed-view-init";
@@ -61,10 +62,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-dvh bg-bg text-text antialiased">
-        <div className="app-shell mx-auto flex max-w-shell justify-center">
-          <SideRail />
-          <div className="min-w-0 flex-1">{children}</div>
-        </div>
+        <AppShell rail={<SideRail />}>{children}</AppShell>
         {modal}
         {/* GA4 — 측정 ID 가 있을 때만 로드. 클라이언트 라우팅 페이지뷰는 라이브러리가 자동 전송. */}
         {process.env.NEXT_PUBLIC_GA_ID && <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} />}
