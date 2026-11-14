@@ -59,6 +59,22 @@ function loadFontFiles(): Promise<Font[]> {
   );
 }
 
+/** 로고 원본(public/images/logo-light.png) 의 가로/세로 비율 — 높이만 정하면 너비가 따라온다. */
+export const LOGO_RATIO = 1340 / 416;
+
+let logoPromise: Promise<string> | null = null;
+
+/** 공유 이미지 왼쪽 상단 로고. Satori 는 외부 URL 을 못 받으므로 data URL 로 넣는다. 배경이 항상 흰색이라 라이트 로고 고정. */
+export function loadLogo(): Promise<string> {
+  logoPromise ??= readFile(path.join(process.cwd(), "public/images/logo-light.png"))
+    .then((buf) => `data:image/png;base64,${buf.toString("base64")}`)
+    .catch((e: unknown) => {
+      logoPromise = null;
+      throw e;
+    });
+  return logoPromise;
+}
+
 /** 공유 이미지에 필요한 것만 추린 형태. 법령·의안 공통. */
 export interface ShareModel {
   type: "law" | "bill";

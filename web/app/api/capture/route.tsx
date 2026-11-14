@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 import { renderCard } from "@/lib/cards";
-import { cacheHeaders, loadFonts, loadShareModel } from "@/lib/share-image";
+import { cacheHeaders, loadFonts, loadLogo, loadShareModel } from "@/lib/share-image";
 
 export const runtime = "nodejs";
 
@@ -15,10 +15,11 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "", params.get("on"));
   if (!model) return new Response("not found", { status: 404 });
-  const png = new ImageResponse(renderCard(model, "summary"), {
+  const [fonts, logo] = await Promise.all([loadFonts(), loadLogo()]);
+  const png = new ImageResponse(renderCard(model, "summary", logo), {
     width: 1080,
     height: 1350,
-    fonts: await loadFonts(),
+    fonts,
     headers: cacheHeaders(),
   });
   if (params.get("format") !== "jpg") return png;
