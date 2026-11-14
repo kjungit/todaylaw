@@ -819,6 +819,8 @@ export interface components {
             prompt_version: string;
             /** Summary */
             summary: string;
+            /** Concerns */
+            concerns?: string | null;
         };
         /** AdminChannel */
         AdminChannel: {

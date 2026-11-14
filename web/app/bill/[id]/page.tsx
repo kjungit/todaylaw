@@ -9,7 +9,7 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { BigButton, ThreadSection } from "@/components/feed/Thread";
+import { BigButton, Concerns, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
@@ -219,6 +219,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
               {bill.ai.summary.split("\n").filter(Boolean).map((line, i) => (
                 <p key={i}>{line}</p>
               ))}
+              {bill.ai.concerns && <Concerns text={bill.ai.concerns} />}
             </div>
             <p className="text-[12px] text-muted">참고용이며 법적 효력이 없습니다</p>
           </ThreadSection>

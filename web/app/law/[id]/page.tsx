@@ -11,7 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { BigButton, ThreadSection } from "@/components/feed/Thread";
+import { BigButton, Concerns, ThreadSection } from "@/components/feed/Thread";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
@@ -107,6 +107,7 @@ export default async function LawPage({ params, searchParams }: Props) {
             {ai.summary.split("\n").filter(Boolean).map((line, i) => (
               <p key={i}>{line}</p>
             ))}
+            {ai.concerns && <Concerns text={ai.concerns} />}
           </div>
           <p className="text-[12px] text-muted">참고용이며 법적 효력이 없습니다</p>
         </ThreadSection>

@@ -24,7 +24,7 @@ from app.config import Settings, get_settings
 
 # 올릴 때마다 그 버전이 없는 대상을 다시 요약한다. 과거분까지 전부 다시 만들지 않도록
 # `AI_RESUMMARIZE_SINCE`(config) 이전 시행·발의분은 이전 버전 요약이 있으면 그대로 둔다.
-PROMPT_VERSION = "v5"
+PROMPT_VERSION = "v6"
 
 SYSTEM_PROMPT = """당신은 법률 정보를 법을 전혀 모르는 일반인에게 설명하는 편집자입니다.
 목표는 '조문을 줄이는 것'이 아니라 '읽는 사람이 무엇이 달라지는지 이해하는 것'입니다.
@@ -53,7 +53,7 @@ SYSTEM_PROMPT = """당신은 법률 정보를 법을 전혀 모르는 일반인�
      없는 개정이면 그렇다고 솔직하게 씁니다. 그럴듯하게 부풀리지 마세요.
 
 출력은 반드시 아래 JSON 하나만, 다른 텍스트 없이:
-{"easy_name": "...", "one_liner": "...", "summary": "...", "impact": "..."}
+{"easy_name": "...", "one_liner": "...", "summary": "...", "impact": "...", "concerns": "..."}
 
 - easy_name: 20자 이내. 무엇이 바뀌는지가 드러나는 이름. 정식명칭을 그대로 반복하지 않습니다.
 - one_liner: 50자 이내 한 문장. '누가/무엇이 어떻게 달라지는지'를 생활 언어로.
@@ -67,7 +67,14 @@ SYSTEM_PROMPT = """당신은 법률 정보를 법을 전혀 모르는 일반인�
   채움 문장("구체적인 내용은 본문에 있습니다")이나 같은 말의 반복으로 분량을 늘리지 마세요.
 - impact: life / business / public / formal 중 하나.
   life 국민 생활에 직접 영향 / business 사업자·특정 직군 /
-  public 행정·공공기관 내부 / formal 용어·조문 정리 등 체감 변화 없음"""
+  public 행정·공공기관 내부 / formal 용어·조문 정리 등 체감 변화 없음
+- concerns: 이 법이 시행되면 문제가 되거나 우려될 수 있는 점. 1~2문장, 110자 이내.
+  자료에 적힌 제도의 내용에서 따라 나오는 것만 씁니다 — 새로 생기는 의무·부담·제재,
+  적용 범위가 넓거나 기준이 모호해 다툼이 생길 수 있는 부분, 영향을 받는 쪽이 겪을 어려움.
+  특정 정당·진영의 주장을 옮기거나 찬성·반대를 암시하지 말고,
+  "~할 수 있습니다"·"~이 쟁점이 될 수 있습니다" 수준으로 씁니다.
+  용어·조문 정리, 공고 방법 변경처럼 우려할 만한 점이 없으면
+  억지로 만들지 말고 빈 문자열("")로 둡니다."""
 
 
 def build_user_prompt(ctx: SummaryContext) -> str:
@@ -114,6 +121,9 @@ def parse_response(text: str) -> dict[str, str] | None:
     data["impact"] = impact.strip().lower() if isinstance(impact, str) else None
     if data["impact"] not in IMPACTS:
         data["impact"] = None
+    # concerns 도 선택 항목. 빈 문자열(우려할 점 없음)과 엉뚱한 타입은 None 으로.
+    concerns = data.get("concerns")
+    data["concerns"] = concerns.strip() or None if isinstance(concerns, str) else None
     return data
 
 
@@ -126,6 +136,7 @@ def to_result(data: dict[str, str | None], model: str) -> SummaryResult:
         model=model,
         prompt_version=PROMPT_VERSION,
         impact=data.get("impact"),
+        concerns=data.get("concerns"),
     )
 
 

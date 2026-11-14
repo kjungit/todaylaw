@@ -88,6 +88,7 @@ def _ai_fields(summary: AISummary | None) -> AIFields | None:
         one_liner=summary.one_liner,
         impact=summary.impact,
         summary=summary.summary,
+        concerns=summary.concerns,
         model=summary.model,
         prompt_version=summary.prompt_version,
     )

@@ -499,6 +499,19 @@ def test_store_keeps_impact_tag(ingested):
     assert missing is not None and missing["impact"] is None
 
 
+def test_parse_concerns_optional():
+    """concerns 는 있으면 다듬어 싣고, 빈 문자열(우려할 점 없음)·누락·엉뚱한 타입은 None."""
+    from app.ai.claude import parse_response, to_result
+
+    base = '"easy_name":"a","one_liner":"b","summary":"c"'
+    given = parse_response('{' + base + ',"concerns":" 분쟁이 생길 수 있습니다. "}')
+    assert given is not None and given["concerns"] == "분쟁이 생길 수 있습니다."
+    assert to_result(given, "m").concerns == "분쟁이 생길 수 있습니다."
+    assert parse_response('{' + base + ',"concerns":""}')["concerns"] is None  # type: ignore[index]
+    assert parse_response('{' + base + '}')["concerns"] is None  # type: ignore[index]
+    assert parse_response('{' + base + ',"concerns":["x"]}')["concerns"] is None  # type: ignore[index]
+
+
 class _UpcomingOnlyClient(FixtureLawClient):
     """신구법 목록이 비어 있는 실제 상황 — 시행예정분은 목록에 없다.
 

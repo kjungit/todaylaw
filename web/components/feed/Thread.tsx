@@ -3,6 +3,19 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /**
+ * AI 해설 아래 "살펴볼 점" — 시행되면 문제가 되거나 우려될 수 있는 점 1~2문장 (요약 v6~).
+ * 찬반이 아니라 "걸릴 수 있는 부분"이라 경고색 대신 포인트색 세로선만 준다.
+ */
+export function Concerns({ text }: { text: string }) {
+  return (
+    <div className="mt-1 border-l-[3px] border-point/60 pl-3">
+      <div className="text-[12px] font-semibold text-point">살펴볼 점</div>
+      <p className="mt-0.5 text-[14px] leading-[1.6]">{text}</p>
+    </div>
+  );
+}
+
+/**
  * 상세 화면 스레드 한 단락 (LawFeed / BillFeed 보드).
  *   (라벨 원 40) ─ 제목 · 부제
  *        │        본문
