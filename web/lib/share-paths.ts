@@ -64,6 +64,7 @@ export function billShare(item: BillItem): ShareInfo {
     text: item.ai?.one_liner,
     imagePath: cardImagePath("bill", fact.bill_id, "summary"),
     imageFileName: imageFileName(fact.official_name, fact.propose_date),
+    cardPath: `/bill/${fact.bill_id}/card`,
     ogPath: kakaoOgPath("bill", fact.bill_id),
   };
 }
