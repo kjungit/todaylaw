@@ -4,6 +4,7 @@ import Link from "next/link";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { ChangePreview } from "@/components/feed/ChangePreview";
 import { PostActions } from "@/components/feed/PostActions";
+import { ConcernsLine } from "@/components/ConcernsLine";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -113,7 +114,10 @@ export function LawPost({
       title={title}
       body={
         item.ai ? (
-          <span className="text-[15px] leading-[1.55]">{item.ai.one_liner}</span>
+          <span className="flex flex-col gap-1.5">
+            <span className="text-[15px] leading-[1.55]">{item.ai.one_liner}</span>
+            {item.ai.concerns && <ConcernsLine text={item.ai.concerns} />}
+          </span>
         ) : item.change ? (
           <ChangePreview change={item.change} />
         ) : item.parent ? (
@@ -184,7 +188,10 @@ export function BillPost({ item }: { item: BillItem }) {
       title={title}
       body={
         (item.ai?.one_liner ?? item.reason_preview) && (
-          <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
+          <span className="flex flex-col gap-1.5">
+            <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
+            {item.ai?.concerns && <ConcernsLine text={item.ai.concerns} />}
+          </span>
         )
       }
       chip={[item.ai ? fact.official_name : null, fact.committee].filter(Boolean).join(" · ") || null}

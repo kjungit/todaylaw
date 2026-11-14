@@ -797,6 +797,8 @@ export interface components {
             one_liner: string;
             /** Impact */
             impact?: string | null;
+            /** Concerns */
+            concerns?: string | null;
             /** Model */
             model: string;
             /** Prompt Version */
@@ -813,14 +815,14 @@ export interface components {
             one_liner: string;
             /** Impact */
             impact?: string | null;
+            /** Concerns */
+            concerns?: string | null;
             /** Model */
             model: string;
             /** Prompt Version */
             prompt_version: string;
             /** Summary */
             summary: string;
-            /** Concerns */
-            concerns?: string | null;
         };
         /** AdminChannel */
         AdminChannel: {
