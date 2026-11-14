@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
  */
 export function Concerns({ text }: { text: string }) {
   return (
-    <div className="mt-1 border-l-[3px] border-point/60 pl-3">
-      <div className="text-[12px] font-semibold text-point">살펴볼 점</div>
-      <p className="mt-0.5 text-[14px] leading-[1.6]">{text}</p>
+    <div className="mt-1.5 rounded-xl border border-point/25 bg-point/[0.06] px-4 py-3">
+      <div className="mb-1 text-[13px] font-bold text-point">살펴볼 점</div>
+      <p className="text-[15px] font-medium leading-[1.65]">{text}</p>
     </div>
   );
 }
