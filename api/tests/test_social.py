@@ -24,7 +24,13 @@ from app.notify.social import (
     refresh_expiring_tokens,
     save_token,
 )
-from app.notify.telegram import PostItem, StubTelegram, digest_social_text, social_caption
+from app.notify.telegram import (
+    PostItem,
+    StubTelegram,
+    digest_social_text,
+    item_capture_url,
+    social_caption,
+)
 from app.tools.social_auth import authorize_url, code_from_redirect
 
 DAY = date(2026, 9, 21)
@@ -57,6 +63,21 @@ def _item(**kw) -> PostItem:
 
 
 # --- 문구 ------------------------------------------------------------------------
+
+def test_bill_caption_says_proposed_and_links_bill():
+    item = _item(
+        kind="bill", bill_id="PRC_1", version_id=None, law_id=None, law_type=None,
+        dept_name=None, official_name="주택임대차보호법 일부개정법률안",
+        proposer="홍길동 의원 외 9인", committee=None,
+    )
+    assert item.key == "PRC_1"
+    text = social_caption(item, DAY, SITE)
+    assert text.startswith("📝 9월 21일 발의\n\n자동차 검사 주기 연장")
+    assert "주택임대차보호법 일부개정법률안 · 홍길동 의원 외 9인" in text
+    assert f"자세히 → {SITE}/bill/PRC_1" in text
+    assert text.endswith("#오늘의법 #법안 #국회")
+    image = item_capture_url(SITE, item, "jpg")
+    assert image == f"{SITE}/api/capture?type=bill&id=PRC_1&format=jpg"
 
 def test_social_caption_is_plain_text_with_link_and_tags():
     text = social_caption(_item(), DAY, SITE)

@@ -153,10 +153,15 @@ def telegram_dependency() -> Telegram:
 
 @dataclass(slots=True)
 class PostItem:
-    """발송 후보 한 건."""
+    """발송 후보 한 건 — 시행 법령 버전(kind="law") 또는 발의 의안(kind="bill").
 
-    version_id: int
-    law_id: str
+    법령은 version_id·law_id, 의안은 bill_id 가 채워진다. `effective_date` 는 기준일 — 법령은
+    시행일, 의안은 발의일. `key` 는 관리자 API 가 쓰는 대상 식별자
+    (법령: 버전 id 숫자, 의안: bill_id).
+    """
+
+    version_id: int | None
+    law_id: str | None
     official_name: str
     law_type: str | None
     dept_name: str | None
@@ -166,6 +171,19 @@ class PostItem:
     impact: str | None = None  # 영향도 (ai.summarizer.IMPACTS). 관리자 "생활 밀접만" 필터용
     # 현행(그 법령의 마지막 버전)이 아니면 링크가 그날 버전을 가리켜야 한다 (?on=)
     is_current: bool = True
+    kind: str = "law"  # law | bill
+    bill_id: str | None = None
+    proposer: str | None = None  # 의안: "홍길동 의원 외 9인"
+    committee: str | None = None  # 의안: 소관위 (회부 전이면 None)
+
+    @property
+    def key(self) -> str:
+        return self.bill_id if self.kind == "bill" else str(self.version_id)
+
+
+def is_bill_key(key: str) -> bool:
+    """관리자 API 의 대상 식별자 — 숫자면 법령 버전 id, 아니면 bill_id (PRC_… 꼴)."""
+    return not key.isdigit()
 
 
 def _e(text: str) -> str:
@@ -182,8 +200,19 @@ def law_url(site_url: str, law_id: str, on: date | None = None) -> str:
     return f"{url}?on={on.isoformat()}" if on else url
 
 
+def bill_url(site_url: str, bill_id: str) -> str:
+    return f"{site_url.rstrip('/')}/bill/{bill_id}"
+
+
 def item_url(site_url: str, item: PostItem) -> str:
-    return law_url(site_url, item.law_id, None if item.is_current else item.effective_date)
+    if item.kind == "bill":
+        return bill_url(site_url, item.bill_id or "")
+    return law_url(site_url, item.law_id or "", None if item.is_current else item.effective_date)
+
+
+def _bill_meta(item: PostItem) -> str:
+    """의안 캡션 꼬리 — 정식명칭 · 발의자 · 소관위."""
+    return " · ".join(x for x in (item.official_name, item.proposer, item.committee) if x)
 
 
 def pick_digest(items: list[PostItem]) -> list[PostItem]:
@@ -244,37 +273,52 @@ def candidates_message(day: date, items: list[PostItem]) -> tuple[str, dict]:
     return "\n".join(lines), {"inline_keyboard": keyboard}
 
 
+def _head(item: PostItem, today: date) -> str:
+    """캡션 첫 줄 — 법령 "오늘부터 시행" / 의안 "11월 4일 발의" (의안은 '오늘'을 따지지 않는다)."""
+    if item.kind == "bill":
+        return f"📝 {_day(item.effective_date)} 발의"
+    if item.effective_date == today:
+        return "💡 오늘부터 시행"
+    return f"💡 {_day(item.effective_date)} 시행"
+
+
 def post_caption(item: PostItem, today: date, site_url: str) -> str:
     """개별 포스팅 캡션 — 캡처 이미지와 함께 간다."""
-    if item.effective_date == today:
-        head = "💡 오늘부터 시행"
-    else:
-        head = f"💡 {_day(item.effective_date)} 시행"
-    lines = [head, ""]
+    lines = [_head(item, today), ""]
     lines.append(f"<b>{_e(item.easy_name or item.official_name)}</b>")
     if item.one_liner:
         lines.append(_e(item.one_liner))
-    meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
+    if item.kind == "bill":
+        meta = _bill_meta(item)
+    else:
+        meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
     lines += ["", _e(meta), f"→ {item_url(site_url, item)}"]
     return "\n".join(lines)
 
 
 def social_caption(item: PostItem, today: date, site_url: str) -> str:
     """SNS 캡션(HTML 없음) — 스레드·인스타 공용. 해시태그는 끝에."""
-    head = "오늘부터 시행" if item.effective_date == today else f"{_day(item.effective_date)} 시행"
-    lines = [f"💡 {head}", "", item.easy_name or item.official_name]
+    lines = [_head(item, today), "", item.easy_name or item.official_name]
     if item.one_liner:
         lines.append(item.one_liner)
-    meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
-    lines += ["", meta, f"자세히 → {item_url(site_url, item)}", "", "#오늘의법 #법령 #시행"]
+    if item.kind == "bill":
+        meta, tags = _bill_meta(item), "#오늘의법 #법안 #국회"
+    else:
+        meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
+        tags = "#오늘의법 #법령 #시행"
+    lines += ["", meta, f"자세히 → {item_url(site_url, item)}", "", tags]
     return "\n".join(lines)
 
 
 def capture_url(
-    site_url: str, law_id: str, on: date | None = None, fmt: str | None = None
+    site_url: str,
+    law_id: str,
+    on: date | None = None,
+    fmt: str | None = None,
+    type_: str = "law",
 ) -> str:
     """요약 카드 이미지 주소 (웹 /api/capture). 현행이 아닌 버전은 on=, 인스타는 format=jpg."""
-    url = f"{site_url.rstrip('/')}/api/capture?type=law&id={law_id}"
+    url = f"{site_url.rstrip('/')}/api/capture?type={type_}&id={law_id}"
     if on:
         url += f"&on={on.isoformat()}"
     if fmt:
@@ -283,7 +327,11 @@ def capture_url(
 
 
 def item_capture_url(site_url: str, item: PostItem, fmt: str | None = None) -> str:
-    return capture_url(site_url, item.law_id, None if item.is_current else item.effective_date, fmt)
+    if item.kind == "bill":
+        return capture_url(site_url, item.bill_id or "", None, fmt, type_="bill")
+    return capture_url(
+        site_url, item.law_id or "", None if item.is_current else item.effective_date, fmt
+    )
 
 
 def mark_posted(reply_markup: dict | None, callback_data: str) -> dict:

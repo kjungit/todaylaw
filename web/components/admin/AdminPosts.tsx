@@ -10,8 +10,13 @@ import type { AdminPostItem, AdminPostsOut, AdminPublishOut } from "@/lib/types"
 
 import { AdminHeading } from "./AdminShell";
 
-// laws 법률만 · life 생활 밀접(생활·사업자 영향도, 법령 종류 무관) · all 전부
+// law 그날 시행 법령 · bill 그날 발의 의안
+type Kind = "law" | "bill";
+// laws 법률만(법령 탭) · life 생활 밀접(생활·사업자 영향도) · all 전부
 type Filter = "laws" | "life" | "all";
+
+const KIND_LABEL: Record<Kind, string> = { law: "시행 법령", bill: "발의 법안" };
+const DEFAULT_FILTER: Record<Kind, Filter> = { law: "laws", bill: "all" };
 
 function matches(filter: Filter, item: AdminPostItem): boolean {
   if (filter === "all") return true;
@@ -25,33 +30,38 @@ const STATUS_TEXT: Record<string, string> = {
   failed: "실패했어요. 다시 눌러 주세요",
 };
 
-/** 관리자 게시 관리 — 날짜별 시행분을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
+/** 관리자 게시 관리 — 날짜별 시행 법령·발의 의안을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
 export function AdminPosts() {
   const [day, setDay] = useState(todayIso());
+  const [kind, setKind] = useState<Kind>("law");
   const [data, setData] = useState<AdminPostsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("laws");
 
-  const load = useCallback(async (target: string) => {
+  const load = useCallback(async (target: string, which: Kind) => {
     setData(null);
     setError(null);
     try {
-      setData(await adminFetch<AdminPostsOut>(`/api/admin/posts?day=${target}`));
+      setData(await adminFetch<AdminPostsOut>(`/api/admin/posts?day=${target}&kind=${which}`));
     } catch (e) {
       setError(e instanceof Error ? e.message : "목록을 불러오지 못했어요.");
     }
   }, []);
 
   useEffect(() => {
-    void load(day);
-  }, [day, load]);
+    void load(day, kind);
+  }, [day, kind, load]);
+
+  function switchKind(next: Kind) {
+    if (next === kind) return;
+    setKind(next);
+    setFilter(DEFAULT_FILTER[next]);
+  }
 
   // 올린 뒤 그 건의 상태만 바꾼다 — 목록 전체를 다시 받으면 편집 중인 캡션이 날아간다
-  function patchItem(versionId: number, posted: AdminPostItem["posted"]) {
+  function patchItem(key: string, posted: AdminPostItem["posted"]) {
     setData((prev) =>
-      prev
-        ? { ...prev, items: prev.items.map((i) => (i.version_id === versionId ? { ...i, posted } : i)) }
-        : prev,
+      prev ? { ...prev, items: prev.items.map((i) => (i.key === key ? { ...i, posted } : i)) } : prev,
     );
   }
 
@@ -62,39 +72,48 @@ export function AdminPosts() {
     : [];
   const lawCount = data?.items.filter((i) => i.law_type === "법률").length ?? 0;
   const lifeCount = data?.items.filter((i) => isCloseToLife(i.impact)).length ?? 0;
+  const filterBtn = (on: boolean) => `h-10 px-3 ${on ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`;
 
   return (
     <div className="flex flex-col gap-4">
-      <AdminHeading title="게시 관리" description="시행분을 보고 채널별로 골라 올립니다. SNS 버튼은 토큰이 연결된 채널만 보여요" />
+      <AdminHeading
+        title="게시 관리"
+        description="그날 시행된 법령이나 발의된 법안을 보고 채널별로 골라 올립니다. SNS 버튼은 토큰이 연결된 채널만 보여요"
+      />
       <div className="flex flex-wrap items-center gap-2">
+        <div className="flex overflow-hidden rounded-xl border border-border text-[13px] font-semibold">
+          {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
+            <button key={k} type="button" onClick={() => switchKind(k)} className={filterBtn(kind === k)}>
+              {KIND_LABEL[k]}
+            </button>
+          ))}
+        </div>
         <input
           type="date"
           value={day}
           onChange={(e) => e.target.value && setDay(e.target.value)}
           className="h-10 rounded-xl border border-border bg-bg px-3 text-[14px] tnum"
-          aria-label="시행일"
+          aria-label={kind === "bill" ? "발의일" : "시행일"}
         />
         <div className="flex overflow-hidden rounded-xl border border-border text-[13px] font-semibold">
-          <button
-            type="button"
-            onClick={() => setFilter("laws")}
-            className={`h-10 px-3 ${filter === "laws" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
-          >
-            법률만 {data && <span className="tnum">({lawCount})</span>}
-          </button>
+          {kind === "law" && (
+            <button type="button" onClick={() => setFilter("laws")} className={filterBtn(filter === "laws")}>
+              법률만 {data && <span className="tnum">({lawCount})</span>}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setFilter("life")}
-            title="AI 영향도가 '생활' 또는 '사업자'인 것 — 시행령·규칙 포함"
-            className={`h-10 px-3 ${filter === "life" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
+            title={
+              kind === "law"
+                ? "AI 영향도가 '생활' 또는 '사업자'인 것 — 시행령·규칙 포함"
+                : "AI 영향도가 '생활' 또는 '사업자'인 법안"
+            }
+            className={filterBtn(filter === "life")}
           >
             생활 밀접만 {data && <span className="tnum">({lifeCount})</span>}
           </button>
-          <button
-            type="button"
-            onClick={() => setFilter("all")}
-            className={`h-10 px-3 ${filter === "all" ? "bg-text text-bg" : "text-muted hover:bg-sunken"}`}
-          >
+          <button type="button" onClick={() => setFilter("all")} className={filterBtn(filter === "all")}>
             전부 {data && <span className="tnum">({data.items.length})</span>}
           </button>
         </div>
@@ -111,28 +130,21 @@ export function AdminPosts() {
           <Loader2 className="h-4 w-4 animate-spin" /> 불러오는 중
         </p>
       )}
-      {data && items.length === 0 && (
-        <p className="text-[14px] text-muted">
-          {data.items.length === 0
-            ? "이날 시행되는 법령이 없어요."
-            : filter === "life"
-              ? "생활·사업자에 영향이 있다고 분류된 요약이 없어요. 영향도는 11월분 이후 요약(v5)에만 붙어요."
-              : "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요."}
-        </p>
-      )}
+      {data && items.length === 0 && <p className="text-[14px] text-muted">{emptyText(kind, filter, data.items.length)}</p>}
 
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
-          <PostCard
-            key={item.version_id}
-            item={item}
-            channels={data?.channels ?? []}
-            onPosted={(posted) => patchItem(item.version_id, posted)}
-          />
+          <PostCard key={item.key} item={item} channels={data?.channels ?? []} onPosted={(posted) => patchItem(item.key, posted)} />
         ))}
       </ul>
     </div>
   );
+}
+
+function emptyText(kind: Kind, filter: Filter, total: number): string {
+  if (total === 0) return kind === "bill" ? "이날 발의된 법안이 없어요." : "이날 시행되는 법령이 없어요.";
+  if (filter === "life") return "생활·사업자에 영향이 있다고 분류된 요약이 없어요. 영향도는 11월분 이후 요약(v5)에만 붙어요.";
+  return "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요.";
 }
 
 function PostCard({
@@ -151,12 +163,13 @@ function PostCard({
 
   const pending = channels.filter((c) => !item.posted[c.name]);
   const edited = caption.trim() !== item.caption.trim();
+  const bill = item.kind === "bill";
 
   async function send(names: string[], label: string) {
     setBusy(label);
     setNote(null);
     try {
-      const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${item.version_id}/publish`, {
+      const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${encodeURIComponent(item.key)}/publish`, {
         method: "POST",
         body: JSON.stringify({ channels: names, caption: edited ? caption : null }),
       });
@@ -191,11 +204,19 @@ function PostCard({
 
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
-          <span className={`rounded-md px-1.5 py-0.5 font-semibold ${item.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken"}`}>
-            {item.law_type ?? "법령"}
-          </span>
+          {bill ? (
+            <span className="rounded-md border border-point px-1.5 py-0.5 font-semibold text-point">법안</span>
+          ) : (
+            <span className={`rounded-md px-1.5 py-0.5 font-semibold ${item.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken"}`}>
+              {item.law_type ?? "법령"}
+            </span>
+          )}
           <ImpactTag impact={item.impact} size={12} />
-          {item.dept_name && <span>{item.dept_name}</span>}
+          {bill ? (
+            <span>{[item.proposer, item.committee ?? "소관위 회부 전"].filter(Boolean).join(" · ")}</span>
+          ) : (
+            item.dept_name && <span>{item.dept_name}</span>
+          )}
           <a href={item.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 hover:underline">
             상세 <ExternalLink className="h-3 w-3" />
           </a>
@@ -203,6 +224,7 @@ function PostCard({
         <p className="text-[16px] font-bold leading-snug">{item.easy_name ?? item.official_name}</p>
         {item.easy_name && <p className="text-[13px] text-muted">{item.official_name}</p>}
         {item.one_liner && <p className="text-[14px] leading-relaxed">{item.one_liner}</p>}
+        {!item.easy_name && bill && <p className="text-[13px] text-muted">AI 요약이 아직 없어요. 카드에는 정식명칭만 들어가요.</p>}
 
         <button
           type="button"
