@@ -4,7 +4,7 @@ import Link from "next/link";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { ChangePreview } from "@/components/feed/ChangePreview";
 import { PostActions } from "@/components/feed/PostActions";
-import { ConcernsLine } from "@/components/ConcernsLine";
+import { ConcernsBox } from "@/components/AiBoxes";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -116,7 +116,7 @@ export function LawPost({
         item.ai ? (
           <span className="flex flex-col gap-1.5">
             <span className="text-[15px] leading-[1.55]">{item.ai.one_liner}</span>
-            {item.ai.concerns && <ConcernsLine text={item.ai.concerns} />}
+            {item.ai.concerns && <ConcernsBox text={item.ai.concerns} compact />}
           </span>
         ) : item.change ? (
           <ChangePreview change={item.change} />
@@ -190,7 +190,7 @@ export function BillPost({ item }: { item: BillItem }) {
         (item.ai?.one_liner ?? item.reason_preview) && (
           <span className="flex flex-col gap-1.5">
             <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
-            {item.ai?.concerns && <ConcernsLine text={item.ai.concerns} />}
+            {item.ai?.concerns && <ConcernsBox text={item.ai.concerns} compact />}
           </span>
         )
       }
