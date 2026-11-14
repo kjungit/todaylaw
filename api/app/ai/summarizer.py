@@ -85,6 +85,9 @@ class SummaryResult:
     model: str
     prompt_version: str
     impact: str | None = None  # IMPACTS 중 하나. 모델이 안 주거나 엉뚱한 값이면 None
+    # 살펴볼 점(v6~) — 새로 생기는 부담·제재, 기준이 모호해 다툼이 될 수 있는 부분. 1~2문장.
+    # 자료에 드러난 제도에서 따라 나오는 것만, 찬반 없이. 우려할 점이 없는 형식 개정은 None.
+    concerns: str | None = None
 
 
 class Summarizer(Protocol):

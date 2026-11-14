@@ -85,6 +85,8 @@ export interface ShareModel {
   meta: string; // 자동차관리법 · 국토교통부
   oneLiner: string | null;
   explanation: string | null; // AI 해설 (없으면 null)
+  /** 살펴볼 점 — 시행되면 문제가 되거나 우려될 수 있는 점 1~2문장 (v6~, 없으면 null) */
+  concerns: string | null;
   /** 바뀐 부분만 — "2년마다" → "3년마다" */
   change: { before: string | null; after: string | null } | null;
   facts: [string, string][]; // 한눈에 정리 표
@@ -114,6 +116,7 @@ export async function loadShareModel(
         meta: [law.ai ? fact.official_name : null, fact.dept_name?.split(",").join(", ")].filter(Boolean).join(" · "),
         oneLiner: law.ai?.one_liner ?? null,
         explanation: law.ai?.summary ?? null,
+        concerns: law.ai?.concerns ?? null,
         change: first ? changedPart(first.before, first.after) : null,
         facts: [
           ["법령", fact.official_name],
@@ -145,6 +148,7 @@ export async function loadShareModel(
         meta: [bill.ai ? fact.official_name : null, fact.committee ?? "소관위 회부 전"].filter(Boolean).join(" · "),
         oneLiner: bill.ai?.one_liner ?? null,
         explanation: bill.ai?.summary ?? null,
+        concerns: bill.ai?.concerns ?? null,
         change: null,
         facts: [
           ["법안", fact.official_name],

@@ -198,19 +198,20 @@ const EXPLAIN_MAX = 200;
  * 3 · 해설 — 해설은 문단(한마디로 · 누구에게 · 배경 · 📖 용어)으로 온다.
  * 첫 문단(한마디로)은 항상, 둘째 문단(누구에게)은 합쳐서 EXPLAIN_MAX 자 안에 들어갈 때만.
  */
-export function explainBody(explanation: string | null): string | null {
+export function explainBody(explanation: string | null, max = EXPLAIN_LONG): string | null {
   const paragraphs = (explanation ?? "")
     .split("\n")
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean);
   if (paragraphs.length === 0) return null;
   const [first, second] = paragraphs;
-  if (second && first.length + second.length + 1 <= EXPLAIN_MAX) return `${first} ${second}`;
-  return cutAtSentence(first, EXPLAIN_LONG);
+  const body = second && first.length + second.length + 1 <= EXPLAIN_MAX ? `${first} ${second}` : first;
+  return cutAtSentence(body, max);
 }
 
 /** 문단 하나가 너무 길면(옛 v4 요약은 한 문단) 글자 수 안의 마지막 문장 끝에서 자른다 — "…"로 끊기지 않게. */
 const EXPLAIN_LONG = 230; // 40px 기준 7줄에 들어가는 분량
+const EXPLAIN_WITH_CONCERNS = 180; // 살펴볼 점이 아래 붙으면 6줄
 
 function cutAtSentence(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -221,7 +222,7 @@ function cutAtSentence(text: string, max: number): string {
 
 function Explain(m: ShareModel, logo: string) {
   const headline = m.oneLiner ?? m.title;
-  const body = explainBody(m.explanation);
+  const body = explainBody(m.explanation, m.concerns ? EXPLAIN_WITH_CONCERNS : EXPLAIN_LONG);
   return (
     <Frame logo={logo} page={pageOf(m, 3)} footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : sourceOf(m)}>
       <Pill size={32} outline>
@@ -231,11 +232,22 @@ function Explain(m: ShareModel, logo: string) {
         {glue(headline)}
       </div>
       {body && (
-        <div style={{ ...clamp(7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
+        <div style={{ ...clamp(m.concerns ? 6 : 7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
           {glue(body)}
         </div>
       )}
+      {m.concerns && <Concerns text={m.concerns} />}
     </Frame>
+  );
+}
+
+/** 살펴볼 점 — 해설 아래 한 덩어리. 찬반이 아니라 "시행되면 걸릴 수 있는 부분"이라 포인트색 세로선만 준다. */
+function Concerns({ text, size = 34 }: { text: string; size?: number }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, borderLeft: `6px solid ${C.accent}`, paddingLeft: 32 }}>
+      <div style={{ fontSize: size * 0.8, fontWeight: 700, color: C.accent }}>살펴볼 점</div>
+      <div style={{ ...clamp(3), fontSize: size, lineHeight: 1.5 }}>{glue(text)}</div>
+    </div>
   );
 }
 
@@ -313,6 +325,8 @@ function Summary(m: ShareModel, logo: string) {
           </div>
         </div>
       )}
+      {/* 전/후 박스가 없을 때(의안·긴 개정)만 살펴볼 점이 들어갈 자리가 있다 */}
+      {!hasChange && m.concerns && <Concerns text={m.concerns} size={32} />}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
     </Frame>
   );

@@ -47,6 +47,8 @@ class AISummary(Base, TimestampMixin):
     prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
     # 영향도 꼬리표 (ai.summarizer.IMPACTS). v5 이전 요약과 모델이 안 준 경우는 NULL.
     impact: Mapped[str | None] = mapped_column(String(10))
+    # 살펴볼 점 (ai.summarizer.SummaryResult.concerns). v6 이전 요약과 우려할 점이 없는 개정은 NULL.
+    concerns: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         UniqueConstraint("target_type", "target_id", "prompt_version", name="uq_summary"),

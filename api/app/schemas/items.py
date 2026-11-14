@@ -38,6 +38,8 @@ class AIFields(AIBrief):
     """상세용 — 해설 본문까지."""
 
     summary: str
+    # 살펴볼 점: 시행되면 문제가 되거나 우려될 수 있는 점 1~2문장 (v6~). 없으면 None
+    concerns: str | None = None
 
 
 class LawFact(BaseModel):
