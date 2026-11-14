@@ -5,11 +5,45 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any
 
 import httpx
 
 from app.config import Settings, get_settings
+
+log = logging.getLogger(__name__)
+
+# 연결·전송 실패(ConnectTimeout, ReadTimeout, ConnectError …) 뒤 쉬는 시간. 길이만큼 더 시도한다.
+# 06:00 배치가 법제처 접속 시간 초과로 이틀 연속 첫 요청에서 죽었다(2026-11-13·14) — 한 번
+# 실패한 걸 바로 포기하지 않는다. HTTP 4xx/5xx 응답은 재시도하지 않는다(요청이 잘못된 것).
+RETRY_WAITS: tuple[float, ...] = (20.0, 40.0)
+
+
+async def get_json(client: httpx.AsyncClient, path: str, params: dict[str, Any]) -> dict[str, Any]:
+    """GET → JSON. 전송 실패는 RETRY_WAITS 만큼 쉬었다가 다시 시도한다. 끝내 안 되면 예외."""
+    for attempt, wait in enumerate((*RETRY_WAITS, None)):
+        try:
+            response = await client.get(path, params=params)
+        except httpx.TransportError as exc:
+            if wait is None:
+                raise
+            log.warning(
+                "%s%s 연결 실패 (%s, %d번째) — %.0f초 뒤 재시도",
+                client.base_url,
+                path,
+                type(exc).__name__,
+                attempt + 1,
+                wait,
+            )
+            await asyncio.sleep(wait)
+            continue
+        # 국회 API 는 에러도 HTTP 200 으로 온다. 상태코드는 전송 실패만 잡고,
+        # 실제 성공 여부는 parsers.assembly.unwrap() 의 RESULT.CODE 검사에서 판별한다.
+        response.raise_for_status()
+        return response.json()
+    raise AssertionError("unreachable")
 
 
 class LiveLawClient:
@@ -24,43 +58,42 @@ class LiveLawClient:
         )
 
     async def search(self, ef_yd: str, page: int = 1, display: int = 100) -> dict[str, Any]:
-        response = await self._client.get(
+        return await get_json(
+            self._client,
             "/lawSearch.do",
-            params={
+            {
                 "OC": self.settings.law_api_oc,
                 # eflaw(시행일 법령) vs law(현행법령) — 키 발급 후 결과를 비교해 확정한다.
                 "target": self.settings.law_list_target,
                 "type": "JSON",
-                "efYd": ef_yd,       # 20260901~20260930 — 범위 조회 지원 확정
-                "sort": "efasc",     # 시행일자 오름차순
+                "efYd": ef_yd,  # 20260901~20260930 — 범위 조회 지원 확정
+                "sort": "efasc",  # 시행일자 오름차순
                 "display": min(display, 100),  # 페이지당 최대 100건
                 "page": page,
             },
         )
-        response.raise_for_status()
-        return response.json()
 
     async def detail(self, mst: str) -> dict[str, Any]:
         # 본문 조회는 법령 1건당 1회다. 초기 백필은 반드시 분할 실행해야 한다.
-        response = await self._client.get(
+        return await get_json(
+            self._client,
             "/lawService.do",
-            params={
+            {
                 "OC": self.settings.law_api_oc,
                 "target": "law",
                 "MST": mst,
                 "type": "JSON",
             },
         )
-        response.raise_for_status()
-        return response.json()
 
     async def old_and_new_search(
         self, ef_yd: str, page: int = 1, display: int = 100
     ) -> dict[str, Any]:
         # 실응답 확인: 루트 OldAndNewLawSearch / 배열 oldAndNew.
-        response = await self._client.get(
+        return await get_json(
+            self._client,
             "/lawSearch.do",
-            params={
+            {
                 "OC": self.settings.law_api_oc,
                 "target": "oldAndNew",
                 "type": "JSON",
@@ -70,36 +103,32 @@ class LiveLawClient:
                 "page": page,
             },
         )
-        response.raise_for_status()
-        return response.json()
 
     async def old_and_new_detail(self, seq: str) -> dict[str, Any]:
         # 실응답 확인: 키는 MST(=신구법일련번호). ID 로 부르면 "일치하는 신구법 없습니다".
-        response = await self._client.get(
+        return await get_json(
+            self._client,
             "/lawService.do",
-            params={
+            {
                 "OC": self.settings.law_api_oc,
                 "target": "oldAndNew",
                 "MST": seq,
                 "type": "JSON",
             },
         )
-        response.raise_for_status()
-        return response.json()
 
     async def structure(self, law_id: str) -> dict[str, Any]:
         # 실응답 확인: 루트 법령체계도 / 기본정보 · 관련법령 · 상하위법. 키는 법령ID.
-        response = await self._client.get(
+        return await get_json(
+            self._client,
             "/lawService.do",
-            params={
+            {
                 "OC": self.settings.law_api_oc,
                 "target": "lsStmd",
                 "ID": law_id,
                 "type": "JSON",
             },
         )
-        response.raise_for_status()
-        return response.json()
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -124,14 +153,11 @@ class LiveAssemblyClient:
         )
 
     async def _get(self, service: str, **params: Any) -> dict[str, Any]:
-        response = await self._client.get(
+        return await get_json(
+            self._client,
             f"/{service}",
-            params={"KEY": self.settings.assembly_api_key, "Type": "json", **params},
+            {"KEY": self.settings.assembly_api_key, "Type": "json", **params},
         )
-        # 주의: 에러도 HTTP 200 으로 온다. 상태코드는 전송 실패만 잡는다.
-        # 실제 성공 여부는 parsers.assembly.unwrap() 의 RESULT.CODE 검사에서 판별한다.
-        response.raise_for_status()
-        return response.json()
 
     async def bills(self, p_index: int = 1, p_size: int = 100) -> dict[str, Any]:
         # AGE(대수)는 필수. 1회 최대 1,000건.

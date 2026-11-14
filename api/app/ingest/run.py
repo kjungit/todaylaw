@@ -1,11 +1,11 @@
 """수집 배치 진입점.
 
-    uv run python -m app.ingest.run --job law_sync
-    uv run python -m app.ingest.run --job bill_sync
-    uv run python -m app.ingest.run --job bill_refresh      # 주 1회 — 지난 의안 상태 갱신
-    uv run python -m app.ingest.run --job ai_summary
-    uv run python -m app.ingest.run --job all
-    uv run python -m app.ingest.run --job telegram_digest   # all 에 포함되지 않음 (08:00 별도 실행)
+uv run python -m app.ingest.run --job law_sync
+uv run python -m app.ingest.run --job bill_sync
+uv run python -m app.ingest.run --job bill_refresh      # 주 1회 — 지난 의안 상태 갱신
+uv run python -m app.ingest.run --job ai_summary
+uv run python -m app.ingest.run --job all
+uv run python -m app.ingest.run --job telegram_digest   # all 에 포함되지 않음 (08:00 별도 실행)
 """
 
 from __future__ import annotations
@@ -67,12 +67,37 @@ Reports = list[tuple[str, JobResult]]
 
 def _report(reports: Reports, job: str, result: JobResult) -> None:
     reports.append((job, result))
-    line = (
-        f"[{job}] fetched={result.fetched} upserted={result.upserted} failed={result.failed}"
-    )
+    line = f"[{job}] fetched={result.fetched} upserted={result.upserted} failed={result.failed}"
     print(line)
     for note in result.notes:
         print(f"  · {note}")
+
+
+class JobsFailed(RuntimeError):
+    """`all` 에서 하나 이상의 잡이 죽었다. 나머지는 돌았고, 배치는 실패로 보고한다."""
+
+
+Failures = list[tuple[str, BaseException]]
+
+
+async def _attempt(job: str, coro, reports: Reports, failures: Failures) -> None:
+    """잡 하나가 죽어도 다음 잡은 돈다.
+
+    법령 수집이 법제처 접속 실패로 죽었을 때 의안 수집·AI 요약까지 통째로 빠지면 사이트가
+    이틀째 멈춘 것처럼 보인다(2026-11-13·14). 실패는 모아 두었다가 끝에 배치 실패로 올린다
+    — sync_runs 에는 run_tracked 가 이미 failed 로 남겼다.
+    """
+    try:
+        _report(reports, job, await coro)
+    except Exception as exc:  # noqa: BLE001 — 어떤 예외든 다음 잡으로
+        log.exception("%s 실패 — 다음 잡은 계속 돈다", job)
+        failures.append((job, exc))
+        reports.append((job, JobResult(notes=[f"실패: {_describe(exc)}"])))
+
+
+def _describe(exc: BaseException) -> str:
+    text = f"{type(exc).__name__}: {exc}".rstrip(": ")
+    return text[:200]
 
 
 async def main(argv: list[str] | None = None) -> int:
@@ -158,6 +183,7 @@ async def _send_ops_report(settings, job, reports, warnings, error, started) -> 
 
 async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
     law_client = assembly_client = None
+    failures: Failures = []
     try:
         async with SessionLocal() as session:
             # 관리자 페이지에서 바꾼 운영 설정(자동 게시 모드 등)이 env 보다 우선한다
@@ -179,17 +205,21 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                 law_client = make_law_client(settings)
                 ranges = args.ef_yd or _fixture_ranges(settings) or default_law_ranges()
                 print(f"  ef_yd ranges: {ranges}")
-                _report(reports, "law_sync", await law_sync(session, law_client, ranges))
+                await _attempt("law_sync", law_sync(session, law_client, ranges), reports, failures)
 
             if args.job in ("bill_sync", "all"):
                 assembly_client = make_assembly_client(settings)
                 since = _bill_since(args.since, settings)
-                _report(reports, "bill_sync", await bill_sync(session, assembly_client, since))
+                await _attempt(
+                    "bill_sync", bill_sync(session, assembly_client, since), reports, failures
+                )
 
             # 주 1회 — 지난 의안의 가결·폐기 반영. 'all' 에는 넣지 않는다(호출 22회).
             if args.job == "bill_refresh":
                 assembly_client = make_assembly_client(settings)
-                _report(reports, "bill_refresh", await bill_refresh(session, assembly_client))
+                await _attempt(
+                    "bill_refresh", bill_refresh(session, assembly_client), reports, failures
+                )
 
             if args.job in ("ai_summary", "all"):
                 summarizer = make_summarizer(settings)
@@ -200,11 +230,13 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                 bill_budget = (
                     args.bill_budget if args.bill_budget is not None else settings.ai_bill_budget
                 )
-                print(f"  budget: 법령 {law_budget or '무제한'} / 법안 {bill_budget or '무제한'}")
-                _report(
-                    reports,
+                def _b(n: int | None) -> str:
+                    return "무제한" if n is None else str(n)  # 0 은 '부르지 않음'
+
+                print(f"  budget: 법령 {_b(law_budget)} / 법안 {_b(bill_budget)}")
+                await _attempt(
                     "ai_summary",
-                    await ai_summary(
+                    ai_summary(
                         session,
                         summarizer,
                         prompt_version=prompt_version,
@@ -214,6 +246,8 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                         bill_since=_summary_since(args.since, settings),
                         resummarize_since=settings.ai_resummarize_since,
                     ),
+                    reports,
+                    failures,
                 )
                 usage_note = getattr(summarizer, "usage_note", lambda: None)()
                 if usage_note:
@@ -249,6 +283,11 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                     "telegram_digest",
                     await telegram_digest(session, get_telegram(settings), settings),
                 )
+
+            if failures:
+                # 죽은 잡이 있으면 배치는 실패다(종료 코드 ≠ 0, 보고는 ❌).
+                # 나머지 잡과 캐시 갱신은 이미 돌았다.
+                raise JobsFailed(", ".join(f"{job}: {_describe(exc)}" for job, exc in failures))
     finally:
         await close_if_needed(law_client)
         await close_if_needed(assembly_client)
