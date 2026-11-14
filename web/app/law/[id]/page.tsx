@@ -11,7 +11,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { BigButton, Concerns, ThreadSection } from "@/components/feed/Thread";
+import { ConcernsBox, OneLinerBox } from "@/components/AiBoxes";
+import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
@@ -107,7 +108,6 @@ export default async function LawPage({ params, searchParams }: Props) {
             {ai.summary.split("\n").filter(Boolean).map((line, i) => (
               <p key={i}>{line}</p>
             ))}
-            {ai.concerns && <Concerns text={ai.concerns} />}
           </div>
           <p className="text-[12px] text-muted">참고용이며 법적 효력이 없습니다</p>
         </ThreadSection>
@@ -283,7 +283,12 @@ export default async function LawPage({ params, searchParams }: Props) {
 
         <div className="flex flex-col gap-1.5">
           <h2 className="text-[24px] font-bold leading-[1.35] tracking-[-0.03em]">{title}</h2>
-          {law.ai && <p className="text-[16px] leading-relaxed">{law.ai.one_liner}</p>}
+          {law.ai && (
+            <div className="flex flex-col gap-2 pt-1">
+              <OneLinerBox text={law.ai.one_liner} impact={law.ai.impact} />
+              {law.ai.concerns && <ConcernsBox text={law.ai.concerns} />}
+            </div>
+          )}
           {law.ai && (
             <span className="mt-1 self-start rounded-lg border border-border px-2.5 py-1 text-[13px] text-muted">
               {fact.official_name}

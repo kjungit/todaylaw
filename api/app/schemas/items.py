@@ -30,6 +30,9 @@ class AIBrief(BaseModel):
     one_liner: str
     # 영향도: life 생활 / business 사업자·직군 / public 행정 내부 / formal 형식 정비. 옛 요약은 None
     impact: str | None = None
+    # 살펴볼 점: 시행되면 문제가 되거나 우려될 수 있는 점 1~2문장, 110자 이내 (v6~). 없으면 None.
+    # 목록에도 싣는다 — 피드 카드와 상세 상단(한 줄 정리 아래)에 함께 보여 준다.
+    concerns: str | None = None
     model: str
     prompt_version: str
 
@@ -38,8 +41,6 @@ class AIFields(AIBrief):
     """상세용 — 해설 본문까지."""
 
     summary: str
-    # 살펴볼 점: 시행되면 문제가 되거나 우려될 수 있는 점 1~2문장 (v6~). 없으면 None
-    concerns: str | None = None
 
 
 class LawFact(BaseModel):

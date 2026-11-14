@@ -9,7 +9,8 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { BigButton, Concerns, ThreadSection } from "@/components/feed/Thread";
+import { ConcernsBox, OneLinerBox } from "@/components/AiBoxes";
+import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
@@ -129,7 +130,12 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
 
         <div className="flex flex-col gap-1.5">
           <h2 className="text-[24px] font-bold leading-[1.35] tracking-[-0.03em]">{title}</h2>
-          {bill.ai && <p className="text-[16px] leading-relaxed">{bill.ai.one_liner}</p>}
+          {bill.ai && (
+            <div className="flex flex-col gap-2 pt-1">
+              <OneLinerBox text={bill.ai.one_liner} impact={bill.ai.impact} />
+              {bill.ai.concerns && <ConcernsBox text={bill.ai.concerns} />}
+            </div>
+          )}
           {bill.ai && (
             <span className="mt-1 self-start rounded-lg border border-border px-2.5 py-1 text-[13px] text-muted">
               {fact.official_name}
@@ -219,7 +225,6 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
               {bill.ai.summary.split("\n").filter(Boolean).map((line, i) => (
                 <p key={i}>{line}</p>
               ))}
-              {bill.ai.concerns && <Concerns text={bill.ai.concerns} />}
             </div>
             <p className="text-[12px] text-muted">참고용이며 법적 효력이 없습니다</p>
           </ThreadSection>
