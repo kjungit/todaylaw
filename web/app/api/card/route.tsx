@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 import { renderCard, type CardKind } from "@/lib/cards";
-import { cacheHeaders, loadFonts, loadShareModel } from "@/lib/share-image";
+import { cacheHeaders, loadFonts, loadLogo, loadShareModel } from "@/lib/share-image";
 
 export const runtime = "nodejs"; // 폰트 파일을 fs 로 읽는다
 
@@ -23,10 +23,11 @@ export async function GET(request: Request) {
   if (!model) return new Response("not found", { status: 404 });
   if (model.type === "bill" && n !== "summary") return new Response("bill: summary only", { status: 400 });
 
-  return new ImageResponse(renderCard(model, n), {
+  const [fonts, logo] = await Promise.all([loadFonts(), loadLogo()]);
+  return new ImageResponse(renderCard(model, n, logo), {
     width: 1080,
     height: 1350,
-    fonts: await loadFonts(),
+    fonts,
     headers: cacheHeaders(),
   });
 }
