@@ -1,6 +1,7 @@
 """관리자 페이지 API (/admin/*) — .docs/12 D절.
 
-  /posts      시행분을 보고 채널별로 골라 올린다 (텔레그램 DM 버튼과 같은 publish(), 캡션 수정 가능)
+  /posts      시행분(kind=law) · 발의분(kind=bill)을 보고 채널별로 골라 올린다
+              (텔레그램 DM 버튼과 같은 publish(), 캡션 수정 가능)
   /overview   운영 현황 — 마지막 배치, 오늘 건수, 미해결 실패, DB 용량
   /history    채널별 게시 이력
   /social     스레드·인스타 토큰 상태 · 연결 해제
@@ -12,7 +13,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -22,10 +23,19 @@ from app.auth import admin_user
 from app.clock import today_kst
 from app.config import get_settings
 from app.db import SessionDep
-from app.models import AISummary, IngestFailure, Law, LawVersion, SocialPost, SocialToken, SyncRun
+from app.models import (
+    AISummary,
+    Bill,
+    IngestFailure,
+    Law,
+    LawVersion,
+    SocialPost,
+    SocialToken,
+    SyncRun,
+)
 from app.models.enums import ItemType
 from app.notify.db_size import check_db_size
-from app.notify.digest import TELEGRAM, load_items, posted_channels, publish
+from app.notify.digest import TELEGRAM, load_bill_items, load_items, posted_channels, publish
 from app.notify.social import LABELS, SPECS, load_posters
 from app.notify.telegram import (
     Telegram,
@@ -49,12 +59,17 @@ CHANNEL_LABELS = {TELEGRAM: "텔레그램", "threads": "스레드", "instagram":
 
 
 class AdminPostItem(BaseModel):
-    version_id: int
-    law_id: str
+    kind: str  # law 시행 법령 / bill 발의 의안
+    key: str  # publish 대상 식별자 — 법령: version_id, 의안: bill_id
+    version_id: int | None  # 법령만
+    law_id: str | None  # 법령만
+    bill_id: str | None  # 의안만
     official_name: str
-    law_type: str | None
-    dept_name: str | None
-    effective_date: date
+    law_type: str | None  # 법령만 (법률 · 대통령령 …)
+    dept_name: str | None  # 법령만
+    proposer: str | None  # 의안만 — "홍길동 의원 외 9인"
+    committee: str | None  # 의안만 — 소관위 (회부 전이면 None)
+    effective_date: date  # 법령 시행일 / 의안 발의일
     easy_name: str | None
     one_liner: str | None
     impact: str | None  # life/business/public/formal — "생활 밀접만 보기" 필터
@@ -71,6 +86,7 @@ class AdminChannel(BaseModel):
 
 class AdminPostsOut(BaseModel):
     day: date
+    kind: str  # law | bill — items 가 그날 시행분인지 발의분인지
     channels: list[AdminChannel]  # 지금 올릴 수 있는 채널 (토큰이 있는 SNS 만)
     items: list[AdminPostItem]
 
@@ -94,24 +110,35 @@ async def _enabled_channels(session) -> list[AdminChannel]:
 
 @router.get("/posts", response_model=AdminPostsOut)
 async def list_posts(
-    session: SessionDep, day: Annotated[date | None, Query()] = None
+    session: SessionDep,
+    day: Annotated[date | None, Query()] = None,
+    kind: Annotated[Literal["law", "bill"], Query()] = "law",
 ) -> AdminPostsOut:
-    """그날 시행분 전부 + 채널별 게시 상태. 기본은 오늘."""
+    """그날 시행분(law) 또는 발의분(bill) 전부 + 채널별 게시 상태. 기본은 오늘 시행분."""
     settings = get_settings()
     day = day or today_kst()
-    items = await load_items(session, day=day)
-    done = await posted_channels(session, [i.version_id for i in items])
+    if kind == "bill":
+        items = await load_bill_items(session, day=day)
+    else:
+        items = await load_items(session, day=day)
+    done = await posted_channels(session, [i.key for i in items])
     today = today_kst()
     return AdminPostsOut(
         day=day,
+        kind=kind,
         channels=await _enabled_channels(session),
         items=[
             AdminPostItem(
+                kind=i.kind,
+                key=i.key,
                 version_id=i.version_id,
                 law_id=i.law_id,
+                bill_id=i.bill_id,
                 official_name=i.official_name,
                 law_type=i.law_type,
                 dept_name=i.dept_name,
+                proposer=i.proposer,
+                committee=i.committee,
                 effective_date=i.effective_date,
                 easy_name=i.easy_name,
                 one_liner=i.one_liner,
@@ -119,20 +146,21 @@ async def list_posts(
                 url=item_url(settings.site_url, i),
                 image_url=item_capture_url(settings.site_url, i),
                 caption=social_caption(i, today, settings.site_url),
-                posted=done.get(i.version_id, {}),
+                posted=done.get(i.key, {}),
             )
             for i in items
         ],
     )
 
 
-@router.post("/posts/{version_id}/publish", response_model=PublishOut)
+@router.post("/posts/{target}/publish", response_model=PublishOut)
 async def publish_post(
-    version_id: int,
+    target: str,
     body: PublishIn,
     session: SessionDep,
     telegram: Annotated[Telegram, Depends(telegram_dependency)],
 ) -> PublishOut:
+    """`target` 은 목록의 `key` — 법령은 version_id, 의안은 bill_id."""
     settings = get_settings()
     unknown = [c for c in body.channels if c not in (TELEGRAM, *SPECS)]
     if unknown:
@@ -142,16 +170,16 @@ async def publish_post(
 
     caption = (body.caption or "").strip() or None
     result = await publish(
-        session, telegram, settings, version_id, channels=set(body.channels), caption=caption
+        session, telegram, settings, target, channels=set(body.channels), caption=caption
     )
     if result.status == "not_found":
         raise HTTPException(404, "대상을 찾을 수 없어요.")
-    done = await posted_channels(session, [version_id])
+    done = await posted_channels(session, [target])
     return PublishOut(
         status=result.status,
         channels=result.channels,
         already=result.already,
-        posted=done.get(version_id, {}),
+        posted=done.get(target, {}),
     )
 
 
@@ -319,11 +347,14 @@ async def overview(session: SessionDep) -> OverviewOut:
 # --- 게시 이력 -------------------------------------------------------------------
 
 class HistoryItem(BaseModel):
-    version_id: int
-    law_id: str
+    kind: str  # law | bill
+    key: str  # 법령: version_id, 의안: bill_id
+    version_id: int | None
+    law_id: str | None
+    bill_id: str | None
     official_name: str
-    law_type: str | None
-    effective_date: date
+    law_type: str | None  # 법령만
+    effective_date: date  # 법령 시행일 / 의안 발의일
     channel: str
     post_id: str | None
     posted_at: datetime
@@ -337,23 +368,49 @@ async def history(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[HistoryItem]:
     settings = get_settings()
+    # 법령 버전이든 의안이든 한 목록에 — 대상 열이 둘이라 outer join 으로 붙인다
     stmt = (
-        select(SocialPost, LawVersion, Law)
-        .join(LawVersion, LawVersion.id == SocialPost.version_id)
-        .join(Law, Law.law_id == LawVersion.law_id)
+        select(SocialPost, LawVersion, Law, Bill)
+        .outerjoin(LawVersion, LawVersion.id == SocialPost.version_id)
+        .outerjoin(Law, Law.law_id == LawVersion.law_id)
+        .outerjoin(Bill, Bill.bill_id == SocialPost.bill_id)
         .order_by(SocialPost.posted_at.desc())
         .limit(limit)
     )
     if channel:
         stmt = stmt.where(SocialPost.channel == channel)
     out = []
-    for post, version, law in await session.execute(stmt):
+    site = settings.site_url.rstrip("/")
+    for post, version, law, bill in await session.execute(stmt):
+        if bill is not None:
+            out.append(
+                HistoryItem(
+                    kind="bill",
+                    key=bill.bill_id,
+                    version_id=None,
+                    law_id=None,
+                    bill_id=bill.bill_id,
+                    official_name=bill.name,
+                    law_type=None,
+                    effective_date=bill.propose_date,
+                    channel=post.channel,
+                    post_id=post.post_id,
+                    posted_at=post.posted_at,
+                    url=f"{site}/bill/{bill.bill_id}",
+                )
+            )
+            continue
+        if version is None or law is None:
+            continue  # 대상이 지워진 기록 (CASCADE 로 같이 지워지므로 사실상 없다)
         on = None if version.is_current else version.effective_date
-        url = f"{settings.site_url.rstrip('/')}/law/{law.law_id}"
+        url = f"{site}/law/{law.law_id}"
         out.append(
             HistoryItem(
+                kind="law",
+                key=str(version.id),
                 version_id=version.id,
                 law_id=law.law_id,
+                bill_id=None,
                 official_name=law.name,
                 law_type=law.law_type,
                 effective_date=version.effective_date,

@@ -622,7 +622,7 @@ export interface paths {
         };
         /**
          * List Posts
-         * @description 그날 시행분 전부 + 채널별 게시 상태. 기본은 오늘.
+         * @description 그날 시행분(law) 또는 발의분(bill) 전부 + 채널별 게시 상태. 기본은 오늘 시행분.
          */
         get: operations["list_posts_api_admin_posts_get"];
         put?: never;
@@ -633,7 +633,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/posts/{version_id}/publish": {
+    "/api/admin/posts/{target}/publish": {
         parameters: {
             query?: never;
             header?: never;
@@ -642,8 +642,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish Post */
-        post: operations["publish_post_api_admin_posts__version_id__publish_post"];
+        /**
+         * Publish Post
+         * @description `target` 은 목록의 `key` — 법령은 version_id, 의안은 bill_id.
+         */
+        post: operations["publish_post_api_admin_posts__target__publish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -826,16 +829,26 @@ export interface components {
         };
         /** AdminPostItem */
         AdminPostItem: {
+            /** Kind */
+            kind: string;
+            /** Key */
+            key: string;
             /** Version Id */
-            version_id: number;
+            version_id: number | null;
             /** Law Id */
-            law_id: string;
+            law_id: string | null;
+            /** Bill Id */
+            bill_id: string | null;
             /** Official Name */
             official_name: string;
             /** Law Type */
             law_type: string | null;
             /** Dept Name */
             dept_name: string | null;
+            /** Proposer */
+            proposer: string | null;
+            /** Committee */
+            committee: string | null;
             /**
              * Effective Date
              * Format: date
@@ -865,6 +878,8 @@ export interface components {
              * Format: date
              */
             day: string;
+            /** Kind */
+            kind: string;
             /** Channels */
             channels: components["schemas"]["AdminChannel"][];
             /** Items */
@@ -1154,10 +1169,16 @@ export interface components {
         };
         /** HistoryItem */
         HistoryItem: {
+            /** Kind */
+            kind: string;
+            /** Key */
+            key: string;
             /** Version Id */
-            version_id: number;
+            version_id: number | null;
             /** Law Id */
-            law_id: string;
+            law_id: string | null;
+            /** Bill Id */
+            bill_id: string | null;
             /** Official Name */
             official_name: string;
             /** Law Type */
@@ -2810,6 +2831,7 @@ export interface operations {
         parameters: {
             query?: {
                 day?: string | null;
+                kind?: "law" | "bill";
             };
             header?: {
                 authorization?: string | null;
@@ -2840,7 +2862,7 @@ export interface operations {
             };
         };
     };
-    publish_post_api_admin_posts__version_id__publish_post: {
+    publish_post_api_admin_posts__target__publish_post: {
         parameters: {
             query?: never;
             header?: {
@@ -2848,7 +2870,7 @@ export interface operations {
                 "X-Dev-User"?: string | null;
             };
             path: {
-                version_id: number;
+                target: string;
             };
             cookie?: never;
         };
