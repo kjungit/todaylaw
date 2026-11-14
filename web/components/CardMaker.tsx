@@ -7,11 +7,11 @@ import { downloadImages, shareImages } from "@/lib/share";
 import { cn } from "@/lib/utils";
 
 const OPTIONS = [
-  { key: "multi", title: "카드뉴스 4장", sub: "인스타그램 캐러셀용" },
-  { key: "single", title: "요약 1장", sub: "카카오톡 · 문자 · 스토리용" },
+  { key: "multi", title: (n: number) => `카드뉴스 ${n}장`, sub: "인스타그램 캐러셀용" },
+  { key: "single", title: () => "요약 1장", sub: "카카오톡 · 문자 · 스토리용" },
 ] as const;
 
-/** 카드뉴스 만들기 (CardMaker / DeskCardMaker) — 4장 / 1장 고르고 저장·공유. */
+/** 카드뉴스 만들기 (CardMaker / DeskCardMaker) — 여러 장(법령 4 · 의안 3) / 1장 고르고 저장·공유. */
 export function CardMaker({
   cards,
   summary,
@@ -62,7 +62,7 @@ export function CardMaker({
                 >
                   {on && <span className="h-1.5 w-1.5 rounded-full bg-point" />}
                 </span>
-                {o.title}
+                {o.title(cards.length)}
               </span>
               <span className="text-[12px] text-muted">{o.sub}</span>
             </button>
@@ -86,7 +86,7 @@ export function CardMaker({
                 />
               ))}
             </div>
-            <span className="px-4 text-[12px] text-muted md:hidden">옆으로 넘겨서 4장 모두 확인하세요</span>
+            <span className="px-4 text-[12px] text-muted md:hidden">옆으로 넘겨서 {cards.length}장 모두 확인하세요</span>
           </>
         ) : (
           <div className="flex justify-center">

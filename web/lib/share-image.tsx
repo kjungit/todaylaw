@@ -129,6 +129,9 @@ export async function loadShareModel(
       const { fact } = bill;
       const primary = bill.proposers.find((p) => p.is_primary);
       const co = bill.proposers.length - 1;
+      const sponsor = primary
+        ? `${primary.member_name} 의원${co > 0 ? ` 외 ${co}인` : ""}`
+        : (fact.proposer ?? "발의자 미상");
       const stage = ["passed", "rejected", "promulgated"].includes(fact.status)
         ? 2
         : fact.committee || ["in_committee", "in_legislation"].includes(fact.status)
@@ -143,13 +146,14 @@ export async function loadShareModel(
         oneLiner: bill.ai?.one_liner ?? null,
         explanation: bill.ai?.summary ?? null,
         change: null,
-        facts: [],
-        bill: {
-          sponsor: primary ? `${primary.member_name} 의원${co > 0 ? ` 외 ${co}인` : ""}` : fact.proposer ?? "발의자 미상",
-          committee: fact.committee ?? null,
-          stage,
-          proposed: formatDot(fact.propose_date),
-        },
+        facts: [
+          ["법안", fact.official_name],
+          ["발의", `${formatDot(fact.propose_date)}${fact.bill_no ? ` · 의안번호 ${fact.bill_no}` : ""}`],
+          ["발의자", sponsor],
+          ["소관위", fact.committee ?? "회부 전"],
+          ["진행", BILL_STAGES[stage]],
+        ],
+        bill: { sponsor, committee: fact.committee ?? null, stage, proposed: formatDot(fact.propose_date) },
       };
     }
   } catch {
@@ -157,6 +161,9 @@ export async function loadShareModel(
   }
   return null;
 }
+
+/** 카드 '진행' 행 — bill.stage(0 발의 · 1 위원회 심사 · 2 본회의)와 같은 눈금. */
+const BILL_STAGES = ["발의 · 위원회 회부 전", "위원회 심사 중", "본회의"];
 
 function monthDay(iso: string): string {
   const d = parseDate(iso);
