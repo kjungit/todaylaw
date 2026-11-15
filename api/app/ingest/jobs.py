@@ -567,6 +567,7 @@ async def _store(
             model=summary.model or model,
             prompt_version=summary.prompt_version or prompt_version,
             impact=summary.impact,
+            concerns=summary.concerns,
         )
     )
     await session.flush()

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -9,6 +9,7 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
+import { ConcernsBox, OneLinerBox } from "@/components/AiBoxes";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
 import { ImpactTag } from "@/components/ImpactTag";
@@ -129,7 +130,12 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
 
         <div className="flex flex-col gap-1.5">
           <h2 className="text-[24px] font-bold leading-[1.35] tracking-[-0.03em]">{title}</h2>
-          {bill.ai && <p className="text-[16px] leading-relaxed">{bill.ai.one_liner}</p>}
+          {bill.ai && (
+            <div className="flex flex-col gap-2 pt-1">
+              <OneLinerBox text={bill.ai.one_liner} impact={bill.ai.impact} />
+              {bill.ai.concerns && <ConcernsBox text={bill.ai.concerns} />}
+            </div>
+          )}
           {bill.ai && (
             <span className="mt-1 self-start rounded-lg border border-border px-2.5 py-1 text-[13px] text-muted">
               {fact.official_name}
@@ -237,14 +243,20 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         </ThreadSection>
       </div>
 
-      {fact.source_url && (
-        <div className="px-4 pb-5 pt-1">
+      <div className="flex flex-col gap-2 px-4 pb-5 pt-1">
+        {bill.ai && (
+          <BigButton href={share.cardPath!} outline>
+            <ImageIcon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+            카드뉴스 만들기
+          </BigButton>
+        )}
+        {fact.source_url && (
           <BigButton href={fact.source_url} external>
             의안 원문 보기
             <ExternalLink className="h-4 w-4" strokeWidth={2} />
           </BigButton>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="border-t border-border">
         <SiteFooter source="bill" />

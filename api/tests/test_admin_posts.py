@@ -11,10 +11,10 @@ from sqlalchemy import select
 from app.auth import upsert_user
 from app.config import get_settings
 from app.db import get_session
-from app.ingest.fixture import FixtureLawClient
-from app.ingest.jobs import law_sync
+from app.ingest.fixture import FixtureAssemblyClient, FixtureLawClient
+from app.ingest.jobs import bill_sync, law_sync
 from app.main import app
-from app.models import LawVersion, SocialPost
+from app.models import Bill, LawVersion, SocialPost
 from app.notify.digest import telegram_digest
 from app.notify.social import StubSocial, load_posters, save_token
 from app.notify.telegram import StubTelegram, telegram_dependency
@@ -81,11 +81,13 @@ async def test_me_tells_whether_admin(client):
 async def test_list_shows_items_channels_and_default_caption(client):
     c, *_ = client
     body = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
-    assert body["day"] == DAY.isoformat()
+    assert body["day"] == DAY.isoformat() and body["kind"] == "law"
     assert [ch["name"] for ch in body["channels"]] == ["telegram", "threads"]
     assert len(body["items"]) == 3
     item = next(i for i in body["items"] if i["law_id"] == LAW)
     assert item["law_type"] == "법률" and item["posted"] == {}
+    assert item["kind"] == "law" and item["key"] == str(item["version_id"])
+    assert item["bill_id"] is None and item["proposer"] is None
     assert item["impact"] is None  # 스텁 요약엔 영향도가 없다 — 키는 항상 있어야 한다
     assert item["image_url"] == "https://todaylaw.kr/api/capture?type=law&id=901766"
     assert "https://todaylaw.kr/law/901766" in item["caption"]
@@ -168,6 +170,95 @@ async def test_unknown_channel_and_missing_item(client):
     assert res.status_code == 404
 
 
+# --- 발의 의안 ------------------------------------------------------------------
+
+async def _bill_id(session) -> str:
+    """픽스처 의안 중 DAY(2026-09-21) 에 발의된 것 하나."""
+    await bill_sync(session, FixtureAssemblyClient(get_settings().fixtures_dir))
+    return await session.scalar(
+        select(Bill.bill_id).where(Bill.propose_date == DAY).order_by(Bill.bill_id).limit(1)
+    )
+
+
+async def test_bills_are_listed_by_propose_date_with_bill_caption(client):
+    c, *_, session = client
+    bill_id = await _bill_id(session)
+    body = (await c.get(f"/api/admin/posts?day={DAY}&kind=bill", headers=_as("boss"))).json()
+    assert body["kind"] == "bill" and body["items"]
+    item = next(i for i in body["items"] if i["bill_id"] == bill_id)
+    assert item["kind"] == "bill" and item["key"] == bill_id
+    assert item["version_id"] is None and item["law_id"] is None and item["law_type"] is None
+    assert item["effective_date"] == DAY.isoformat()  # 의안은 발의일
+    assert item["proposer"] and item["posted"] == {}
+    assert item["url"] == f"https://todaylaw.kr/bill/{bill_id}"
+    assert item["image_url"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
+    assert item["caption"].startswith("📝 9월 21일 발의")
+    assert f"/bill/{bill_id}" in item["caption"]
+    assert item["caption"].endswith("#오늘의법 #법안 #국회")
+    # 법령 목록에는 의안이 섞이지 않는다
+    laws = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
+    assert all(i["kind"] == "law" for i in laws["items"])
+
+
+async def test_publish_bill_per_channel_and_history(client):
+    c, telegram, threads, session = client
+    bill_id = await _bill_id(session)
+
+    first = await c.post(
+        f"/api/admin/posts/{bill_id}/publish",
+        headers=_as("boss"),
+        json={"channels": ["telegram", "threads"]},
+    )
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["status"] == "posted" and body["channels"] == {"telegram": True, "threads": True}
+    assert sorted(body["posted"]) == ["telegram", "threads"]
+    sent = telegram.sent[-1]
+    assert sent["photo"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
+    assert sent["caption"].startswith("📝 9월 21일 발의")
+    assert threads.sent[-1]["image_url"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
+
+    rows = (
+        await session.execute(select(SocialPost).where(SocialPost.bill_id == bill_id))
+    ).scalars()
+    assert sorted(r.channel for r in rows) == ["telegram", "threads"]
+    assert all(r.version_id is None for r in rows)
+
+    again = await c.post(
+        f"/api/admin/posts/{bill_id}/publish", headers=_as("boss"), json={"channels": ["telegram"]}
+    )
+    assert again.json()["status"] == "already_posted"
+
+    listed = (await c.get(f"/api/admin/posts?day={DAY}&kind=bill", headers=_as("boss"))).json()
+    item = next(i for i in listed["items"] if i["bill_id"] == bill_id)
+    assert sorted(item["posted"]) == ["telegram", "threads"]
+
+    history = (await c.get("/api/admin/history", headers=_as("boss"))).json()
+    assert {(r["kind"], r["key"]) for r in history} == {("bill", bill_id)}
+    assert history[0]["url"] == f"https://todaylaw.kr/bill/{bill_id}"
+    assert history[0]["effective_date"] == DAY.isoformat()
+
+
+async def test_failed_bill_post_releases_claim(client):
+    c, telegram, threads, session = client
+    bill_id = await _bill_id(session)
+    threads.fail = True
+    body = (
+        await c.post(
+            f"/api/admin/posts/{bill_id}/publish",
+            headers=_as("boss"),
+            json={"channels": ["threads"]},
+        )
+    ).json()
+    assert body["status"] == "failed" and body["posted"] == {}
+    claimed = await session.scalar(select(SocialPost.id).where(SocialPost.bill_id == bill_id))
+    assert claimed is None
+    res = await c.post(
+        "/api/admin/posts/PRC_NOPE/publish", headers=_as("boss"), json={"channels": ["telegram"]}
+    )
+    assert res.status_code == 404
+
+
 async def test_auto_post_goes_to_telegram_only_by_default(synced, monkeypatch):
     """SNS 는 관리자 페이지에서 골라 올리는 게 기본 — 아침 자동 게시는 텔레그램만."""
     settings = get_settings()
@@ -222,6 +313,7 @@ async def test_history_lists_posts_newest_first_with_channel_filter(client):
     rows = (await c.get("/api/admin/history", headers=_as("boss"))).json()
     assert sorted(r["channel"] for r in rows) == ["telegram", "threads"]
     assert rows[0]["law_id"] == LAW and rows[0]["url"] == "https://todaylaw.kr/law/901766"
+    assert rows[0]["kind"] == "law" and rows[0]["key"] == str(vid) and rows[0]["bill_id"] is None
     only = (await c.get("/api/admin/history?channel=threads", headers=_as("boss"))).json()
     assert [r["channel"] for r in only] == ["threads"]
 

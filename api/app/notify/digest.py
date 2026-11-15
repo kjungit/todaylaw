@@ -9,8 +9,9 @@
 3. 남은 것(laws 모드의 시행령·규칙, 상한 초과분, 실패분)은 관리자 DM 에 '발송' 버튼으로.
    버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해 텔레그램 + 연결된 SNS 에 올린다.
 4. SNS 는 관리자 페이지(/admin/posts, routers/admin.py)에서 내용을 보고 채널별로 골라 올린다.
+   발의 의안도 같은 화면에서 올린다(load_bill_items) — 자동 게시·아침 요약에는 넣지 않는다.
 
-중복 발송 방지: 채널마다 social_posts (version_id, channel) 행을 발송 직전에 INSERT 해 선점한다 —
+중복 발송 방지: 채널마다 social_posts (대상, channel) 행을 발송 직전에 INSERT 해 선점한다 —
 배치 재실행·버튼 중복 탭·동시 클릭에도 한 번만 나간다. 실패하면 행을 지워 다시 올릴 수 있다.
 law_versions.posted_at 은 텔레그램 발송 시각을 비추는 열(선별 DM 목록은 이게 NULL 인 건만).
 """
@@ -30,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import today_kst
 from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
-from app.models import AISummary, Law, LawVersion, SocialPost
+from app.models import AISummary, Bill, Law, LawVersion, SocialPost
 from app.models.enums import ItemType
 from app.notify.social import (
     LABELS,
@@ -46,6 +47,7 @@ from app.notify.telegram import (
     day_url,
     digest_social_text,
     digest_text,
+    is_bill_key,
     item_capture_url,
     post_caption,
     social_caption,
@@ -94,6 +96,54 @@ async def load_items(
             is_current=version.is_current,
         )
     return list(items.values())
+
+
+async def load_bill_items(
+    session: AsyncSession, *, day: date | None = None, bill_id: str | None = None
+) -> list[PostItem]:
+    """발의 의안 후보 — 그날 발의분(또는 한 건). 관리자 게시 관리에서만 쓴다."""
+    stmt = (
+        select(Bill, AISummary)
+        .outerjoin(
+            AISummary,
+            (AISummary.target_type == ItemType.bill) & (AISummary.target_id == Bill.bill_id),
+        )
+        .order_by(Bill.propose_date, Bill.name, AISummary.created_at.desc())
+    )
+    if day is not None:
+        stmt = stmt.where(Bill.propose_date == day)
+    if bill_id is not None:
+        stmt = stmt.where(Bill.bill_id == bill_id)
+
+    items: dict[str, PostItem] = {}
+    for bill, summary in await session.execute(stmt):
+        if bill.bill_id in items:
+            continue  # 요약이 여러 버전이면 최신 하나만
+        items[bill.bill_id] = PostItem(
+            kind="bill",
+            version_id=None,
+            law_id=None,
+            bill_id=bill.bill_id,
+            official_name=bill.name,
+            law_type=None,
+            dept_name=None,
+            effective_date=bill.propose_date,
+            easy_name=summary.easy_name if summary else None,
+            one_liner=summary.one_liner if summary else None,
+            impact=summary.impact if summary else None,
+            proposer=bill.proposer,
+            committee=bill.committee,
+        )
+    return list(items.values())
+
+
+async def load_target(session: AsyncSession, key: str) -> PostItem | None:
+    """관리자 API 의 대상 식별자(법령: 버전 id, 의안: bill_id) → 후보 한 건."""
+    if is_bill_key(key):
+        items = await load_bill_items(session, bill_id=key)
+    else:
+        items = await load_items(session, version_id=int(key))
+    return items[0] if items else None
 
 
 async def telegram_digest(
@@ -214,63 +264,87 @@ class PublishResult:
         return " · ".join([base, *parts])
 
 
-async def _claim(session: AsyncSession, version_id: int, channel: str) -> bool:
-    """(버전, 채널) 행을 먼저 넣어 선점한다. 이미 있으면 False — 동시 클릭·재실행에도 한 번만."""
+def _target(item: PostItem) -> dict[str, Any]:
+    """social_posts 에서 이 건을 가리키는 열 — 법령은 version_id, 의안은 bill_id."""
+    if item.kind == "bill":
+        return {"bill_id": item.bill_id}
+    return {"version_id": item.version_id}
+
+
+def _target_where(item: PostItem):
+    if item.kind == "bill":
+        return SocialPost.bill_id == item.bill_id
+    return SocialPost.version_id == item.version_id
+
+
+async def _claim(session: AsyncSession, item: PostItem, channel: str) -> bool:
+    """(대상, 채널) 행을 먼저 넣어 선점한다. 이미 있으면 False — 동시 클릭·재실행에도 한 번만."""
+    constraint = "uq_social_post_bill" if item.kind == "bill" else "uq_social_post"
     claimed = await session.scalar(
         pg_insert(SocialPost)
-        .values(version_id=version_id, channel=channel)
-        .on_conflict_do_nothing(constraint="uq_social_post")
+        .values(channel=channel, **_target(item))
+        .on_conflict_do_nothing(constraint=constraint)
         .returning(SocialPost.id)
     )
-    if claimed is not None and channel == TELEGRAM:
+    if claimed is not None and channel == TELEGRAM and item.kind == "law":
         await session.execute(
             update(LawVersion)
-            .where(LawVersion.id == version_id)
+            .where(LawVersion.id == item.version_id)
             .values(is_featured=True, featured_at=func.now(), posted_at=func.now())
         )
     await session.commit()  # 선점을 먼저 확정한다
     return claimed is not None
 
 
-async def _release(session: AsyncSession, version_id: int, channel: str) -> None:
+async def _release(session: AsyncSession, item: PostItem, channel: str) -> None:
     """발송 실패 → 선점을 풀어 다시 올릴 수 있게 한다 (선별 기록 is_featured 는 남긴다)."""
     await session.execute(
-        delete(SocialPost).where(
-            SocialPost.version_id == version_id, SocialPost.channel == channel
-        )
+        delete(SocialPost).where(_target_where(item), SocialPost.channel == channel)
     )
-    if channel == TELEGRAM:
+    if channel == TELEGRAM and item.kind == "law":
         await session.execute(
-            update(LawVersion).where(LawVersion.id == version_id).values(posted_at=None)
+            update(LawVersion).where(LawVersion.id == item.version_id).values(posted_at=None)
         )
     await session.commit()
 
 
-async def _record(session: AsyncSession, version_id: int, channel: str, post_id: Any) -> None:
+async def _record(session: AsyncSession, item: PostItem, channel: str, post_id: Any) -> None:
     if post_id is None:
         return
     await session.execute(
         update(SocialPost)
-        .where(SocialPost.version_id == version_id, SocialPost.channel == channel)
+        .where(_target_where(item), SocialPost.channel == channel)
         .values(post_id=str(post_id)[:100])
     )
     await session.commit()
 
 
 async def posted_channels(
-    session: AsyncSession, version_ids: list[int]
-) -> dict[int, dict[str, datetime]]:
-    """버전별 {채널: 게시 시각}. 관리자 페이지가 ✅ 표시에 쓴다."""
-    if not version_ids:
-        return {}
-    rows = await session.execute(
-        select(SocialPost.version_id, SocialPost.channel, SocialPost.posted_at).where(
-            SocialPost.version_id.in_(version_ids)
+    session: AsyncSession, keys: list[str]
+) -> dict[str, dict[str, datetime]]:
+    """대상별 {채널: 게시 시각}, 키는 PostItem.key (법령: 버전 id 문자열, 의안: bill_id).
+
+    관리자 페이지가 ✅ 표시에 쓴다.
+    """
+    version_ids = [int(k) for k in keys if not is_bill_key(k)]
+    bill_ids = [k for k in keys if is_bill_key(k)]
+    result: dict[str, dict[str, datetime]] = {}
+    if version_ids:
+        rows = await session.execute(
+            select(SocialPost.version_id, SocialPost.channel, SocialPost.posted_at).where(
+                SocialPost.version_id.in_(version_ids)
+            )
         )
-    )
-    result: dict[int, dict[str, datetime]] = {}
-    for version_id, channel, posted_at in rows:
-        result.setdefault(version_id, {})[channel] = posted_at
+        for version_id, channel, posted_at in rows:
+            result.setdefault(str(version_id), {})[channel] = posted_at
+    if bill_ids:
+        rows = await session.execute(
+            select(SocialPost.bill_id, SocialPost.channel, SocialPost.posted_at).where(
+                SocialPost.bill_id.in_(bill_ids)
+            )
+        )
+        for bill_id, channel, posted_at in rows:
+            result.setdefault(bill_id, {})[channel] = posted_at
     return result
 
 
@@ -278,13 +352,14 @@ async def publish(
     session: AsyncSession,
     telegram: Telegram,
     settings: Settings,
-    version_id: int,
+    target: int | str,
     social: list[SocialPoster] | None = None,
     channels: set[str] | None = None,
     caption: str | None = None,
 ) -> PublishResult:
     """한 건을 고른 채널에 올린다. 채널마다 따로 선점·기록하므로 나중에 다른 채널만 더 올릴 수 있다.
 
+    target 은 법령 버전 id(int 또는 숫자 문자열) 또는 의안 bill_id.
     channels 가 None 이면 텔레그램 + 연결된 SNS 전부(DM 버튼). caption 은 관리자가 고쳐 쓴 문구 —
     없으면 기본 캡션(텔레그램은 HTML, SNS 는 해시태그 포함 평문).
     텔레그램이 먼저다 — 실패하면 선점을 풀고 SNS 는 시도하지 않는다(다시 누르면 전부 다시).
@@ -296,21 +371,20 @@ async def publish(
     if channels is None:
         channels = {TELEGRAM, *posters}
 
-    items = await load_items(session, version_id=version_id)
-    if not items:
+    item = await load_target(session, str(target))
+    if item is None:
         return PublishResult("not_found")
-    item = items[0]
     today = today_kst()
 
-    done = await posted_channels(session, [version_id])
-    already = [c for c in (TELEGRAM, *SPECS) if c in channels and c in done.get(version_id, {})]
+    done = (await posted_channels(session, [item.key])).get(item.key, {})
+    already = [c for c in (TELEGRAM, *SPECS) if c in channels and c in done]
     todo = [c for c in (TELEGRAM, *SPECS) if c in channels and c not in already]
     if not todo:
         return PublishResult("already_posted", already=already)
 
     result = PublishResult("posted", already=already)
     if TELEGRAM in todo:
-        if not await _claim(session, version_id, TELEGRAM):
+        if not await _claim(session, item, TELEGRAM):
             return PublishResult("already_posted", already=[*already, TELEGRAM])
         text = html.escape(caption, quote=False) if caption else None
         sent = await telegram.send_photo(
@@ -319,9 +393,9 @@ async def publish(
             text or post_caption(item, today, settings.site_url),
         )
         if sent is None:
-            await _release(session, version_id, TELEGRAM)
+            await _release(session, item, TELEGRAM)
             return PublishResult("failed", {TELEGRAM: False}, already)
-        await _record(session, version_id, TELEGRAM, (sent.get("result") or {}).get("message_id"))
+        await _record(session, item, TELEGRAM, (sent.get("result") or {}).get("message_id"))
         result.channels[TELEGRAM] = True
 
     text = caption or social_caption(item, today, settings.site_url)
@@ -332,15 +406,15 @@ async def publish(
         if poster is None:
             result.channels[name] = False  # 토큰이 없는 채널 — 관리자 페이지엔 애초에 안 보인다
             continue
-        if not await _claim(session, version_id, name):
+        if not await _claim(session, item, name):
             result.already.append(name)
             continue
         image = item_capture_url(settings.site_url, item, poster.image_format)
         post_id = await poster.post_image(image, text)
         if post_id is None:
-            await _release(session, version_id, name)
+            await _release(session, item, name)
         else:
-            await _record(session, version_id, name, post_id)
+            await _record(session, item, name, post_id)
         result.channels[name] = post_id is not None
 
     if result.channels and not any(result.channels.values()):

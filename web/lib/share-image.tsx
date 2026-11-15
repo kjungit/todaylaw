@@ -59,6 +59,22 @@ function loadFontFiles(): Promise<Font[]> {
   );
 }
 
+/** 로고 원본(public/images/logo-light.png) 의 가로/세로 비율 — 높이만 정하면 너비가 따라온다. */
+export const LOGO_RATIO = 1340 / 416;
+
+let logoPromise: Promise<string> | null = null;
+
+/** 공유 이미지 왼쪽 상단 로고. Satori 는 외부 URL 을 못 받으므로 data URL 로 넣는다. 배경이 항상 흰색이라 라이트 로고 고정. */
+export function loadLogo(): Promise<string> {
+  logoPromise ??= readFile(path.join(process.cwd(), "public/images/logo-light.png"))
+    .then((buf) => `data:image/png;base64,${buf.toString("base64")}`)
+    .catch((e: unknown) => {
+      logoPromise = null;
+      throw e;
+    });
+  return logoPromise;
+}
+
 /** 공유 이미지에 필요한 것만 추린 형태. 법령·의안 공통. */
 export interface ShareModel {
   type: "law" | "bill";
@@ -69,6 +85,8 @@ export interface ShareModel {
   meta: string; // 자동차관리법 · 국토교통부
   oneLiner: string | null;
   explanation: string | null; // AI 해설 (없으면 null)
+  /** 살펴볼 점 — 시행되면 문제가 되거나 우려될 수 있는 점 1~2문장 (v6~, 없으면 null) */
+  concerns: string | null;
   /** 바뀐 부분만 — "2년마다" → "3년마다" */
   change: { before: string | null; after: string | null } | null;
   facts: [string, string][]; // 한눈에 정리 표
@@ -98,6 +116,7 @@ export async function loadShareModel(
         meta: [law.ai ? fact.official_name : null, fact.dept_name?.split(",").join(", ")].filter(Boolean).join(" · "),
         oneLiner: law.ai?.one_liner ?? null,
         explanation: law.ai?.summary ?? null,
+        concerns: law.ai?.concerns ?? null,
         change: first ? changedPart(first.before, first.after) : null,
         facts: [
           ["법령", fact.official_name],
@@ -113,6 +132,9 @@ export async function loadShareModel(
       const { fact } = bill;
       const primary = bill.proposers.find((p) => p.is_primary);
       const co = bill.proposers.length - 1;
+      const sponsor = primary
+        ? `${primary.member_name} 의원${co > 0 ? ` 외 ${co}인` : ""}`
+        : (fact.proposer ?? "발의자 미상");
       const stage = ["passed", "rejected", "promulgated"].includes(fact.status)
         ? 2
         : fact.committee || ["in_committee", "in_legislation"].includes(fact.status)
@@ -126,14 +148,16 @@ export async function loadShareModel(
         meta: [bill.ai ? fact.official_name : null, fact.committee ?? "소관위 회부 전"].filter(Boolean).join(" · "),
         oneLiner: bill.ai?.one_liner ?? null,
         explanation: bill.ai?.summary ?? null,
+        concerns: bill.ai?.concerns ?? null,
         change: null,
-        facts: [],
-        bill: {
-          sponsor: primary ? `${primary.member_name} 의원${co > 0 ? ` 외 ${co}인` : ""}` : fact.proposer ?? "발의자 미상",
-          committee: fact.committee ?? null,
-          stage,
-          proposed: formatDot(fact.propose_date),
-        },
+        facts: [
+          ["법안", fact.official_name],
+          ["발의", `${formatDot(fact.propose_date)}${fact.bill_no ? ` · 의안번호 ${fact.bill_no}` : ""}`],
+          ["발의자", sponsor],
+          ["소관위", fact.committee ?? "회부 전"],
+          ["진행", BILL_STAGES[stage]],
+        ],
+        bill: { sponsor, committee: fact.committee ?? null, stage, proposed: formatDot(fact.propose_date) },
       };
     }
   } catch {
@@ -141,6 +165,9 @@ export async function loadShareModel(
   }
   return null;
 }
+
+/** 카드 '진행' 행 — bill.stage(0 발의 · 1 위원회 심사 · 2 본회의)와 같은 눈금. */
+const BILL_STAGES = ["발의 · 위원회 회부 전", "위원회 심사 중", "본회의"];
 
 function monthDay(iso: string): string {
   const d = parseDate(iso);

@@ -4,20 +4,17 @@
  *   OgLaw · OgBill (1200×630)
  * Satori 는 자식이 둘 이상인 div 에 display:flex 가 꼭 있어야 한다.
  */
-import { C, FONT, SITE_DOMAIN, clamp, fit, glue, type ShareModel } from "@/lib/share-image";
+import { C, FONT, LOGO_RATIO, SITE_DOMAIN, clamp, fit, glue, type ShareModel } from "@/lib/share-image";
 
 export type CardKind = "1" | "2" | "3" | "4" | "summary";
 
-function Brand({ dot = 18, size = 34 }: { dot?: number; size?: number }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: dot * 0.8, fontSize: size, fontWeight: 700, letterSpacing: "-0.02em" }}>
-      <div style={{ width: dot, height: dot, borderRadius: dot, background: C.accent }} />
-      오늘의 법
-    </div>
-  );
+/** 왼쪽 상단 로고. `logo` 는 loadLogo() 가 돌려준 data URL — Satori 는 width·height 를 반드시 요구한다. */
+export function Brand({ logo, height }: { logo: string; height: number }) {
+  // eslint-disable-next-line @next/next/no-img-element -- Satori 가 그리는 정적 이미지
+  return <img src={logo} alt="오늘의 법" width={Math.round(height * LOGO_RATIO)} height={height} />;
 }
 
-function Frame({ page, footnote, children }: { page?: string; footnote: string; children: React.ReactNode }) {
+function Frame({ logo, page, footnote, children }: { logo: string; page?: string; footnote: string; children: React.ReactNode }) {
   return (
     <div
       style={{
@@ -32,7 +29,7 @@ function Frame({ page, footnote, children }: { page?: string; footnote: string; 
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <Brand />
+        <Brand logo={logo} height={80} />
         {page && <div style={{ fontSize: 30, fontWeight: 600, color: C.sub }}>{page}</div>}
       </div>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap: 44 }}>{children}</div>
@@ -97,12 +94,30 @@ function Chip({ children, size = 32 }: { children: React.ReactNode; size?: numbe
 }
 
 const SOURCE = "출처: 국가법령정보센터";
+const BILL_SOURCE = "출처: 열린국회정보";
 const AI_NOTE = "AI 해설은 참고용이며 법적 효력이 없습니다";
 
+/** 카드뉴스 장 수 — 법령 4장(표지·전후 비교·해설·정리), 의안 3장(표지·해설·정리: 전후 비교가 없다). */
+export const CARD_KINDS: Record<ShareModel["type"], CardKind[]> = {
+  law: ["1", "2", "3", "4"],
+  bill: ["1", "2", "3"],
+};
+
+function pageOf(m: ShareModel, lawPage: number): string {
+  const total = CARD_KINDS[m.type].length;
+  // 의안은 전후 비교(2장)가 빠지므로 그 뒤 장은 하나씩 당겨진다
+  const page = m.type === "bill" && lawPage > 2 ? lawPage - 1 : lawPage;
+  return `${page} / ${total}`;
+}
+
+function sourceOf(m: ShareModel): string {
+  return m.type === "bill" ? BILL_SOURCE : SOURCE;
+}
+
 /** 1 · 표지 */
-function Cover(m: ShareModel) {
+function Cover(m: ShareModel, logo: string) {
   return (
-    <Frame page="1 / 4" footnote="넘겨서 자세히 보기 →">
+    <Frame logo={logo} page={pageOf(m, 1)} footnote="넘겨서 자세히 보기 →">
       <Pill>{m.badge}</Pill>
       <div style={{ ...clamp(3), fontSize: fit(m.title, [[10, 120], [18, 104], [30, 88]]), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.16 }}>
         {glue(m.title)}
@@ -126,7 +141,7 @@ function Cover(m: ShareModel) {
  * 넓게 고쳐진 개정은 잘린 법률 원문("… 정당한 …")이 돼서, 그 경우엔 박스 대신
  * AI 한 줄 요약을 정답처럼 크게 싣는다.
  */
-function Compare(m: ShareModel) {
+function Compare(m: ShareModel, logo: string) {
   const boxesReadable =
     m.change?.before != null &&
     m.change.after != null &&
@@ -135,7 +150,7 @@ function Compare(m: ShareModel) {
 
   if (!boxesReadable && m.oneLiner) {
     return (
-      <Frame page="2 / 4" footnote="AI가 작성한 요약이며 법적 효력이 없습니다">
+      <Frame logo={logo} page="2 / 4" footnote="AI가 작성한 요약이며 법적 효력이 없습니다">
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
           <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
@@ -154,7 +169,7 @@ function Compare(m: ShareModel) {
   const after = m.change?.after ?? "삭제됨";
   const size = fit(before.length > after.length ? before : after, [[8, 120], [16, 88], [28, 64], [60, 48]]);
   return (
-    <Frame page="2 / 4" footnote="법제처 신구법 비교 기반">
+    <Frame logo={logo} page="2 / 4" footnote="법제처 신구법 비교 기반">
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
         <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
@@ -183,22 +198,33 @@ const EXPLAIN_MAX = 200;
  * 3 · 해설 — 해설은 문단(한마디로 · 누구에게 · 배경 · 📖 용어)으로 온다.
  * 첫 문단(한마디로)은 항상, 둘째 문단(누구에게)은 합쳐서 EXPLAIN_MAX 자 안에 들어갈 때만.
  */
-export function explainBody(explanation: string | null): string | null {
+export function explainBody(explanation: string | null, max = EXPLAIN_LONG): string | null {
   const paragraphs = (explanation ?? "")
     .split("\n")
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean);
   if (paragraphs.length === 0) return null;
   const [first, second] = paragraphs;
-  if (second && first.length + second.length + 1 <= EXPLAIN_MAX) return `${first} ${second}`;
-  return first;
+  const body = second && first.length + second.length + 1 <= EXPLAIN_MAX ? `${first} ${second}` : first;
+  return cutAtSentence(body, max);
 }
 
-function Explain(m: ShareModel) {
+/** 문단 하나가 너무 길면(옛 v4 요약은 한 문단) 글자 수 안의 마지막 문장 끝에서 자른다 — "…"로 끊기지 않게. */
+const EXPLAIN_LONG = 230; // 40px 기준 7줄에 들어가는 분량
+const EXPLAIN_WITH_CONCERNS = 180; // 살펴볼 점이 아래 붙으면 6줄
+
+function cutAtSentence(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max);
+  const end = Math.max(head.lastIndexOf("다."), head.lastIndexOf("요."), head.lastIndexOf(". "));
+  return end > max / 3 ? head.slice(0, end + 2).trim() : text;
+}
+
+function Explain(m: ShareModel, logo: string) {
   const headline = m.oneLiner ?? m.title;
-  const body = explainBody(m.explanation);
+  const body = explainBody(m.explanation, m.concerns ? EXPLAIN_WITH_CONCERNS : EXPLAIN_LONG);
   return (
-    <Frame page="3 / 4" footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : SOURCE}>
+    <Frame logo={logo} page={pageOf(m, 3)} footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : sourceOf(m)}>
       <Pill size={32} outline>
         {m.explanation ? "한 줄 해설 · AI" : "한 줄 요약"}
       </Pill>
@@ -206,18 +232,30 @@ function Explain(m: ShareModel) {
         {glue(headline)}
       </div>
       {body && (
-        <div style={{ ...clamp(7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
+        <div style={{ ...clamp(m.concerns ? 6 : 7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
           {glue(body)}
         </div>
       )}
+      {m.concerns && <Concerns text={m.concerns} />}
     </Frame>
   );
 }
 
-/** 4 · 한눈에 정리 */
-function Facts(m: ShareModel) {
+/** 살펴볼 점 — 해설 아래 한 덩어리. 찬반이 아니라 "시행되면 걸릴 수 있는 부분"이라 포인트색 세로선만 준다. */
+function Concerns({ text, size = 34 }: { text: string; size?: number }) {
   return (
-    <Frame page="4 / 4" footnote={`${SOURCE}\n${AI_NOTE}`}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, borderLeft: `6px solid ${C.accent}`, paddingLeft: 32 }}>
+      <div style={{ fontSize: size * 0.8, fontWeight: 700, color: C.accent }}>살펴볼 점</div>
+      <div style={{ ...clamp(3), fontSize: size, lineHeight: 1.5 }}>{glue(text)}</div>
+    </div>
+  );
+}
+
+/** 4 · 한눈에 정리 (의안은 3장) */
+function Facts(m: ShareModel, logo: string) {
+  const bill = m.type === "bill";
+  return (
+    <Frame logo={logo} page={pageOf(m, 4)} footnote={`${sourceOf(m)}\n${AI_NOTE}`}>
       <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>한눈에 정리</div>
       <div style={{ display: "flex", flexDirection: "column" }}>
         {m.facts.map(([k, v], i) => (
@@ -231,17 +269,19 @@ function Facts(m: ShareModel) {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 16, background: C.panel, borderRadius: 40, padding: "52px 56px" }}>
         <div style={{ display: "flex", flexDirection: "column", fontSize: 52, fontWeight: 700, lineHeight: 1.35 }}>
-          <span>매일 바뀌는 법,</span>
+          <span>{bill ? "국회에서 논의 중인 법안," : "매일 바뀌는 법,"}</span>
           <span>오늘의 법에서 확인하세요</span>
         </div>
-        <div style={{ fontSize: 32, color: C.sub }}>원문과 개정 이력까지 볼 수 있어요</div>
+        <div style={{ fontSize: 32, color: C.sub }}>
+          {bill ? "제안이유 원문과 진행 경과까지 볼 수 있어요" : "원문과 개정 이력까지 볼 수 있어요"}
+        </div>
       </div>
     </Frame>
   );
 }
 
 /** 요약 1장 (카톡·스토리용) */
-function Summary(m: ShareModel) {
+function Summary(m: ShareModel, logo: string) {
   // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다
   const hasChange = !!(
     m.change?.before &&
@@ -250,7 +290,7 @@ function Summary(m: ShareModel) {
     m.change.after.length <= 48
   );
   return (
-    <Frame footnote={m.type === "law" ? `${SOURCE}\n${AI_NOTE}` : `출처: 열린국회정보\n${AI_NOTE}`}>
+    <Frame logo={logo} footnote={`${sourceOf(m)}\n${AI_NOTE}`}>
       <Pill size={34} outline={m.type === "bill"}>
         {m.badge}
       </Pill>
@@ -285,28 +325,26 @@ function Summary(m: ShareModel) {
           </div>
         </div>
       )}
+      {/* 전/후 박스가 없을 때(의안·긴 개정)만 살펴볼 점이 들어갈 자리가 있다 */}
+      {!hasChange && m.concerns && <Concerns text={m.concerns} size={32} />}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
     </Frame>
   );
 }
 
-export function renderCard(m: ShareModel, n: CardKind) {
-  switch (n) {
-    case "1":
-      return Cover(m);
-    case "2":
-      return Compare(m);
-    case "3":
-      return Explain(m);
-    case "4":
-      return Facts(m);
-    default:
-      return Summary(m);
-  }
+/**
+ * `logo` 는 loadLogo() 결과 — 라우트가 폰트와 함께 미리 읽어 넘긴다.
+ * 의안은 전후 비교가 없어 1 표지 · 2 해설 · 3 정리. 법령은 1 표지 · 2 비교 · 3 해설 · 4 정리.
+ */
+export function renderCard(m: ShareModel, n: CardKind, logo: string) {
+  if (n === "summary") return Summary(m, logo);
+  const pages = m.type === "bill" ? [Cover, Explain, Facts] : [Cover, Compare, Explain, Facts];
+  const page = pages[Number(n) - 1];
+  return (page ?? Summary)(m, logo);
 }
 
 /** OG 1200×630 — 법령: 왼쪽 제목, 오른쪽 전후 비교 / 법안: 오른쪽 진행 단계. */
-export function renderOg(m: ShareModel, kakao = false) {
+export function renderOg(m: ShareModel, logo: string, kakao = false) {
   const side = !kakao;
   return (
     <div
@@ -322,7 +360,7 @@ export function renderOg(m: ShareModel, kakao = false) {
       }}
     >
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
-        <Brand dot={14} size={28} />
+        <Brand logo={logo} height={kakao ? 44 : 56} />
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <Pill size={26} outline={m.type === "bill"}>
             {m.badge}

@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
-import { C, FONT, SITE_DOMAIN, loadFonts } from "@/lib/share-image";
+import { Brand } from "@/lib/cards";
+import { C, FONT, SITE_DOMAIN, loadFonts, loadLogo } from "@/lib/share-image";
 
 export const runtime = "nodejs"; // 폰트 파일을 fs 로 읽는다
 
@@ -13,6 +14,7 @@ export const contentType = "image/png";
  * 그 밖의 모든 페이지(홈·날짜·부처·검색…)는 이 공통 카드가 붙는다.
  */
 export default async function OgImage() {
+  const [fonts, logo] = await Promise.all([loadFonts(), loadLogo()]);
   return new ImageResponse(
     (
       <div
@@ -29,10 +31,7 @@ export default async function OgImage() {
           fontFamily: FONT,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 36, background: C.accent }} />
-          <div style={{ fontSize: 44, fontWeight: 700 }}>오늘의 법</div>
-        </div>
+        <Brand logo={logo} height={84} />
         <div
           style={{
             display: "flex",
@@ -61,6 +60,6 @@ export default async function OgImage() {
         </div>
       </div>
     ),
-    { ...size, fonts: await loadFonts() },
+    { ...size, fonts },
   );
 }
