@@ -4,8 +4,10 @@ const config: NextConfig = {
   // 데이터가 하루 1~2회만 바뀌므로 ISR 캐시 적중률이 매우 높다.
   // 개별 페이지에서 `export const revalidate = 3600` 으로 재검증 주기를 건다.
   reactStrictMode: true,
+  // Cloud Run(Docker) 배포용 — .next/standalone 에 서버와 추적된 파일만 모은다. Vercel 에서도 무해하다.
+  output: "standalone",
   // 공유 이미지(/api/og · card · capture, /icon)가 Pretendard OTF 를 경로 문자열로 읽는다.
-  // 템플릿 문자열 경로는 파일 추적에 안 잡히므로 Vercel 배포 번들에 명시적으로 넣는다.
+  // 템플릿 문자열 경로는 파일 추적에 안 잡히므로 배포 번들(standalone·Vercel)에 명시적으로 넣는다.
   outputFileTracingIncludes: {
     "/**": ["./assets/fonts/**"],
   },
