@@ -24,6 +24,10 @@ export const C = {
   accent: "#1D6FE8",
   accentSoft: "#EDF3FD",
   onAccent: "#FFFFFF",
+  /** 화면의 border-point/70 · border-red-500/70 · text-red-600 과 같은 값 (AiBoxes.tsx) */
+  accentLine: "rgba(29,111,232,0.7)",
+  warn: "#DC2626",
+  warnLine: "rgba(239,68,68,0.7)",
 };
 
 export const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "todaylaw.site";
