@@ -2,7 +2,7 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { Contact, List, P, PolicyMeta, Section, Table } from "@/components/PolicyDoc";
-import { OPERATOR } from "@/lib/policy";
+import { OPERATOR, PRIVACY_EFFECTIVE, PRIVACY_HISTORY } from "@/lib/policy";
 
 export const metadata = { title: "개인정보 처리방침" };
 
@@ -11,7 +11,7 @@ export default function PrivacyPage() {
   return (
     <Columns>
       <PageHeader title="개인정보 처리방침" backHref="/about" />
-      <PolicyMeta />
+      <PolicyMeta effective={PRIVACY_EFFECTIVE} history={PRIVACY_HISTORY} />
 
       <Section title="1. 처리 목적">
         <P>
@@ -51,19 +51,16 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="5. 처리 위탁">
-        <P>서비스 운영을 위해 아래 업체에 처리를 맡깁니다. 데이터는 가능한 한 서울 리전에 둡니다.</P>
+        <P>서비스 운영을 위해 아래 업체에 처리를 맡깁니다.</P>
         <Table
           head={["업체", "맡기는 일"]}
           rows={[
+            ["Google Cloud", "웹 화면·API 서버·수집 작업 실행 (서울 리전)"],
             ["Supabase", "데이터베이스 보관"],
-            ["Google Cloud", "API 서버·수집 작업 실행"],
-            ["Vercel", "웹 화면 제공"],
+            ["Cloudflare", "도메인 연결, 접속 중계와 보안, 문의 메일 전달"],
             ["Google LLC (Google Analytics)", "서비스 이용 통계 분석"],
           ]}
         />
-        <P>
-          Google Analytics 의 이용 통계는 Google LLC(미국)가 처리합니다(수집 항목: 접속 기록·이용 기록, 보유 기간: 14개월). 그 밖에 국외 리전을 쓰는 업체가 생기면 이 표에 추가하고 시행 전에 알립니다.
-        </P>
         <P>
           AI 해설을 만들 때 AI 업체에는 법령·법안 원문만 보냅니다. 회원 정보는 보내지 않습니다.
         </P>
@@ -72,18 +69,47 @@ export default function PrivacyPage() {
         </P>
       </Section>
 
-      <Section title="6. 이용자의 권리">
+      <Section title="6. 개인정보의 국외 처리">
+        <P>
+          아래 업체는 국외에서 개인정보를 처리합니다. 서비스를 이용하는 동안 네트워크로 전송됩니다. 거부하려면 서비스
+          이용을 멈추거나 회원 탈퇴를 하시면 됩니다. 다만 접속 중계와 데이터베이스는 서비스 제공에 꼭 필요해서, 거부하면
+          서비스를 이용할 수 없습니다.
+        </P>
+        <Table
+          head={["받는 자 (연락처)", "국가", "항목", "목적", "보유 기간"]}
+          rows={[
+            [
+              "Supabase (privacy@supabase.com)",
+              "일본 (도쿄 리전)",
+              "소셜 계정 고유번호, 닉네임, 가입·로그인 시각, 반응 기록",
+              "데이터베이스 보관",
+              "탈퇴할 때까지",
+            ],
+            [
+              "Cloudflare, Inc. (privacyquestions@cloudflare.com)",
+              "접속 위치에서 가까운 거점 (한국에서 접속하면 주로 홍콩)",
+              "접속 기록(IP 주소, 브라우저 정보), 문의 메일의 보낸 사람 주소와 내용",
+              "접속 중계·보안, 메일 전달",
+              "중계 후 서비스가 따로 보관하지 않음 (Cloudflare 정책에 따름)",
+            ],
+            ["Google LLC (Google Analytics)", "미국", "접속 기록, 이용 기록", "이용 통계 분석", "14개월"],
+          ]}
+        />
+        <P>국외 리전을 쓰는 업체가 바뀌거나 새로 생기면 이 표를 고치고 시행 전에 알립니다.</P>
+      </Section>
+
+      <Section title="7. 이용자의 권리">
         <P>
           언제든 개인정보 열람·정정·삭제·처리정지를 요청할 수 있습니다. 탈퇴는 마이페이지에서 바로 할 수 있고, 그 밖의 요청은{" "}
           <Contact />로 보내 주시면 10일 이내에 처리합니다.
         </P>
       </Section>
 
-      <Section title="7. 만 14세 미만">
+      <Section title="8. 만 14세 미만">
         <P>만 14세 미만은 회원으로 가입할 수 없습니다. 로그인 없이 조회하는 것은 누구나 가능합니다.</P>
       </Section>
 
-      <Section title="8. 자동 수집 장치">
+      <Section title="9. 자동 수집 장치">
         <List
           items={[
             "쿠키: 이용 통계(Google Analytics)에만 씁니다. 광고용 쿠키는 쓰지 않습니다.",
@@ -94,7 +120,7 @@ export default function PrivacyPage() {
         />
       </Section>
 
-      <Section title="9. 안전성 확보 조치">
+      <Section title="10. 안전성 확보 조치">
         <List
           items={[
             "모든 통신은 HTTPS 로 암호화합니다.",
@@ -104,13 +130,13 @@ export default function PrivacyPage() {
         />
       </Section>
 
-      <Section title="10. 개인정보 보호책임자">
+      <Section title="11. 개인정보 보호책임자">
         <P>
           {OPERATOR} · <Contact />
         </P>
       </Section>
 
-      <Section title="11. 권익침해 구제">
+      <Section title="12. 권익침해 구제">
         <P>개인정보 침해에 대해 아래 기관에 상담·신고할 수 있습니다.</P>
         <List
           items={[

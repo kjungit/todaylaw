@@ -155,9 +155,9 @@ function Compare(m: ShareModel, logo: string) {
           <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
           <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 28, background: C.accentSoft, borderRadius: 40, padding: "56px 60px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 28, border: `4px solid ${C.accentLine}`, borderRadius: 40, padding: "52px 56px" }}>
           <div style={{ fontSize: 32, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
-          <div style={{ ...clamp(6), fontSize: fit(m.oneLiner, [[24, 80], [40, 68], [70, 56], [120, 48]]), fontWeight: 700, color: C.accent, lineHeight: 1.4, letterSpacing: "-0.03em" }}>
+          <div style={{ ...clamp(6), fontSize: fit(m.oneLiner, [[24, 80], [40, 68], [70, 56], [120, 48]]), fontWeight: 700, lineHeight: 1.4, letterSpacing: "-0.03em" }}>
             {glue(m.oneLiner)}
           </div>
         </div>
@@ -211,7 +211,7 @@ export function explainBody(explanation: string | null, max = EXPLAIN_LONG): str
 
 /** 문단 하나가 너무 길면(옛 v4 요약은 한 문단) 글자 수 안의 마지막 문장 끝에서 자른다 — "…"로 끊기지 않게. */
 const EXPLAIN_LONG = 230; // 40px 기준 7줄에 들어가는 분량
-const EXPLAIN_WITH_CONCERNS = 180; // 살펴볼 점이 아래 붙으면 6줄
+const EXPLAIN_WITH_CONCERNS = 150; // 살펴볼 점 상자가 아래 붙으면 5줄
 
 function cutAtSentence(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -232,7 +232,7 @@ function Explain(m: ShareModel, logo: string) {
         {glue(headline)}
       </div>
       {body && (
-        <div style={{ ...clamp(m.concerns ? 6 : 7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
+        <div style={{ ...clamp(m.concerns ? 5 : 7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
           {glue(body)}
         </div>
       )}
@@ -241,12 +241,20 @@ function Explain(m: ShareModel, logo: string) {
   );
 }
 
-/** 살펴볼 점 — 해설 아래 한 덩어리. 찬반이 아니라 "시행되면 걸릴 수 있는 부분"이라 포인트색 세로선만 준다. */
+/** 살펴볼 점 — 화면(AiBoxes ConcernsBox)과 같은 붉은 테두리 + 주의 아이콘. 본문은 기본 글자색. */
 function Concerns({ text, size = 34 }: { text: string; size?: number }) {
+  const head = Math.round(size * 0.8);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, borderLeft: `6px solid ${C.accent}`, paddingLeft: 32 }}>
-      <div style={{ fontSize: size * 0.8, fontWeight: 700, color: C.accent }}>살펴볼 점</div>
-      <div style={{ ...clamp(3), fontSize: size, lineHeight: 1.5 }}>{glue(text)}</div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, border: `4px solid ${C.warnLine}`, borderRadius: 36, padding: "30px 40px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: head, fontWeight: 700, color: C.warn }}>
+        <svg width={head} height={head} viewBox="0 0 24 24" fill="none" stroke={C.warn} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </svg>
+        살펴볼 점
+      </div>
+      <div style={{ ...clamp(3), fontSize: size, fontWeight: 600, lineHeight: 1.5 }}>{glue(text)}</div>
     </div>
   );
 }
@@ -302,9 +310,9 @@ function Summary(m: ShareModel, logo: string) {
       </div>
       {/* 한 줄 정리가 이 카드의 주인공 — 전/후 박스는 그 아래 보조 */}
       {m.oneLiner && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 24, background: C.accentSoft, borderRadius: 36, padding: "44px 48px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 24, border: `4px solid ${C.accentLine}`, borderRadius: 36, padding: "40px 44px" }}>
           <div style={{ fontSize: 30, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
-          <div style={{ ...clamp(5), fontSize: fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]), fontWeight: 700, color: C.accent, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
+          <div style={{ ...clamp(5), fontSize: fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]), fontWeight: 700, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
             {glue(m.oneLiner)}
           </div>
         </div>
