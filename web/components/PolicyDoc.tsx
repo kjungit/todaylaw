@@ -1,16 +1,17 @@
-import { CONTACT_EMAIL, POLICY_EFFECTIVE, POLICY_HISTORY } from "@/lib/policy";
+import { CONTACT_EMAIL, type PolicyRevision } from "@/lib/policy";
 
 /** 약관 · 처리방침 공통 조각. 화면 문법은 /about 의 Block · Body 와 같다. */
 
-export function PolicyMeta() {
+/** 시행일과 이전 시행 이력. 문서마다 값이 다르다 (lib/policy.ts TERMS_* · PRIVACY_*). */
+export function PolicyMeta({ effective, history }: { effective: string | null; history: PolicyRevision[] }) {
   return (
     <section className="flex flex-col gap-1 border-b border-border px-4 py-4 text-[13px] text-muted">
-      {POLICY_EFFECTIVE ? (
-        <span className="font-semibold text-text">시행일 {POLICY_EFFECTIVE}</span>
+      {effective ? (
+        <span className="font-semibold text-text">시행일 {effective}</span>
       ) : (
         <span className="font-semibold text-text">초안 · 서비스 정식 공개일부터 시행됩니다</span>
       )}
-      {POLICY_HISTORY.map((h) => (
+      {history.map((h) => (
         <span key={h.date}>
           {h.date} {h.note}
         </span>
