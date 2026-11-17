@@ -4,7 +4,7 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { Contact, List, P, PolicyMeta, Section } from "@/components/PolicyDoc";
-import { OPERATOR } from "@/lib/policy";
+import { OPERATOR, TERMS_EFFECTIVE, TERMS_HISTORY } from "@/lib/policy";
 
 export const metadata = { title: "이용약관" };
 
@@ -13,7 +13,7 @@ export default function TermsPage() {
   return (
     <Columns>
       <PageHeader title="이용약관" backHref="/about" />
-      <PolicyMeta />
+      <PolicyMeta effective={TERMS_EFFECTIVE} history={TERMS_HISTORY} />
 
       <Section title="제1조 목적">
         <P>
