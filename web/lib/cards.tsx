@@ -330,6 +330,9 @@ export function lineCount(text: string, size: number, width: number, tracking = 
   return lines;
 }
 
+/** 요약 1장의 살펴볼 점 글자 — 한 줄 정리(44~68)보다 한 단계 작게 */
+const CONCERNS_SIZE = 40;
+
 /** 요약 1장 캔버스 */
 const SUMMARY = {
   width: 1080 - 88 * 2, // 본문 폭 904
@@ -376,7 +379,7 @@ export function summaryLayout(m: ShareModel, hasChange: boolean): SummaryLayout 
       blocks.push(4 + 64 + 28 * 1.25 + 12 + lines * 1.3);
     }
     if (!hasChange && m.concerns) {
-      const size = s(32);
+      const size = s(CONCERNS_SIZE);
       const inner = SUMMARY.width - 8 - 80;
       blocks.push(8 + 60 + size * 0.8 * 1.25 + 12 + Math.min(3, lineCount(m.concerns, size, inner)) * size * 1.5);
     }
@@ -390,8 +393,10 @@ export function summaryLayout(m: ShareModel, hasChange: boolean): SummaryLayout 
 
 /** 요약 1장 (카톡·스토리·텔레그램 자동 게시) */
 function Summary(m: ShareModel, logo: string) {
-  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다
+  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다.
+  // 살펴볼 점이 있으면 그쪽을 보인다: 전/후 상자는 대개 잘린 조문 조각이라 읽을거리가 적다
   const hasChange = !!(
+    !m.concerns &&
     m.change?.before &&
     m.change.after &&
     m.change.before.length <= 48 &&
@@ -436,8 +441,8 @@ function Summary(m: ShareModel, logo: string) {
           </div>
         </div>
       )}
-      {/* 전/후 박스가 없을 때(의안·긴 개정)만 살펴볼 점이 들어갈 자리가 있다 */}
-      {!hasChange && m.concerns && <Concerns text={m.concerns} size={s(32)} />}
+      {/* 살펴볼 점과 전/후 상자는 둘 중 하나만 — 살펴볼 점 우선 */}
+      {m.concerns && <Concerns text={m.concerns} size={s(CONCERNS_SIZE)} />}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
     </Frame>
   );
