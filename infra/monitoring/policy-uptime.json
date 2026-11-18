@@ -1,0 +1,29 @@
+{
+  "displayName": "[todaylaw] 사이트·API 접속 실패",
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "todaylaw.site 또는 API /api/health/sync 확인이 2개 이상 지역에서 실패. API 는 응답에 \"stale\":false 가 없어도 실패 — 수집·요약이 36시간 넘게 한 번도 성공하지 못함."
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "업타임 체크 실패",
+      "conditionThreshold": {
+        "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "1200s",
+            "perSeriesAligner": "ALIGN_NEXT_OLDER",
+            "crossSeriesReducer": "REDUCE_COUNT_FALSE",
+            "groupByFields": ["metric.label.check_id"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 1,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" }
+}
