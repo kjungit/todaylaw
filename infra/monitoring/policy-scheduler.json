@@ -1,0 +1,17 @@
+{
+  "displayName": "[todaylaw] 스케줄러 실행 오류",
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Cloud Scheduler(todaylaw-batch-daily 06:00 / todaylaw-telegram-daily 08:00)가 배치를 띄우지 못함 — 이 경우 배치 보고도 오지 않는다. 확인: gcloud scheduler jobs list --location asia-northeast3"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "스케줄러 ERROR 로그",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_scheduler_job\" AND severity>=ERROR"
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s", "notificationRateLimit": { "period": "3600s" } }
+}

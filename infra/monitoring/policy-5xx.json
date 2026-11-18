@@ -1,0 +1,29 @@
+{
+  "displayName": "[todaylaw] 웹·API 5xx 급증",
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Cloud Run 서비스(todaylaw-web / todaylaw-api)에서 5분간 5xx 응답이 5건 초과. 로그: Cloud Run > 서비스 > 로그, 최근 배포가 있었다면 이전 리비전으로 되돌리기 검토."
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "5분간 5xx 5건 초과",
+      "conditionThreshold": {
+        "filter": "metric.type=\"run.googleapis.com/request_count\" AND resource.type=\"cloud_run_revision\" AND metric.label.response_code_class=\"5xx\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_DELTA",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": ["resource.label.service_name"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 5,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" }
+}

@@ -1,0 +1,9 @@
+# GCP 모니터링 알림 → 텔레그램 중계 Worker. 배포·비밀값: README.md
+name = "todaylaw-alerts"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Workers Logs (무료 플랜 포함, 3일 보관) — 텔레그램 전송 실패를 대시보드에서 본다
+[observability]
+enabled = true
