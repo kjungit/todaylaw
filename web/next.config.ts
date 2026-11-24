@@ -11,8 +11,21 @@ const config: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["./assets/fonts/**"],
   },
+  // 이 크롤러들에는 조각으로 흘리지 않고 완성된 HTML(제목·설명이 head 안)을 준다.
+  // 앞부분은 Next 기본 목록이고(설정하면 덮어쓴다), 뒤는 자바스크립트를 안 돌리는 AI 검색 · 다음 봇.
+  htmlLimitedBots: new RegExp(
+    [
+      "[\\w-]+-Google|Google-[\\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr",
+      "vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit",
+      "facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight",
+      "Googlebot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|Claude-SearchBot|PerplexityBot",
+      "Perplexity-User|meta-externalagent|Daum",
+    ].join("|"),
+    "i",
+  ),
   async headers() {
     return [
+      { source: "/api/capture", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
       {
         source: "/:path*",
         headers: [

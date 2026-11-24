@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { KeywordPromo, UpcomingList } from "@/components/aside/Widgets";
@@ -7,26 +8,49 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { CompactRow } from "@/components/feed/Post";
 import { AccentRow, StickyBar } from "@/components/feed/Rows";
+import { PendingSwap } from "@/components/NavPending";
+import { CalendarBodySkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, relDay, todayIso } from "@/lib/format";
+import { pageMeta } from "@/lib/seo";
 import type { CalendarOut, DateGroup, LawItem } from "@/lib/types";
 
 export const revalidate = 3600;
-export const metadata = { title: "캘린더" };
 
 const PER_DAY = 5;
+
+type SearchParams = Promise<{ year?: string; month?: string }>;
+
+async function monthOf(searchParams: SearchParams): Promise<{ year: number; month: number; now: boolean }> {
+  const params = await searchParams;
+  const today = todayIso();
+  const thisYear = Number(today.slice(0, 4));
+  const thisMonth = Number(today.slice(5, 7));
+  const year = Number(params.year) || thisYear;
+  const month = Number(params.month) || thisMonth;
+  return { year, month, now: year === thisYear && month === thisMonth };
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const { year, month, now } = await monthOf(searchParams);
+  return pageMeta({
+    title: `${year}년 ${month}월 시행 법령 캘린더`,
+    description: `${year}년 ${month}월에 시행되는 법률 · 시행령 · 시행규칙을 날짜별로 모았습니다. 날짜를 눌러 그날 바뀌는 법을 확인하세요.`,
+    path: now ? "/calendar" : `/calendar?year=${year}&month=${month}`,
+    // 달을 끝없이 넘길 수 있어 자료가 있을 만한 범위만 색인한다
+    index: Math.abs(year - Number(todayIso().slice(0, 4))) <= 1 && month >= 1 && month <= 12,
+  });
+}
 
 /** 캘린더 (Calendar / DeskCalendar) — 달력 + 날짜별 목록(하루 5건, 나머지는 날짜별 화면). */
 export default async function CalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ year?: string; month?: string }>;
+  searchParams: SearchParams;
 }) {
-  const params = await searchParams;
   const today = todayIso();
-  const year = Number(params.year) || Number(today.slice(0, 4));
-  const month = Number(params.month) || Number(today.slice(5, 7));
+  const { year, month } = await monthOf(searchParams);
   const pad = (n: number) => String(n).padStart(2, "0");
   const start = `${year}-${pad(month)}-01`;
   const end = `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
@@ -106,15 +130,17 @@ export default async function CalendarPage({
           </Link>
       </div>
 
-      <CalendarView
-        year={year}
-        month={month}
-        today={today}
-        days={calendar?.days ?? []}
-        sections={sections}
-        nextMonthHref={`/calendar?year=${next.year}&month=${next.month}`}
-        nextMonthLabel={`${next.month}월`}
-      />
+      <PendingSwap fallback={<CalendarBodySkeleton />}>
+        <CalendarView
+          year={year}
+          month={month}
+          today={today}
+          days={calendar?.days ?? []}
+          sections={sections}
+          nextMonthHref={`/calendar?year=${next.year}&month=${next.month}`}
+          nextMonthLabel={`${next.month}월`}
+        />
+      </PendingSwap>
       <SiteFooter source="law" />
     </Columns>
   );

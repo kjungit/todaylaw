@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.auth import upsert_user
 from app.config import get_settings
@@ -239,6 +239,58 @@ async def test_publish_bill_per_channel_and_history(client):
     assert {(r["kind"], r["key"]) for r in history} == {("bill", bill_id)}
     assert history[0]["url"] == f"https://todaylaw.kr/bill/{bill_id}"
     assert history[0]["effective_date"] == DAY.isoformat()
+
+
+async def test_interrupted_post_needs_check_then_retry_or_done(client):
+    """선점만 되고 끊긴 채널 — ✓ 로 보이지 않고, 오래되면 확인 필요로 바뀌어 정리할 수 있다."""
+    c, telegram, threads, session = client
+    bill_id = await _bill_id(session)
+    publish_url = f"/api/admin/posts/{bill_id}/publish"
+    resolve_url = f"/api/admin/posts/{bill_id}/resolve"
+
+    async def state():
+        res = await c.get(f"/api/admin/posts?day={DAY}&kind=bill", headers=_as("boss"))
+        item = next(i for i in res.json()["items"] if i["key"] == bill_id)
+        return item["posted"], item["pending"]
+
+    async def post(url, **body):
+        return await c.post(url, headers=_as("boss"), json=body)
+
+    session.add(SocialPost(bill_id=bill_id, channel="threads", pending=True))
+    await session.commit()
+    assert await state() == ({}, {"threads": False})  # 방금 시작 — 올리는 중
+    assert (await post(publish_url, channels=["threads"])).json()["status"] == "already_posted"
+    assert (await post(resolve_url, channel="threads", outcome="retry")).status_code == 409
+    history = (await c.get("/api/admin/history", headers=_as("boss"))).json()
+    assert history == []
+
+    await session.execute(
+        update(SocialPost).values(posted_at=datetime.now(UTC) - timedelta(minutes=10))
+    )
+    await session.commit()
+    assert await state() == ({}, {"threads": True})  # 확인 필요
+    assert (await post(publish_url, channels=["threads"])).json()["status"] == "already_posted"
+    assert threads.sent == []  # 확인 전에는 다시 올리지 않는다
+
+    res = await post(resolve_url, channel="threads", outcome="retry")
+    assert res.json() == {"posted": {}, "pending": {}}
+    body = (await post(publish_url, channels=["threads"])).json()
+    assert body["status"] == "posted" and body["pending"] == {} and len(threads.sent) == 1
+    # 정상으로 나간 건은 정리 대상이 아니다
+    assert (await post(resolve_url, channel="threads", outcome="retry")).status_code == 409
+
+    session.add(
+        SocialPost(
+            bill_id=bill_id,
+            channel="telegram",
+            pending=True,
+            posted_at=datetime.now(UTC) - timedelta(minutes=10),
+        )
+    )
+    await session.commit()
+    body = (await post(resolve_url, channel="telegram", outcome="posted")).json()
+    assert set(body["posted"]) == {"threads", "telegram"} and body["pending"] == {}
+    assert telegram.sent == []
 
 
 async def test_failed_bill_post_releases_claim(client):

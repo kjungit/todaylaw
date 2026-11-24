@@ -5,6 +5,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -179,6 +180,8 @@ class SocialPost(Base):
     posted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # 선점만 하고 게시 결과를 아직 못 적은 상태. 오래 남아 있으면 도중에 끊긴 것('확인 필요')
+    pending: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     __table_args__ = (
         UniqueConstraint("version_id", "channel", name="uq_social_post"),

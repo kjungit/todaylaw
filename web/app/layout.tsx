@@ -3,8 +3,10 @@ import type { Metadata, Viewport } from "next";
 
 import { AppShell } from "@/components/AppShell";
 import { SideRail } from "@/components/feed/SideRail";
+import { HeadScripts } from "@/components/HeadScripts";
 import { THEME_INIT_SCRIPT } from "@/components/ThemeToggle";
 import { FEED_VIEW_INIT_SCRIPT } from "@/lib/feed-view-init";
+import { SITE_DESCRIPTION } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
 import "./globals.css";
@@ -13,7 +15,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: "오늘의 법", template: "%s · 오늘의 법" },
-  description: "오늘부터 바뀌는 법을 쉬운 말로 알려드려요.",
+  description: SITE_DESCRIPTION,
   applicationName: "오늘의 법",
   appleWebApp: { capable: true, title: "오늘의 법", statusBarStyle: "default" },
   openGraph: {
@@ -31,6 +33,11 @@ export const viewport: Viewport = {
     { media: "(prefers-color-scheme: dark)", color: "#000000" },
   ],
 };
+
+const HEAD_SCRIPTS = [
+  { attr: "data-theme", code: THEME_INIT_SCRIPT },
+  { attr: "data-feed-view", code: FEED_VIEW_INIT_SCRIPT },
+];
 
 /**
  * 셸 (디자인 캔버스 · 데스크톱 1440 / 모바일 390).
@@ -62,6 +69,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-dvh bg-bg text-text antialiased">
+        <HeadScripts scripts={HEAD_SCRIPTS} />
         <AppShell rail={<SideRail />}>{children}</AppShell>
         {modal}
         {/* GA4 — 측정 ID 가 있을 때만 로드. 클라이언트 라우팅 페이지뷰는 라이브러리가 자동 전송. */}

@@ -1,15 +1,20 @@
+"use client";
+
 import Link from "next/link";
 
+import { useNavPending } from "@/components/NavPending";
 import { cn } from "@/lib/utils";
 
 export type TabItem = { key: string; label: string; href: string };
 
-/** 밑줄 탭 — 활성: 700 + 포인트색 3px 바. 링크 기반이라 서버 컴포넌트에서 쓴다. */
+/** 밑줄 탭 — 활성: 700 + 포인트색 3px 바. 누르면 화면이 오기 전에 밑줄부터 옮긴다(NavPending). */
 export function TabBar({ tabs, active, barWidth = 48 }: { tabs: TabItem[]; active: string; barWidth?: number }) {
+  const { target } = useNavPending();
+  const current = tabs.find((tab) => tab.href === target)?.key ?? active;
   return (
     <nav className="flex" role="tablist">
       {tabs.map((tab) => {
-        const on = tab.key === active;
+        const on = tab.key === current;
         return (
           <Link
             key={tab.key}

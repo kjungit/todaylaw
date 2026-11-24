@@ -25,11 +25,24 @@ function matches(filter: Filter, item: AdminPostItem): boolean {
   return item.law_type === "법률";
 }
 
-const STATUS_TEXT: Record<string, string> = {
-  posted: "올렸어요",
-  already_posted: "이미 올라가 있어요",
-  failed: "실패했어요. 다시 눌러 주세요",
+type PostState = Pick<AdminPostItem, "posted" | "pending">;
+type Channel = AdminPostsOut["channels"][number];
+// 게시 창에서 채널마다 지금 어디까지 왔는지
+type Step = "wait" | "busy" | "done" | "fail" | "skip" | "unknown";
+
+const STEP_TEXT: Record<Step, string> = {
+  wait: "대기",
+  busy: "올리는 중",
+  done: "올렸어요",
+  fail: "실패",
+  skip: "건너뜀",
+  unknown: "확인 필요",
 };
+
+/** 아직 손대지 않은 채널 — 나갔거나(posted) 올리는 중·확인 필요(pending)인 건 뺀다. */
+function openChannels(item: AdminPostItem, channels: Channel[]): Channel[] {
+  return channels.filter((c) => !item.posted[c.name] && !(c.name in item.pending));
+}
 
 /** 관리자 게시 관리 — 날짜별 시행 법령·발의 의안을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
 export function AdminPosts() {
@@ -60,9 +73,9 @@ export function AdminPosts() {
   }
 
   // 올린 뒤 그 건의 상태만 바꾼다 — 목록 전체를 다시 받으면 편집 중인 캡션이 날아간다
-  function patchItem(key: string, posted: AdminPostItem["posted"]) {
+  function patchItem(key: string, state: PostState) {
     setData((prev) =>
-      prev ? { ...prev, items: prev.items.map((i) => (i.key === key ? { ...i, posted } : i)) } : prev,
+      prev ? { ...prev, items: prev.items.map((i) => (i.key === key ? { ...i, ...state } : i)) } : prev,
     );
   }
 
@@ -135,7 +148,7 @@ export function AdminPosts() {
 
       <ul className="flex flex-col gap-3">
         {items.map((item) => (
-          <PostCard key={item.key} item={item} channels={data?.channels ?? []} onPosted={(posted) => patchItem(item.key, posted)} />
+          <PostCard key={item.key} item={item} channels={data?.channels ?? []} onChange={(state) => patchItem(item.key, state)} />
         ))}
       </ul>
     </div>
@@ -154,18 +167,16 @@ const LIMITS: Record<string, number> = { telegram: 1024, threads: 500, instagram
 function PostCard({
   item,
   channels,
-  onPosted,
+  onChange,
 }: {
   item: AdminPostItem;
   channels: AdminPostsOut["channels"];
-  onPosted: (posted: AdminPostItem["posted"]) => void;
+  onChange: (state: PostState) => void;
 }) {
   const [open, setOpen] = useState(false);
   // 창을 닫아도 고친 본문은 남긴다 — 다시 열면 이어서 고친다
   const [caption, setCaption] = useState(item.caption);
-  const [note, setNote] = useState<string | null>(null);
-
-  const pending = channels.filter((c) => !item.posted[c.name]);
+  const available = openChannels(item, channels);
   const edited = caption.trim() !== item.caption.trim();
   const bill = item.kind === "bill";
 
@@ -212,7 +223,7 @@ function PostCard({
             .map((c) => (
               <PostedChip key={c.name} label={c.label} at={item.posted[c.name]!} />
             ))}
-          {pending.length > 0 ? (
+          {available.length > 0 ? (
             <button
               type="button"
               onClick={() => setOpen(true)}
@@ -222,10 +233,16 @@ function PostCard({
               게시하기{edited && <span className="font-normal opacity-70"> · 본문 수정됨</span>}
             </button>
           ) : (
-            <span className="text-[12px] text-muted">모든 채널에 올라갔어요</span>
+            channels.every((c) => item.posted[c.name]) && (
+              <span className="text-[12px] text-muted">모든 채널에 올라갔어요</span>
+            )
           )}
-          {note && <span className="text-[12px] text-muted">{note}</span>}
         </div>
+        {channels
+          .filter((c) => c.name in item.pending)
+          .map((c) => (
+            <PendingNotice key={c.name} item={item} channel={c} stuck={item.pending[c.name]} onChange={onChange} />
+          ))}
       </div>
 
       <PostComposer
@@ -235,10 +252,7 @@ function PostCard({
         channels={channels}
         caption={caption}
         setCaption={setCaption}
-        onDone={(posted, message) => {
-          onPosted(posted);
-          setNote(message);
-        }}
+        onChange={onChange}
       />
     </li>
   );
@@ -256,7 +270,68 @@ function PostedChip({ label, at }: { label: string; at: string }) {
   );
 }
 
-/** 게시 창 — 카드 미리보기 · 본문 수정 · 채널 체크 → 올리기 */
+/**
+ * 결과를 못 적은 채널 — 올리는 중이거나, 도중에 끊겨(탭 닫힘 등) 올라갔는지 모르는 상태.
+ * 끊긴 건 사람이 채널에서 직접 보고 정리한다. 자동으로 다시 올리면 두 번 나갈 수 있다.
+ */
+function PendingNotice({
+  item,
+  channel,
+  stuck,
+  onChange,
+}: {
+  item: AdminPostItem;
+  channel: Channel;
+  stuck: boolean;
+  onChange: (state: PostState) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function resolve(outcome: "posted" | "retry") {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await adminFetch<PostState>(`/api/admin/posts/${encodeURIComponent(item.key)}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ channel: channel.name, outcome }),
+      });
+      onChange({ posted: out.posted, pending: out.pending });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "처리하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setBusy(false);
+    }
+  }
+
+  if (!stuck) {
+    return (
+      <p className="text-[13px] text-muted">
+        <b className="font-semibold">{channel.label}</b> 올리는 중이거나 결과를 기다리고 있어요. 6분쯤 지나 새로고침하면 다시
+        확인할 수 있어요.
+      </p>
+    );
+  }
+  const button = "h-9 rounded-xl border border-border bg-bg px-3 text-[13px] font-semibold hover:bg-sunken disabled:opacity-40";
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-red-50 p-3 dark:bg-red-500/10">
+      <p className="text-[13px]">
+        <b className="font-bold text-red-600 dark:text-red-400">{channel.label} 확인 필요</b> · 올리는 도중 끊겼어요.{" "}
+        {channel.label}에서 글이 올라갔는지 직접 확인해 주세요.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy} onClick={() => resolve("posted")} className={button}>
+          올라가 있어요
+        </button>
+        <button type="button" disabled={busy} onClick={() => resolve("retry")} className={button}>
+          안 올라갔어요 · 다시 올리기
+        </button>
+        {error && <span className="text-[12px] text-red-600 dark:text-red-400">{error}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** 게시 창 — 카드 미리보기 · 본문 수정 · 채널 체크 → 채널마다 차례로 올리고 진행 상태를 보여 준다 */
 function PostComposer({
   open,
   onOpenChange,
@@ -264,35 +339,49 @@ function PostComposer({
   channels,
   caption,
   setCaption,
-  onDone,
+  onChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   item: AdminPostItem;
-  channels: AdminPostsOut["channels"];
+  channels: Channel[];
   caption: string;
   setCaption: (v: string) => void;
-  onDone: (posted: AdminPostItem["posted"], message: string) => void;
+  onChange: (state: PostState) => void;
 }) {
-  const pending = channels.filter((c) => !item.posted[c.name]);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(pending.map((c) => c.name)));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [steps, setSteps] = useState<Record<string, Step>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 열 때마다 아직 안 올린 채널을 기본으로 체크한다
+  // 열 때마다 아직 안 올린 채널을 기본으로 체크한다. 올리는 중에 item 이 바뀌어도 다시 하지 않는다
   useEffect(() => {
-    if (open) {
-      setPicked(new Set(channels.filter((c) => !item.posted[c.name]).map((c) => c.name)));
-      setError(null);
-    }
-  }, [open, channels, item.posted]);
+    if (!open) return;
+    setPicked(new Set(openChannels(item, channels).map((c) => c.name)));
+    setSteps({});
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 여는 순간의 상태만 본다
+  }, [open]);
+
+  // 탭 닫기 · 새로고침 · 다른 사이트로 이동을 브라우저가 한 번 더 묻게
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   const edited = caption.trim() !== item.caption.trim();
   const length = caption.trim().length;
-  const chosen = channels.filter((c) => picked.has(c.name));
+  const available = openChannels(item, channels);
+  const chosen = available.filter((c) => picked.has(c.name));
   // 텔레그램은 1024자를 넘으면 거부된다 · 스레드는 넘치면 끝을 줄여 올린다
   const over = chosen.filter((c) => edited && length > (LIMITS[c.name] ?? Infinity));
   const blocked = over.some((c) => c.name !== "threads");
+  const running = Object.keys(steps).length > 0;
 
   function toggle(name: string) {
     setPicked((prev) => {
@@ -304,28 +393,42 @@ function PostComposer({
   }
 
   async function submit() {
+    const queue = chosen;
+    const state: Record<string, Step> = Object.fromEntries(queue.map((c) => [c.name, "wait" as Step]));
+    const mark = (name: string, step: Step) => {
+      state[name] = step;
+      setSteps({ ...state });
+    };
+    setSteps({ ...state });
     setBusy(true);
     setError(null);
-    try {
-      const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${encodeURIComponent(item.key)}/publish`, {
-        method: "POST",
-        body: JSON.stringify({ channels: chosen.map((c) => c.name), caption: edited ? caption : null }),
-      });
-      const failed = Object.entries(out.channels)
-        .filter(([, ok]) => !ok)
-        .map(([name]) => channels.find((c) => c.name === name)?.label ?? name);
-      if (failed.length > 0) {
-        onDone(out.posted, `일부 실패: ${failed.join(", ")}`);
-        setError(`${failed.join(", ")} 실패 — 다시 올려 주세요. 나머지는 올라갔어요.`);
-        return;
+    // 채널마다 요청을 따로 보낸다 — 어디까지 올라갔는지 보이고, 요청 하나가 짧아진다
+    for (const [i, channel] of queue.entries()) {
+      mark(channel.name, "busy");
+      try {
+        const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${encodeURIComponent(item.key)}/publish`, {
+          method: "POST",
+          body: JSON.stringify({ channels: [channel.name], caption: edited ? caption : null }),
+        });
+        onChange({ posted: out.posted, pending: out.pending });
+        const step: Step = out.posted[channel.name] ? "done" : channel.name in out.pending ? "unknown" : "fail";
+        mark(channel.name, step);
+        // 텔레그램이 먼저다 — 실패하면 나머지는 올리지 않는다(고쳐서 다 같이 다시)
+        if (channel.name === "telegram" && step === "fail") {
+          queue.slice(i + 1).forEach((c) => mark(c.name, "skip"));
+          break;
+        }
+      } catch {
+        // 응답을 못 받은 것 — 서버에서는 올라갔을 수 있어 실패라고 단정하지 않고 거기서 멈춘다
+        mark(channel.name, "unknown");
+        queue.slice(i + 1).forEach((c) => mark(c.name, "skip"));
+        setError("응답을 받지 못했어요. 채널에서 직접 확인하고, 이 화면을 새로고침해 주세요.");
+        break;
       }
-      onDone(out.posted, STATUS_TEXT[out.status] ?? out.status);
-      onOpenChange(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "요청이 실패했어요. 잠시 후 다시 시도해 주세요.");
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
+    if (Object.values(state).every((step) => step === "done")) onOpenChange(false);
+    else setError((prev) => prev ?? "올리지 못한 채널이 있어요. 아래 상태를 확인해 주세요.");
   }
 
   return (
@@ -355,7 +458,7 @@ function PostComposer({
                 <label htmlFor={`caption-${item.key}`} className="text-[13px] font-bold">
                   본문
                 </label>
-                {edited && (
+                {edited && !busy && (
                   <button type="button" onClick={() => setCaption(item.caption)} className="text-[12px] text-muted underline-offset-2 hover:underline">
                     기본 문구로
                   </button>
@@ -364,6 +467,7 @@ function PostComposer({
               <textarea
                 id={`caption-${item.key}`}
                 value={caption}
+                disabled={busy}
                 onChange={(e) => setCaption(e.target.value)}
                 rows={11}
                 className="min-h-[220px] w-full flex-1 rounded-xl border border-border bg-bg p-3 text-[14px] leading-relaxed"
@@ -384,8 +488,11 @@ function PostComposer({
             <p className="text-[13px] font-bold">올릴 채널</p>
             <div className="flex flex-wrap gap-2">
               {channels.map((c) => {
+                const step = steps[c.name];
+                if (step) return <StepChip key={c.name} label={c.label} step={step} />;
                 const at = item.posted[c.name];
                 if (at) return <PostedChip key={c.name} label={c.label} at={at} />;
+                if (c.name in item.pending) return <StepChip key={c.name} label={c.label} step="unknown" />;
                 const on = picked.has(c.name);
                 return (
                   <button
@@ -393,8 +500,9 @@ function PostComposer({
                     type="button"
                     role="checkbox"
                     aria-checked={on}
+                    disabled={busy}
                     onClick={() => toggle(c.name)}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold disabled:opacity-40 ${
                       on ? "border-text bg-text text-bg" : "border-border text-muted hover:bg-sunken"
                     }`}
                   >
@@ -408,11 +516,17 @@ function PostComposer({
             </div>
           </div>
 
+          {busy && (
+            <p role="status" className="rounded-xl bg-point/10 px-3.5 py-3 text-[14px] font-semibold text-point">
+              올리는 중이에요. 끝날 때까지 탭을 닫거나 새로고침하지 마세요.
+              <span className="block text-[12px] font-normal text-muted">스레드 · 인스타는 1분쯤 걸릴 수 있어요. 다른 탭을 보는 건 괜찮아요.</span>
+            </p>
+          )}
           {error && <p className="text-[13px] text-red-600 dark:text-red-400">{error}</p>}
 
           <div className="flex justify-end gap-2">
-            <Dialog.Close className="h-10 rounded-xl border border-border px-4 text-[14px] font-semibold hover:bg-sunken" disabled={busy}>
-              취소
+            <Dialog.Close className="h-10 rounded-xl border border-border px-4 text-[14px] font-semibold hover:bg-sunken disabled:opacity-40" disabled={busy}>
+              {running ? "닫기" : "취소"}
             </Dialog.Close>
             <button
               type="button"
@@ -421,11 +535,29 @@ function PostComposer({
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-point px-4 text-[14px] font-bold text-on-point disabled:opacity-40"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              {chosen.length === 0 ? "채널을 골라 주세요" : `${chosen.map((c) => c.label).join(" · ")}에 올리기`}
+              {busy ? "올리는 중" : chosen.length === 0 ? "채널을 골라 주세요" : `${chosen.map((c) => c.label).join(" · ")}에 올리기`}
             </button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+function StepChip({ label, step }: { label: string; step: Step }) {
+  const tone = {
+    wait: "bg-sunken text-muted",
+    busy: "bg-point/10 text-point",
+    done: "bg-sunken text-muted",
+    fail: "bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400",
+    skip: "bg-sunken text-muted",
+    unknown: "bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400",
+  }[step];
+  return (
+    <span className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-semibold ${tone}`}>
+      {step === "busy" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+      {step === "done" && <Check className="h-3.5 w-3.5 text-point" />}
+      {label} <span className="font-normal">{STEP_TEXT[step]}</span>
+    </span>
   );
 }

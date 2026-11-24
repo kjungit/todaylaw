@@ -7,6 +7,8 @@ import { Columns } from "@/components/feed/Columns";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { BillPost, LawPost } from "@/components/feed/Post";
 import { AccentRow, StickyBar } from "@/components/feed/Rows";
+import { PendingSwap } from "@/components/NavPending";
+import { RowsSkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
@@ -54,6 +56,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Param
         </>
       }
     >
+      <h1 className="sr-only">{q ? `'${q}' 검색 결과` : "법령 · 법안 검색"}</h1>
       <header className="sticky top-0 z-20 border-b border-border bg-bg/90 backdrop-blur">
         <div className="flex h-[52px] items-center gap-1 pl-1.5 pr-3">
           <Link
@@ -92,20 +95,22 @@ export default async function SearchPage({ searchParams }: { searchParams: Param
         )}
       </header>
 
-      {!q ? (
-        <Intro />
-      ) : !result ? (
-        <Empty>검색하지 못했어요. 잠시 후 다시 시도해 주세요.</Empty>
-      ) : result.law_total + result.bill_total === 0 ? (
-        <Empty>
-          &lsquo;{q}&rsquo;에 맞는 법령 · 법안이 없어요.
-          <br />
-          정식 명칭의 일부(예: &lsquo;임대차&rsquo;)로 찾아보세요.
-        </Empty>
-      ) : (
-        <Results result={result} tab={tab} href={href} page={page} />
-      )}
+      <PendingSwap top={100} fallback={<RowsSkeleton />}>
+        {!q ? (
+          <Intro />
+        ) : !result ? (
+          <Empty>검색하지 못했어요. 잠시 후 다시 시도해 주세요.</Empty>
+        ) : result.law_total + result.bill_total === 0 ? (
+          <Empty>
+            &lsquo;{q}&rsquo;에 맞는 법령 · 법안이 없어요.
+            <br />
+            정식 명칭의 일부(예: &lsquo;임대차&rsquo;)로 찾아보세요.
+          </Empty>
+        ) : (
+          <Results result={result} tab={tab} href={href} page={page} />
+        )}
 
+      </PendingSwap>
       <SiteFooter />
     </Columns>
   );

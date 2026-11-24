@@ -76,14 +76,53 @@ test("지난 버전 화면은 그 버전을 보여 주고 현행으로 가는 �
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/law\/901766$/);
 });
 
-/**
- * 루트 loading.tsx 때문에 응답이 스트리밍으로 먼저 나가서, notFound() 가 불려도 상태 코드는 200 이다
- * (Next.js 동작). 대신 404 화면과 noindex 가 붙는지 본다 — 검색엔진에는 이걸로 충분하다.
- */
-test("없는 법령은 404 화면 + noindex", async ({ page }) => {
+/** loading.tsx 를 두면 응답이 200 으로 먼저 나가 404 를 못 붙인다 — 스켈레톤은 NavPending 이 그린다. */
+for (const path of ["/law/does-not-exist", "/bill/PRC_NOPE", "/dept/9999999", "/date/2026-13-45"]) {
+  test(`없는 주소는 404 ${path}`, async ({ page }) => {
+    const res = await page.goto(path);
+    expect(res?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+  });
+}
+
+test("404 화면도 기기 테마를 따른다 — 이동해도 로고가 어긋나지 않는다", async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: "dark", viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   await page.goto("/law/does-not-exist");
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
-  await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-feed-view", "card");
+  await page.getByRole("link", { name: "오늘의 법 보기" }).click();
+  await page.waitForURL("/");
+  await expect(page.locator('nav img[src*="logo-dark"]')).toBeVisible();
+  await expect(page.locator('nav img[src*="logo-light"]')).toBeHidden();
+  await context.close();
+});
+
+test("비교표는 접혀 있어도 HTML 에 있고 펼치면 보인다", async ({ page }) => {
+  await page.goto("/law/901766");
+  const after = page.getByText("개정 후", { exact: true }).first();
+  await expect(after).toBeAttached();
+  const toggle = page.getByRole("button", { name: /비교표 펼치기/ });
+  if (await toggle.count()) {
+    await expect(after).toBeHidden();
+    await toggle.click();
+  }
+  await expect(after).toBeVisible();
+});
+
+test("화면마다 h1 하나 · 설명 · 대표 주소", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "뷰포트와 무관 — 한 번만");
+  const descriptions = new Set<string>();
+  const paths = ["/", "/bills", "/calendar", "/dept", "/date/2026-09-21", "/law/901766", "/bill/PRC_A2B6C0D1E2F3"];
+  for (const path of paths) {
+    await page.goto(path, { waitUntil: "networkidle" });
+    await expect(page.locator("h1"), path).toHaveCount(1);
+    await expect(page.locator('link[rel="canonical"]'), path).toHaveCount(1);
+    descriptions.add((await page.locator('meta[name="description"]').first().getAttribute("content")) ?? "");
+  }
+  expect(descriptions.size).toBe(paths.length);
 });
 
 for (const [path, type] of FILES) {

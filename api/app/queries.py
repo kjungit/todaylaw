@@ -444,6 +444,20 @@ async def department_summaries(session: AsyncSession, today: date) -> list[DeptS
     return summarize_departments(rows, today)
 
 
+async def active_dept_codes(session: AsyncSession, today: date) -> set[str]:
+    """화면(/dept/{code})이 있는 부처 — department_summaries 와 같은 기준, 코드만 가볍게."""
+    window = timedelta(days=DEPT_WINDOW_DAYS)
+    rows = await session.execute(
+        select(Law.dept_code)
+        .join(LawVersion, LawVersion.law_id == Law.law_id)
+        .where(LawVersion.effective_date.between(today - window, today + window))
+        .where(Law.dept_code.is_not(None))
+        .distinct()
+    )
+    codes = {code for (joined,) in rows for code in _split(joined)}
+    return codes & set(await dept_names(session))
+
+
 def _split(value: str | None) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 

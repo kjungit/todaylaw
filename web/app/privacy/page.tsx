@@ -3,8 +3,13 @@ import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { Contact, List, P, PolicyMeta, Section, Table } from "@/components/PolicyDoc";
 import { OPERATOR, PRIVACY_EFFECTIVE, PRIVACY_HISTORY } from "@/lib/policy";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "개인정보 처리방침" };
+export const metadata = pageMeta({
+  title: "개인정보 처리방침",
+  description: "오늘의 법 개인정보 처리방침입니다.",
+  path: "/privacy",
+});
 
 /** 개인정보 처리방침. 항목 구성은 개인정보보호위원회 작성지침, 내용 근거는 .docs/10_정책.md 4절. */
 export default function PrivacyPage() {

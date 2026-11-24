@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { OtherDepts } from "@/components/aside/Widgets";
@@ -6,11 +7,15 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { LawPost } from "@/components/feed/Post";
+import { JsonLd } from "@/components/JsonLd";
+import { PendingSwap } from "@/components/NavPending";
+import { RowsSkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { addDays, todayIso } from "@/lib/format";
+import { breadcrumb, pageMeta } from "@/lib/seo";
 import type { DeptSummary, LawItem } from "@/lib/types";
 
 export const revalidate = 3600;
@@ -23,20 +28,28 @@ async function getDept(code: string): Promise<DeptSummary | null> {
   return rows.find((r) => r.dept_code === code) ?? null;
 }
 
-export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
+type Props = { params: Promise<{ code: string }>; searchParams: Promise<{ tab?: string; page?: string }> };
+
+function deptHref(code: string, tab: string, n = 1): string {
+  const q = new URLSearchParams({ ...(tab === "upcoming" ? { tab } : {}), ...(n > 1 ? { page: String(n) } : {}) });
+  return `/dept/${code}${q.size ? `?${q}` : ""}`;
+}
+
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { code } = await params;
+  const query = await searchParams;
   const dept = await getDept(code);
-  return { title: dept?.dept_name ?? "부처" };
+  if (!dept) return { title: "부처" };
+  const upcoming = query.tab === "upcoming";
+  return pageMeta({
+    title: `${dept.dept_name} ${upcoming ? "시행 예정" : "최근 시행"} 법령`,
+    description: `${dept.dept_name} 소관 법령 — 이번 달 시행 ${dept.month_count}건, 시행 예정 ${dept.upcoming_count}건. 바뀌는 내용을 쉬운 말로 확인하세요.`,
+    path: deptHref(code, upcoming ? "upcoming" : "recent", pageOf(query.page)),
+  });
 }
 
 /** 부처별 (DeptFeed / DeskDept) — 프로필 + 시행 예정 / 최근 시행 탭. */
-export default async function DeptPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ code: string }>;
-  searchParams: Promise<{ tab?: string; page?: string }>;
-}) {
+export default async function DeptPage({ params, searchParams }: Props) {
   const { code } = await params;
   if (!/^\d{1,10}$/.test(code)) notFound();
   const query = await searchParams;
@@ -53,15 +66,23 @@ export default async function DeptPage({
 
   return (
     <Columns aside={<OtherDepts exclude={code} />}>
+      <JsonLd
+        data={breadcrumb([
+          { name: "오늘의 법", path: "/" },
+          { name: "부처별", path: "/dept" },
+          { name: dept.dept_name, path: `/dept/${code}` },
+        ])}
+      />
       <PageHeader
         title={dept.dept_name}
+        titleAs="p"
         subtitle={`이번 달 ${dept.month_count}건 · 예정 ${dept.upcoming_count}건`}
         backHref="/dept"
       />
 
       <section className="flex flex-col gap-3.5 px-4 pt-5">
         <InitialAvatar text={initials(dept.dept_name)} size={64} />
-        <h2 className="text-[22px] font-bold tracking-[-0.02em]">{dept.dept_name}</h2>
+        <h1 className="text-[22px] font-bold tracking-[-0.02em]">{dept.dept_name}</h1>
         <div className="flex gap-[18px] text-[14px] text-muted">
           <span>
             <b className="tnum font-bold text-text">{dept.month_count}</b> 이번 달 시행
@@ -83,20 +104,22 @@ export default async function DeptPage({
         />
       </div>
 
-      {items.length === 0 ? (
-        <p className="px-6 py-16 text-center text-[15px] text-muted">
-          {tab === "upcoming" ? "앞으로 3달 안에 시행될 법령이 없어요." : "최근 3달 동안 시행된 법령이 없어요."}
-        </p>
-      ) : (
-        items
-          .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-          .map((item) => <LawPost key={`${item.fact.law_id}-${item.fact.effective_date}`} item={item} today={today} />)
-      )}
-      <Pager
-        page={page}
-        total={items.length}
-        href={(n) => `/dept/${code}?${new URLSearchParams({ ...(tab === "upcoming" ? { tab } : {}), ...(n > 1 ? { page: String(n) } : {}) })}`}
-      />
+      <PendingSwap top={100} fallback={<RowsSkeleton />}>
+        {items.length === 0 ? (
+          <p className="px-6 py-16 text-center text-[15px] text-muted">
+            {tab === "upcoming" ? "앞으로 3달 안에 시행될 법령이 없어요." : "최근 3달 동안 시행된 법령이 없어요."}
+          </p>
+        ) : (
+          items
+            .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+            .map((item) => <LawPost key={`${item.fact.law_id}-${item.fact.effective_date}`} item={item} today={today} />)
+        )}
+        <Pager
+          page={page}
+          total={items.length}
+          href={(n) => deptHref(code, tab, n)}
+        />
+      </PendingSwap>
       <SiteFooter source="law" />
     </Columns>
   );

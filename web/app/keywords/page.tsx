@@ -5,9 +5,15 @@ import { KeywordSettings, type Searchable } from "@/components/KeywordSettings";
 import { apiSafe } from "@/lib/api";
 import { todayIso } from "@/lib/format";
 import type { LawDay } from "@/lib/types";
+import { pageMeta } from "@/lib/seo";
 
 export const revalidate = 3600;
-export const metadata = { title: "관심 키워드 알림" };
+export const metadata = pageMeta({
+  title: "관심 키워드 알림",
+  description: "관심 키워드를 정해 두고 바뀌는 법을 놓치지 마세요.",
+  path: "/keywords",
+  index: false,
+});
 
 /** 관심 키워드 알림 (Keywords / DeskKeywords). */
 export default async function KeywordsPage() {

@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
  */
 export function PageHeader({
   title,
+  titleAs: Title = "h1",
   subtitle,
   backHref,
   close = false,
@@ -17,6 +18,8 @@ export function PageHeader({
   children,
 }: {
   title: string;
+  /** 본문에 그 화면의 진짜 제목(법령명 등)이 h1 으로 있으면 "p" */
+  titleAs?: "h1" | "p";
   subtitle?: string;
   backHref?: string;
   close?: boolean;
@@ -38,7 +41,7 @@ export function PageHeader({
           <span className="w-2.5" />
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="truncate text-[17px] font-bold leading-tight">{title}</h1>
+          <Title className="truncate text-[17px] font-bold leading-tight">{title}</Title>
           {subtitle && <p className="truncate text-[12px] text-muted">{subtitle}</p>}
         </div>
         {right}
@@ -53,9 +56,11 @@ export function PageHeader({
  *   모바일 : [로그인]  오늘의 법  [검색][알림][다크]
  *   md+    : "오늘" 제목 (로그인·다크는 왼쪽 메뉴에)
  */
-export function HomeHeader({ children }: { children?: React.ReactNode }) {
+export function HomeHeader({ titleAs = "h1", children }: { titleAs?: "h1" | "p"; children?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/90 backdrop-blur">
+      {/* 모바일 상단바엔 로고만 있어서 화면 제목은 글로 따로 둔다 */}
+      {titleAs === "h1" && <h1 className="sr-only">오늘의 법 — 오늘부터 시행되는 법과 발의된 법안</h1>}
       <div className="relative flex h-[52px] items-center justify-between pl-4 pr-1.5 md:hidden">
         <AuthChip />
         <Link href="/" className="absolute left-1/2 -translate-x-1/2" aria-label="오늘의 법 홈">
@@ -81,7 +86,7 @@ export function HomeHeader({ children }: { children?: React.ReactNode }) {
         </div>
       </div>
       <div className="hidden h-[52px] items-center px-4 md:flex">
-        <h1 className="text-[20px] font-bold">오늘</h1>
+        <p className="text-[20px] font-bold">오늘</p>
       </div>
       {children}
     </header>

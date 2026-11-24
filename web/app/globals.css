@@ -179,3 +179,9 @@ html[data-feed-view="card"] .app-shell {
 html[data-feed-view="card"] .feed-main {
   max-width: 860px;
 }
+
+/* 로딩 스켈레톤 — 고른 보기(카드 · 리스트)의 모양만 보인다 (components/feed/Skeletons.tsx) */
+html[data-feed-view="list"] .sk-card,
+html:not([data-feed-view="list"]) .sk-list {
+  display: none;
+}
