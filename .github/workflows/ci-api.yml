@@ -1,0 +1,65 @@
+name: CI · api
+
+# Actions 분량 아끼기 (비공개 저장소 · 무료 플랜 월 2,000분, 다른 저장소와 합산)
+# - PR 에서만 돈다. dev · main 에 머지된 뒤 같은 코드를 한 번 더 돌리지 않는다.
+# - 바뀐 폴더에 해당하는 검사만. 초안(draft) PR 은 건너뛴다.
+# - 분량이 떨어졌을 때 · 머지 전 미리 보기: scripts/ci-local.sh (같은 검사를 로컬에서)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "api/**"
+      - ".fixtures/**"
+      - ".github/workflows/ci-api.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    if: ${{ !github.event.pull_request.draft }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    services:
+      # 테스트는 todaylaw_test DB 를 매번 새로 만든다 (CREATE DATABASE 권한 필요)
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: todaylaw
+          POSTGRES_PASSWORD: todaylaw
+          POSTGRES_DB: todaylaw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U todaylaw -d todaylaw"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check app tests
+      - name: Migrations apply and match models
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Tests
+        run: uv run pytest -q
+
+  # 이미지 빌드는 운영으로 가는 PR(dev → main)에서만 — Dockerfile 이 깨지면 배포 전에 알 수 있으면 된다
+  docker:
+    if: ${{ !github.event.pull_request.draft && (github.base_ref == 'main' || github.event_name == 'workflow_dispatch') }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t todaylaw-api:ci api
