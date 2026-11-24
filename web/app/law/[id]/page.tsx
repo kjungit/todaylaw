@@ -11,7 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { ConcernsBox, OneLinerBox } from "@/components/AiBoxes";
+import { ConcernsPaper, TONE } from "@/components/ToneCard";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
@@ -98,7 +98,7 @@ export default async function LawPage({ params, searchParams }: Props) {
     sections.push({
       key: "ai",
       node: (last) => (
-        <ThreadSection label="AI" title="AI 해설" sub="AI 작성" last={last}>
+        <ThreadSection tone="law" label="AI" title="AI 해설" sub="AI 작성" last={last}>
           <div className="flex flex-col gap-2 text-[15px] leading-[1.65]">
             {ai.impact && (
               <span className="self-start">
@@ -121,6 +121,7 @@ export default async function LawPage({ params, searchParams }: Props) {
       key: "diff",
       node: (last) => (
         <ThreadSection
+          tone="law"
           label="비교"
           title="무엇이 바뀌나요?"
           sub={hasDiff ? `신구법 비교 · ${law.diff_count}곳` : "개정문 원문"}
@@ -165,6 +166,7 @@ export default async function LawPage({ params, searchParams }: Props) {
       key: "related",
       node: (last) => (
         <ThreadSection
+          tone="law"
           label="관련"
           title="관련 법령"
           sub={law.related?.parents?.length ? "상위·하위 법령" : "하위 법령"}
@@ -184,7 +186,7 @@ export default async function LawPage({ params, searchParams }: Props) {
     sections.push({
       key: "bills",
       node: (last) => (
-        <ThreadSection label="발의" title="이 법을 고치려는 법안" sub={`국회 계류·처리 ${law.bill_count}건`} last={last}>
+        <ThreadSection tone="law" label="발의" title="이 법을 고치려는 법안" sub={`국회 계류·처리 ${law.bill_count}건`} last={last}>
           <div className="flex flex-col overflow-hidden rounded-[14px] border border-border">
             {law.bills.map((b) => (
               <BillRow key={b.fact.bill_id} item={b} />
@@ -201,7 +203,7 @@ export default async function LawPage({ params, searchParams }: Props) {
     sections.push({
       key: "history",
       node: (last) => (
-        <ThreadSection label="이력" title="개정 이력" last={last}>
+        <ThreadSection tone="law" label="이력" title="개정 이력" last={last}>
           <ol className="flex flex-col gap-1.5 text-[14px]">
             {history.map((h) => {
               // 지금 보고 있는 버전은 굵게, 나머지는 그 버전으로 가는 링크
@@ -270,37 +272,42 @@ export default async function LawPage({ params, searchParams }: Props) {
       />
 
       <article className="flex flex-col gap-3 px-4 pt-4">
-        <div className="flex items-center gap-2.5">
-          <InitialAvatar text={initials(fact.dept_name)} size={44} href={deptCode ? `/dept/${deptCode}` : undefined} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[15px] font-bold">{fact.dept_name?.split(",").join(" · ") ?? "소관부처 미상"}</span>
-            <span className="text-[13px] text-muted">
-              {[fact.law_type, fact.revision_type].filter(Boolean).join(" · ")}
+        {/* 상단 요약 — 피드 카드와 같은 색 면 카드(시행 = 파랑). 살펴볼 점은 흰 종이 상자 */}
+        <div className={cn("flex flex-col rounded-[24px] border px-5 pb-5 pt-4", TONE.law.surface)}>
+          <div className="flex items-center gap-2.5">
+            <InitialAvatar
+              text={initials(fact.dept_name)}
+              size={44}
+              href={deptCode ? `/dept/${deptCode}` : undefined}
+              className={TONE.law.dot}
+            />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-bold">{fact.dept_name?.split(",").join(" · ") ?? "소관부처 미상"}</span>
+              <span className="text-[13px] text-muted">
+                {[fact.law_type, fact.revision_type].filter(Boolean).join(" · ")}
+              </span>
             </span>
-          </span>
-          <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold", badge.cls)}>{badge.label}</span>
-        </div>
+            <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold", badge.cls)}>{badge.label}</span>
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <h2 className="text-[24px] font-bold leading-[1.35] tracking-[-0.03em]">{title}</h2>
+          <h2 className="mt-4 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em]">{title}</h2>
           {law.ai && (
-            <div className="flex flex-col gap-2 pt-1">
-              <OneLinerBox text={law.ai.one_liner} impact={law.ai.impact} />
-              {law.ai.concerns && <ConcernsBox text={law.ai.concerns} />}
-            </div>
+            <>
+              <p className="mt-3 flex items-center gap-2 text-[12px] font-bold text-point">
+                한 줄 정리 · AI
+                <ImpactTag impact={law.ai.impact} />
+              </p>
+              <p className="mt-1 text-[17px] font-semibold leading-[1.55] text-text/85">{law.ai.one_liner}</p>
+              {law.ai.concerns && <ConcernsPaper large className="mt-4" text={law.ai.concerns} />}
+            </>
           )}
-          {law.ai && (
-            <span className="mt-1 self-start rounded-lg border border-border px-2.5 py-1 text-[13px] text-muted">
-              {fact.official_name}
-            </span>
-          )}
+          <p className="tnum mt-4 text-[14px] text-muted">
+            {law.ai && <span className="block text-[13px]">{fact.official_name}</span>}
+            {fact.promulgation_date && <>공포 {formatDot(fact.promulgation_date)} → </>}시행{" "}
+            <b className="font-bold text-text">{formatDot(fact.effective_date)}</b>
+            {fact.expiry_date && <> · 효력 종료 {formatDot(fact.expiry_date)}</>}
+          </p>
         </div>
-
-        <p className="tnum pt-1 text-[14px] text-muted">
-          {fact.promulgation_date && <>공포 {formatDot(fact.promulgation_date)} → </>}시행{" "}
-          <b className="font-bold text-text">{formatDot(fact.effective_date)}</b>
-          {fact.expiry_date && <> · 효력 종료 {formatDot(fact.expiry_date)}</>}
-        </p>
 
         <DetailActions
           targetType="law"

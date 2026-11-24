@@ -9,7 +9,7 @@ import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { DetailActions } from "@/components/feed/PostActions";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { ConcernsBox, OneLinerBox } from "@/components/AiBoxes";
+import { ConcernsPaper, TONE } from "@/components/ToneCard";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
 import { ImpactTag } from "@/components/ImpactTag";
@@ -109,45 +109,49 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
       />
 
       <article className="flex flex-col gap-3 px-4 pt-4">
-        <div className="flex items-center gap-2.5">
-          <span className="relative shrink-0">
-            <InitialAvatar text={primary ? primary.member_name.slice(0, 1) : author.slice(0, 2)} size={44} />
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[15px] font-bold">
-              {author}
-              {co.length > 0 && <span className="font-medium text-muted"> 외 {co.length}인</span>}
+        {/* 상단 요약 — 피드 카드와 같은 색 면 카드(발의 = 초록). 살펴볼 점은 흰 종이 상자 */}
+        <div className={cn("flex flex-col rounded-[24px] border px-5 pb-5 pt-4", TONE.bill.surface)}>
+          <div className="flex items-center gap-2.5">
+            <span className="relative shrink-0">
+              <InitialAvatar
+                text={primary ? primary.member_name.slice(0, 1) : author.slice(0, 2)}
+                size={44}
+                className={TONE.bill.dot}
+              />
             </span>
-            <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
-              {primary?.party && <PartyBadge party={primary.party} />}
-              <span className="shrink-0">{primary ? "대표발의" : fact.proposer_kind}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-bold">
+                {author}
+                {co.length > 0 && <span className="font-medium text-muted"> 외 {co.length}인</span>}
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+                {primary?.party && <PartyBadge party={primary.party} />}
+                <span className="shrink-0">{primary ? "대표발의" : fact.proposer_kind}</span>
+              </span>
             </span>
-          </span>
-          <span className="shrink-0 rounded-full border border-point px-2.5 py-[3px] text-[12px] font-bold text-point">
-            {fact.status === "received" || fact.status === "in_committee" ? "발의" : status.label}
-          </span>
-        </div>
+            <span className="shrink-0 rounded-full border border-proposed px-2.5 py-[3px] text-[12px] font-bold text-proposed">
+              {fact.status === "received" || fact.status === "in_committee" ? "발의" : status.label}
+            </span>
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <h2 className="text-[24px] font-bold leading-[1.35] tracking-[-0.03em]">{title}</h2>
+          <h2 className="mt-4 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em]">{title}</h2>
           {bill.ai && (
-            <div className="flex flex-col gap-2 pt-1">
-              <OneLinerBox text={bill.ai.one_liner} impact={bill.ai.impact} />
-              {bill.ai.concerns && <ConcernsBox text={bill.ai.concerns} />}
-            </div>
+            <>
+              <p className="mt-3 flex items-center gap-2 text-[12px] font-bold text-proposed">
+                한 줄 정리 · AI
+                <ImpactTag impact={bill.ai.impact} />
+              </p>
+              <p className="mt-1 text-[17px] font-semibold leading-[1.55] text-text/85">{bill.ai.one_liner}</p>
+              {bill.ai.concerns && <ConcernsPaper large className="mt-4" text={bill.ai.concerns} />}
+            </>
           )}
-          {bill.ai && (
-            <span className="mt-1 self-start rounded-lg border border-border px-2.5 py-1 text-[13px] text-muted">
-              {fact.official_name}
-            </span>
-          )}
+          <p className="tnum mt-4 text-[14px] text-muted">
+            {bill.ai && <span className="block text-[13px]">{fact.official_name}</span>}
+            {[`${formatDot(fact.propose_date)} 발의`, fact.bill_no && `의안번호 ${fact.bill_no}`, fact.committee]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
-
-        <p className="tnum pt-1 text-[14px] text-muted">
-          {[`${formatDot(fact.propose_date)} 발의`, fact.bill_no && `의안번호 ${fact.bill_no}`, fact.committee]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
 
         <DetailActions
           targetType="bill"
@@ -168,12 +172,12 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
 
       <div className="flex flex-col px-4 pt-3.5">
         {bill.target && (
-          <ThreadSection label="대상" title="고치려는 법" sub={TARGET_KIND[bill.target.kind] ?? bill.target.kind}>
+          <ThreadSection tone="bill" label="대상" title="고치려는 법" sub={TARGET_KIND[bill.target.kind] ?? bill.target.kind}>
             <TargetCard target={bill.target} />
           </ThreadSection>
         )}
         {co.length > 0 && (
-          <ThreadSection label="공동" title="공동발의" sub={`${co.length}인`}>
+          <ThreadSection tone="bill" label="공동" title="공동발의" sub={`${co.length}인`}>
             <div className="flex items-center">
               {co.slice(0, CO_PREVIEW).map((p, i) => (
                 <InitialAvatar
@@ -215,7 +219,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         )}
 
         {bill.ai && (
-          <ThreadSection label="AI" title="AI 해설" sub="제안이유 기반">
+          <ThreadSection tone="bill" label="AI" title="AI 해설" sub="제안이유 기반">
             <div className="flex flex-col gap-2 text-[15px] leading-[1.65]">
               {bill.ai.impact && (
                 <span className="self-start">
@@ -230,7 +234,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
           </ThreadSection>
         )}
 
-        <ThreadSection label="원문" title="제안이유 및 주요내용" sub="의안 원문">
+        <ThreadSection tone="bill" label="원문" title="제안이유 및 주요내용" sub="의안 원문">
           {reason ? (
             <ExpandText text={reason} />
           ) : (
@@ -238,7 +242,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
           )}
         </ThreadSection>
 
-        <ThreadSection label="경과" title="진행 경과" last>
+        <ThreadSection tone="bill" label="경과" title="진행 경과" last>
           <Progress status={fact.status} propose={fact.propose_date} procDate={fact.proc_date ?? null} timeline={bill.timeline ?? []} />
         </ThreadSection>
       </div>
@@ -324,7 +328,7 @@ function Progress({
       <div className="flex gap-1">
         {steps.map((s) => (
           <div key={s.label} className="flex flex-1 flex-col gap-1.5">
-            <span className={cn("h-1 rounded-full", s.on ? "bg-point" : "bg-border")} />
+            <span className={cn("h-1 rounded-full", s.on ? "bg-proposed" : "bg-border")} />
             <span className={cn("text-[13px]", s.on ? "font-bold" : "text-muted")}>{s.label}</span>
             {s.date && <span className="tnum text-[12px] text-muted">{formatShort(s.date)}</span>}
           </div>

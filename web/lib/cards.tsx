@@ -1,5 +1,6 @@
 /**
- * 공유 이미지 레이아웃 (Satori). 디자인 캔버스 보드:
+ * 공유 이미지 레이아웃 (Satori) — 피드 카드와 같은 "색 면" 디자인.
+ *   시행 법령은 옅은 파랑, 발의 법안은 옅은 초록 바탕. 살펴볼 점 · 전후 비교 · 정리표는 흰 종이 상자로 띄운다.
  *   CardNews1 표지 · CardNews2 전후 비교 · CardNews3 해설 · CardNews4 정리 · CardSummary 요약 1장 (1080×1350)
  *   OgLaw · OgBill (1200×630)
  * Satori 는 자식이 둘 이상인 div 에 display:flex 가 꼭 있어야 한다.
@@ -8,6 +9,22 @@ import { C, FONT, LOGO_RATIO, SITE_DOMAIN, clamp, fit, glue, type ShareModel } f
 
 export type CardKind = "1" | "2" | "3" | "4" | "summary";
 
+/** 종류색 — 화면의 point(시행) · status-proposed(발의) 와 같은 값 */
+const TONE = {
+  law: { bg: "#EAF2FD", ink: "#1D6FE8", soft: "#D6E5FB", label: "시행" },
+  bill: { bg: "#E8F5EC", ink: "#16803D", soft: "#CDE9D6", label: "발의" },
+} as const;
+type Tone = (typeof TONE)[keyof typeof TONE];
+const toneOf = (m: ShareModel): Tone => TONE[m.type];
+
+const PAPER: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  background: "#FFFFFF",
+  borderRadius: 36,
+  boxShadow: "0 2px 8px rgba(15,20,25,0.06)",
+};
+
 /** 왼쪽 상단 로고. `logo` 는 loadLogo() 가 돌려준 data URL — Satori 는 width·height 를 반드시 요구한다. */
 export function Brand({ logo, height }: { logo: string; height: number }) {
   // eslint-disable-next-line @next/next/no-img-element -- Satori 가 그리는 정적 이미지
@@ -15,6 +32,7 @@ export function Brand({ logo, height }: { logo: string; height: number }) {
 }
 
 function Frame({
+  m,
   logo,
   page,
   footnote,
@@ -22,6 +40,7 @@ function Frame({
   inset = 0,
   children,
 }: {
+  m: ShareModel;
   logo: string;
   page?: string;
   footnote: string;
@@ -31,6 +50,7 @@ function Frame({
   inset?: number;
   children: React.ReactNode;
 }) {
+  const t = toneOf(m);
   return (
     <div
       style={{
@@ -38,7 +58,7 @@ function Frame({
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        background: C.bg,
+        background: t.bg,
         color: C.text,
         fontFamily: FONT,
         padding: "88px 88px 80px",
@@ -46,7 +66,7 @@ function Frame({
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <Brand logo={logo} height={80} />
-        {page && <div style={{ fontSize: 30, fontWeight: 600, color: C.sub }}>{page}</div>}
+        {page && <div style={{ fontSize: 30, fontWeight: 700, color: t.ink }}>{page}</div>}
       </div>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap, padding: `${inset}px 0` }}>{children}</div>
       <div
@@ -55,7 +75,7 @@ function Frame({
           alignItems: "flex-end",
           justifyContent: "space-between",
           gap: 40,
-          borderTop: `2px solid ${C.line}`,
+          borderTop: `2px solid ${t.soft}`,
           paddingTop: 36,
         }}
       >
@@ -64,13 +84,15 @@ function Frame({
             <span key={line}>{line}</span>
           ))}
         </div>
-        <div style={{ flexShrink: 0, fontSize: 30, fontWeight: 700, color: C.accent }}>{SITE_DOMAIN}</div>
+        <div style={{ flexShrink: 0, fontSize: 30, fontWeight: 700, color: t.ink }}>{SITE_DOMAIN}</div>
       </div>
     </div>
   );
 }
 
-function Pill({ children, size = 36, outline = false }: { children: React.ReactNode; size?: number; outline?: boolean }) {
+/** 맨 위 라벨 — "시행 · 11월 20일부터" / "발의 · 11월 23일". 종류색 꽉 찬 알약 */
+function Label({ m, size = 34 }: { m: ShareModel; size?: number }) {
+  const t = toneOf(m);
   return (
     <div
       style={{
@@ -78,33 +100,13 @@ function Pill({ children, size = 36, outline = false }: { children: React.ReactN
         alignSelf: "flex-start",
         fontSize: size,
         fontWeight: 700,
-        color: outline ? C.accent : C.onAccent,
-        background: outline ? C.bg : C.accent,
-        border: outline ? `3px solid ${C.accent}` : "none",
-        padding: `${size * 0.38}px ${size * 0.88}px`,
+        color: "#FFFFFF",
+        background: t.ink,
+        padding: `${size * 0.34}px ${size * 0.8}px`,
         borderRadius: 999,
       }}
     >
-      {children}
-    </div>
-  );
-}
-
-function Chip({ children, size = 32 }: { children: React.ReactNode; size?: number }) {
-  return (
-    <div
-      style={{
-        ...clamp(1),
-        alignSelf: "flex-start",
-        maxWidth: "100%",
-        fontSize: size,
-        color: C.sub,
-        border: `2px solid ${C.line}`,
-        borderRadius: 20,
-        padding: "12px 24px",
-      }}
-    >
-      {children}
+      {m.badge}
     </div>
   );
 }
@@ -130,23 +132,34 @@ function sourceOf(m: ShareModel): string {
   return m.type === "bill" ? BILL_SOURCE : SOURCE;
 }
 
+/** 살펴볼 점 — 흰 종이 상자, 붉은 라벨. 피드 카드의 살펴볼 점과 같은 모양 */
+function Concerns({ text, size = 36 }: { text: string; size?: number }) {
+  const head = Math.round(size * 0.78);
+  return (
+    <div style={{ ...PAPER, gap: 14, padding: "36px 44px" }}>
+      <div style={{ display: "flex", fontSize: head, fontWeight: 700, color: C.warn }}>살펴볼 점</div>
+      <div style={{ ...clamp(3), fontSize: size, fontWeight: 600, lineHeight: 1.5 }}>{glue(text)}</div>
+    </div>
+  );
+}
+
 /** 1 · 표지 */
 function Cover(m: ShareModel, logo: string) {
   return (
-    <Frame logo={logo} page={pageOf(m, 1)} footnote="넘겨서 자세히 보기 →">
-      <Pill>{m.badge}</Pill>
-      <div style={{ ...clamp(3), fontSize: fit(m.title, [[10, 120], [18, 104], [30, 88]]), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.16 }}>
+    <Frame m={m} logo={logo} page={pageOf(m, 1)} footnote="넘겨서 자세히 보기 →">
+      <Label m={m} />
+      <div style={{ ...clamp(3), fontSize: fit(m.title, [[10, 124], [18, 108], [30, 90]]), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.14 }}>
         {glue(m.title)}
       </div>
       {/* 짧게 바뀐 값("2년마다 → 3년마다")이 있으면 그것, 아니면 한 줄 요약 */}
       {m.change?.before && m.change.after && m.change.before.length + m.change.after.length <= 36 ? (
-        <div style={{ ...clamp(2), fontSize: 56, color: C.sub, letterSpacing: "-0.02em" }}>
+        <div style={{ ...clamp(2), fontSize: 56, fontWeight: 600, color: toneOf(m).ink, letterSpacing: "-0.02em" }}>
           {glue(`${m.change.before} → ${m.change.after}`)}
         </div>
       ) : m.oneLiner ? (
-        <div style={{ ...clamp(3), fontSize: 48, color: C.sub, lineHeight: 1.4 }}>{glue(m.oneLiner)}</div>
+        <div style={{ ...clamp(3), fontSize: 48, color: "rgba(15,20,25,0.75)", lineHeight: 1.42 }}>{glue(m.oneLiner)}</div>
       ) : null}
-      <Chip>{m.meta}</Chip>
+      <div style={{ ...clamp(1), fontSize: 32, color: C.sub }}>{m.meta}</div>
     </Frame>
   );
 }
@@ -158,21 +171,26 @@ function Cover(m: ShareModel, logo: string) {
  * AI 한 줄 요약을 정답처럼 크게 싣는다.
  */
 function Compare(m: ShareModel, logo: string) {
+  const t = toneOf(m);
   const boxesReadable =
     m.change?.before != null &&
     m.change.after != null &&
     m.change.before.length <= 48 &&
     m.change.after.length <= 48;
 
+  const head = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
+      <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
+    </div>
+  );
+
   if (!boxesReadable && m.oneLiner) {
     return (
-      <Frame logo={logo} page="2 / 4" footnote="AI가 작성한 요약이며 법적 효력이 없습니다">
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
-          <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 28, border: `4px solid ${C.accentLine}`, borderRadius: 40, padding: "52px 56px" }}>
-          <div style={{ fontSize: 32, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
+      <Frame m={m} logo={logo} page="2 / 4" footnote="AI가 작성한 요약이며 법적 효력이 없습니다">
+        {head}
+        <div style={{ ...PAPER, gap: 24, padding: "52px 56px" }}>
+          <div style={{ fontSize: 32, fontWeight: 700, color: t.ink }}>한 줄 정리</div>
           <div style={{ ...clamp(6), fontSize: fit(m.oneLiner, [[24, 80], [40, 68], [70, 56], [120, 48]]), fontWeight: 700, lineHeight: 1.4, letterSpacing: "-0.03em" }}>
             {glue(m.oneLiner)}
           </div>
@@ -185,23 +203,17 @@ function Compare(m: ShareModel, logo: string) {
   const after = m.change?.after ?? "삭제됨";
   const size = fit(before.length > after.length ? before : after, [[8, 120], [16, 88], [28, 64], [60, 48]]);
   return (
-    <Frame logo={logo} page="2 / 4" footnote="법제처 신구법 비교 기반">
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>무엇이 바뀌나요?</div>
-        <div style={{ ...clamp(1), fontSize: 36, color: C.sub }}>{m.title}</div>
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, border: `2px solid ${C.line}`, borderRadius: 40, padding: "44px 56px" }}>
+    <Frame m={m} logo={logo} page="2 / 4" footnote="법제처 신구법 비교 기반">
+      {head}
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 56px" }}>
         <div style={{ fontSize: 32, fontWeight: 600, color: C.sub }}>개정 전</div>
         <div style={{ ...clamp(3), fontSize: size, fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
           {glue(before)}
         </div>
       </div>
-      <div style={{ display: "flex", justifyContent: "center", fontSize: 56, color: C.sub, marginTop: -20, marginBottom: -20 }}>↓</div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, background: C.accentSoft, borderRadius: 40, padding: "44px 56px" }}>
-        <div style={{ fontSize: 32, fontWeight: 700, color: C.accent }}>개정 후</div>
-        <div style={{ ...clamp(3), fontSize: Math.round(size * 1.15), fontWeight: 700, color: C.accent, lineHeight: 1.3 }}>
-          {glue(after)}
-        </div>
+      <div style={{ ...PAPER, gap: 16, padding: "48px 56px", border: `4px solid ${t.ink}` }}>
+        <div style={{ fontSize: 32, fontWeight: 700, color: t.ink }}>개정 후</div>
+        <div style={{ ...clamp(3), fontSize: Math.round(size * 1.15), fontWeight: 700, lineHeight: 1.3 }}>{glue(after)}</div>
       </div>
     </Frame>
   );
@@ -237,18 +249,17 @@ function cutAtSentence(text: string, max: number): string {
 }
 
 function Explain(m: ShareModel, logo: string) {
+  const t = toneOf(m);
   const headline = m.oneLiner ?? m.title;
   const body = explainBody(m.explanation, m.concerns ? EXPLAIN_WITH_CONCERNS : EXPLAIN_LONG);
   return (
-    <Frame logo={logo} page={pageOf(m, 3)} footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : sourceOf(m)}>
-      <Pill size={32} outline>
-        {m.explanation ? "한 줄 해설 · AI" : "한 줄 요약"}
-      </Pill>
+    <Frame m={m} logo={logo} page={pageOf(m, 3)} footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : sourceOf(m)}>
+      <div style={{ fontSize: 32, fontWeight: 700, color: t.ink }}>{m.explanation ? "쉽게 풀면" : "한 줄 요약"}</div>
       <div style={{ ...clamp(4), fontSize: fit(headline, [[30, 72], [60, 60], [120, 52]]), fontWeight: 700, lineHeight: 1.38, letterSpacing: "-0.03em" }}>
         {glue(headline)}
       </div>
       {body && (
-        <div style={{ ...clamp(m.concerns ? 5 : 7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: C.sub, lineHeight: 1.55 }}>
+        <div style={{ ...clamp(m.concerns ? 5 : 7), fontSize: fit(body, [[120, 44], [EXPLAIN_MAX, 40]]), color: "rgba(15,20,25,0.72)", lineHeight: 1.55 }}>
           {glue(body)}
         </div>
       )}
@@ -257,46 +268,38 @@ function Explain(m: ShareModel, logo: string) {
   );
 }
 
-/** 살펴볼 점 — 화면(AiBoxes ConcernsBox)과 같은 붉은 테두리 + 주의 아이콘. 본문은 기본 글자색. */
-function Concerns({ text, size = 34 }: { text: string; size?: number }) {
-  const head = Math.round(size * 0.8);
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, border: `4px solid ${C.warnLine}`, borderRadius: 36, padding: "30px 40px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: head, fontWeight: 700, color: C.warn }}>
-        <svg width={head} height={head} viewBox="0 0 24 24" fill="none" stroke={C.warn} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-          <path d="M12 9v4" />
-          <path d="M12 17h.01" />
-        </svg>
-        살펴볼 점
-      </div>
-      <div style={{ ...clamp(3), fontSize: size, fontWeight: 600, lineHeight: 1.5 }}>{glue(text)}</div>
-    </div>
-  );
-}
-
 /** 4 · 한눈에 정리 (의안은 3장) */
 function Facts(m: ShareModel, logo: string) {
+  const t = toneOf(m);
   const bill = m.type === "bill";
   return (
-    <Frame logo={logo} page={pageOf(m, 4)} footnote={`${sourceOf(m)}\n${AI_NOTE}`}>
-      <div style={{ fontSize: 72, fontWeight: 700, letterSpacing: "-0.03em" }}>한눈에 정리</div>
-      <div style={{ display: "flex", flexDirection: "column" }}>
+    <Frame m={m} logo={logo} page={pageOf(m, 4)} footnote={`${sourceOf(m)}\n${AI_NOTE}`} gap={36} inset={32}>
+      <div style={{ fontSize: 64, fontWeight: 700, letterSpacing: "-0.03em" }}>한눈에 정리</div>
+      <div style={{ ...PAPER, padding: "4px 44px" }}>
         {m.facts.map(([k, v], i) => (
-          <div key={k} style={{ display: "flex", gap: 40, fontSize: 38, padding: "26px 0", borderBottom: `2px solid ${C.line}` }}>
-            <div style={{ width: 120, flexShrink: 0, color: C.sub }}>{k}</div>
-            <div style={{ ...clamp(2), flex: 1, fontWeight: i === m.facts.length - 1 ? 700 : 500, color: i === m.facts.length - 1 ? C.accent : C.text }}>
+          <div
+            key={k}
+            style={{
+              display: "flex",
+              gap: 40,
+              fontSize: 34,
+              padding: "20px 0",
+              borderBottom: i === m.facts.length - 1 ? "none" : `2px solid ${C.line}`,
+            }}
+          >
+            <div style={{ width: 110, flexShrink: 0, color: C.sub }}>{k}</div>
+            <div style={{ ...clamp(2), flex: 1, fontWeight: i === m.facts.length - 1 ? 700 : 500, color: i === m.facts.length - 1 ? t.ink : C.text }}>
               {glue(v)}
             </div>
           </div>
         ))}
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, background: C.panel, borderRadius: 40, padding: "52px 56px" }}>
-        <div style={{ display: "flex", flexDirection: "column", fontSize: 52, fontWeight: 700, lineHeight: 1.35 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14, background: t.ink, color: "#FFFFFF", borderRadius: 36, padding: "40px 48px" }}>
+        <div style={{ display: "flex", flexDirection: "column", fontSize: 44, fontWeight: 700, lineHeight: 1.35 }}>
           <span>{bill ? "국회에서 논의 중인 법안," : "매일 바뀌는 법,"}</span>
           <span>오늘의 법에서 확인하세요</span>
         </div>
-        <div style={{ fontSize: 32, color: C.sub }}>
+        <div style={{ fontSize: 28, color: "rgba(255,255,255,0.85)" }}>
           {bill ? "제안이유 원문과 진행 경과까지 볼 수 있어요" : "원문과 개정 이력까지 볼 수 있어요"}
         </div>
       </div>
@@ -330,7 +333,7 @@ export function lineCount(text: string, size: number, width: number, tracking = 
   return lines;
 }
 
-/** 요약 1장의 살펴볼 점 글자 — 한 줄 정리(44~68)보다 한 단계 작게 */
+/** 요약 1장의 살펴볼 점 글자 */
 const CONCERNS_SIZE = 40;
 
 /** 요약 1장 캔버스 */
@@ -352,38 +355,42 @@ const SUMMARY_STEPS = [
 
 type SummaryLayout = { gap: number; scale: number; height: number };
 
+const titleSteps: [number, number][] = [[12, 96], [22, 80], [40, 68]];
+const oneLinerSteps: [number, number][] = [[24, 60], [40, 54], [70, 48], [120, 42]];
+const beforeSteps: [number, number][] = [[8, 60], [20, 44], [60, 34]];
+const afterSteps: [number, number][] = [[8, 64], [20, 46], [60, 36]];
+
 /** 요약 1장의 높이를 가늠해, 로고·구분선과 겹치지 않는 가장 큰 단계를 고른다. */
 export function summaryLayout(m: ShareModel, hasChange: boolean): SummaryLayout {
-  // 줄 수 가늠이 실제보다 적게 나올 때를 대비해 24px 여유 (전/후 박스 3줄 + 따옴표 많은 원문에서 실측 ~20px 차이)
+  // 줄 수 가늠이 실제보다 적게 나올 때를 대비해 24px 여유
   const budget = SUMMARY.height - SUMMARY.inset * 2 - 24;
   let last: SummaryLayout = { ...SUMMARY_STEPS[0], height: 0 };
   for (const step of SUMMARY_STEPS) {
     const s = (n: number) => Math.round(n * step.scale);
     const blocks: number[] = [];
-    blocks.push(34 * 1.25 + 26); // 배지
-    const titleSize = s(fit(m.title, [[12, 96], [22, 80], [40, 68]]));
+    blocks.push(34 * 1.25 + 24); // 라벨
+    const titleSize = s(fit(m.title, titleSteps));
     blocks.push(Math.min(3, lineCount(m.title, titleSize, SUMMARY.width, -0.045)) * titleSize * 1.2 + 20 + 34 * 1.3);
     if (m.oneLiner) {
-      const size = s(fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]));
-      const inner = SUMMARY.width - 8 - 88;
-      blocks.push(8 + 80 + 30 * 1.25 + 24 + Math.min(5, lineCount(m.oneLiner, size, inner, -0.03)) * size * 1.42);
+      const size = s(fit(m.oneLiner, oneLinerSteps));
+      blocks.push(Math.min(5, lineCount(m.oneLiner, size, SUMMARY.width, -0.03)) * size * 1.45);
     }
     if (hasChange) {
-      const inner = (SUMMARY.width - 20) / 2 - 4 - 72;
-      const before = fit(m.change!.before!, [[8, 60], [20, 44], [60, 34]]);
-      const after = fit(m.change!.after!, [[8, 64], [20, 46], [60, 36]]);
+      const inner = (SUMMARY.width - 20) / 2 - 72;
+      const before = fit(m.change!.before!, beforeSteps);
+      const after = fit(m.change!.after!, afterSteps);
       const lines = Math.max(
         Math.min(3, lineCount(m.change!.before!, before, inner)) * before,
         Math.min(3, lineCount(m.change!.after!, after, inner)) * after,
       );
-      blocks.push(4 + 64 + 28 * 1.25 + 12 + lines * 1.3);
+      blocks.push(64 + 28 * 1.25 + 12 + lines * 1.3);
     }
     if (!hasChange && m.concerns) {
       const size = s(CONCERNS_SIZE);
-      const inner = SUMMARY.width - 8 - 80;
-      blocks.push(8 + 60 + size * 0.8 * 1.25 + 12 + Math.min(3, lineCount(m.concerns, size, inner)) * size * 1.5);
+      const inner = SUMMARY.width - 88;
+      blocks.push(72 + size * 0.78 * 1.25 + 14 + Math.min(3, lineCount(m.concerns, size, inner)) * size * 1.5);
     }
-    if (!m.oneLiner && !hasChange) blocks.push(34 * 1.25 + 28);
+    if (!m.oneLiner && !hasChange) blocks.push(34 * 1.3);
     const height = blocks.reduce((a, b) => a + b, 0) + step.gap * (blocks.length - 1);
     last = { ...step, height };
     if (height <= budget) return last;
@@ -393,7 +400,7 @@ export function summaryLayout(m: ShareModel, hasChange: boolean): SummaryLayout 
 
 /** 요약 1장 (카톡·스토리·텔레그램 자동 게시) */
 function Summary(m: ShareModel, logo: string) {
-  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다.
+  const t = toneOf(m);
   // 살펴볼 점이 있으면 그쪽을 보인다: 전/후 상자는 대개 잘린 조문 조각이라 읽을거리가 적다
   const hasChange = !!(
     !m.concerns &&
@@ -406,36 +413,31 @@ function Summary(m: ShareModel, logo: string) {
   const { gap, scale } = summaryLayout(m, hasChange);
   const s = (n: number) => Math.round(n * scale);
   return (
-    <Frame logo={logo} footnote={`${sourceOf(m)}\n${AI_NOTE}`} gap={gap} inset={SUMMARY.inset}>
-      <Pill size={34} outline={m.type === "bill"}>
-        {m.badge}
-      </Pill>
+    <Frame m={m} logo={logo} footnote={`${sourceOf(m)}\n${AI_NOTE}`} gap={gap} inset={SUMMARY.inset}>
+      <Label m={m} />
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <div style={{ ...clamp(3), fontSize: s(fit(m.title, [[12, 96], [22, 80], [40, 68]])), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.2 }}>
+        <div style={{ ...clamp(3), fontSize: s(fit(m.title, titleSteps)), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.2 }}>
           {glue(m.title)}
         </div>
         <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.bill ? `${m.bill.sponsor} · ${m.bill.committee ?? "소관위 미정"}` : m.meta}</div>
       </div>
-      {/* 한 줄 정리가 이 카드의 주인공 — 전/후 박스는 그 아래 보조 */}
+      {/* 한 줄 정리는 상자 없이 본문으로 — 상자는 살펴볼 점 하나만 띄워 시선을 모은다 */}
       {m.oneLiner && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 24, border: `4px solid ${C.accentLine}`, borderRadius: 36, padding: "40px 44px" }}>
-          <div style={{ fontSize: 30, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
-          <div style={{ ...clamp(5), fontSize: s(fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]])), fontWeight: 700, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
-            {glue(m.oneLiner)}
-          </div>
+        <div style={{ ...clamp(5), fontSize: s(fit(m.oneLiner, oneLinerSteps)), fontWeight: 600, lineHeight: 1.45, letterSpacing: "-0.03em", color: "rgba(15,20,25,0.82)" }}>
+          {glue(m.oneLiner)}
         </div>
       )}
       {hasChange && (
         <div style={{ display: "flex", gap: 20 }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.line}`, borderRadius: 36, padding: "32px 36px" }}>
+          <div style={{ ...PAPER, flex: 1, gap: 12, padding: "32px 36px", background: "rgba(255,255,255,0.55)", boxShadow: "none" }}>
             <div style={{ fontSize: 28, fontWeight: 600, color: C.sub }}>개정 전</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change!.before!, [[8, 60], [20, 44], [60, 34]]), fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
+            <div style={{ ...clamp(3), fontSize: fit(m.change!.before!, beforeSteps), fontWeight: 600, color: C.sub, textDecoration: "line-through", lineHeight: 1.3 }}>
               {glue(m.change!.before!)}
             </div>
           </div>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12, border: `2px solid ${C.accent}`, borderRadius: 36, padding: "32px 36px" }}>
-            <div style={{ fontSize: 28, fontWeight: 700, color: C.accent }}>개정 후</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change!.after!, [[8, 64], [20, 46], [60, 36]]), fontWeight: 700, lineHeight: 1.3 }}>
+          <div style={{ ...PAPER, flex: 1, gap: 12, padding: "32px 36px" }}>
+            <div style={{ fontSize: 28, fontWeight: 700, color: t.ink }}>개정 후</div>
+            <div style={{ ...clamp(3), fontSize: fit(m.change!.after!, afterSteps), fontWeight: 700, lineHeight: 1.3 }}>
               {glue(m.change!.after!)}
             </div>
           </div>
@@ -443,7 +445,7 @@ function Summary(m: ShareModel, logo: string) {
       )}
       {/* 살펴볼 점과 전/후 상자는 둘 중 하나만 — 살펴볼 점 우선 */}
       {m.concerns && <Concerns text={m.concerns} size={s(CONCERNS_SIZE)} />}
-      {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
+      {!m.oneLiner && !hasChange && <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.officialName}</div>}
     </Frame>
   );
 }
@@ -459,8 +461,9 @@ export function renderCard(m: ShareModel, n: CardKind, logo: string) {
   return (page ?? Summary)(m, logo);
 }
 
-/** OG 1200×630 — 법령: 왼쪽 제목, 오른쪽 전후 비교 / 법안: 오른쪽 진행 단계. */
+/** OG 1200×630 — 법령: 왼쪽 제목, 오른쪽 전후 비교 / 법안: 오른쪽 진행 단계. 바탕은 종류색 */
 export function renderOg(m: ShareModel, logo: string, kakao = false) {
+  const t = toneOf(m);
   const side = !kakao;
   return (
     <div
@@ -468,8 +471,8 @@ export function renderOg(m: ShareModel, logo: string, kakao = false) {
         width: "100%",
         height: "100%",
         display: "flex",
-        gap: 56,
-        background: C.bg,
+        gap: 48,
+        background: t.bg,
         color: C.text,
         fontFamily: FONT,
         padding: kakao ? "40px 48px" : "64px 72px",
@@ -478,35 +481,39 @@ export function renderOg(m: ShareModel, logo: string, kakao = false) {
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
         <Brand logo={logo} height={kakao ? 44 : 56} />
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-          <Pill size={26} outline={m.type === "bill"}>
-            {m.badge}
-          </Pill>
+          <Label m={m} size={26} />
           <div style={{ ...clamp(3), fontSize: fit(m.title, [[12, 72], [22, 60], [40, 50]]), fontWeight: 700, letterSpacing: "-0.04em", lineHeight: 1.2 }}>
             {glue(m.title)}
           </div>
           <div style={{ ...clamp(1), fontSize: 28, color: C.sub }}>{m.meta}</div>
         </div>
-        <div style={{ fontSize: 24, fontWeight: 700, color: C.accent }}>{SITE_DOMAIN}</div>
+        <div style={{ fontSize: 24, fontWeight: 700, color: t.ink }}>{SITE_DOMAIN}</div>
       </div>
       {side && m.type === "law" && m.change?.before && m.change.after && (
-        <div style={{ width: 360, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 16 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `2px solid ${C.line}`, borderRadius: 28, padding: "28px 32px" }}>
+        <div style={{ width: 380, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 16 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 32px" }}>
             <div style={{ fontSize: 22, fontWeight: 600, color: C.sub }}>개정 전</div>
             <div style={{ ...clamp(3), fontSize: fit(m.change.before, [[6, 72], [14, 44], [60, 30]]), fontWeight: 600, color: C.sub, textDecoration: "line-through" }}>
               {glue(m.change.before)}
             </div>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, background: C.accentSoft, borderRadius: 28, padding: "28px 32px" }}>
-            <div style={{ fontSize: 22, fontWeight: 700, color: C.accent }}>개정 후</div>
-            <div style={{ ...clamp(3), fontSize: fit(m.change.after, [[6, 88], [14, 52], [60, 34]]), fontWeight: 700, color: C.accent }}>
-              {glue(m.change.after)}
-            </div>
+          <div style={{ ...PAPER, borderRadius: 28, gap: 8, padding: "28px 32px", border: `3px solid ${t.ink}` }}>
+            <div style={{ fontSize: 22, fontWeight: 700, color: t.ink }}>개정 후</div>
+            <div style={{ ...clamp(3), fontSize: fit(m.change.after, [[6, 88], [14, 52], [60, 34]]), fontWeight: 700 }}>{glue(m.change.after)}</div>
+          </div>
+        </div>
+      )}
+      {side && m.type === "law" && !(m.change?.before && m.change.after) && m.concerns && (
+        <div style={{ width: 400, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+          <div style={{ ...PAPER, borderRadius: 28, gap: 10, padding: "32px 36px" }}>
+            <div style={{ fontSize: 24, fontWeight: 700, color: C.warn }}>살펴볼 점</div>
+            <div style={{ ...clamp(5), fontSize: 28, fontWeight: 600, lineHeight: 1.5 }}>{glue(m.concerns)}</div>
           </div>
         </div>
       )}
       {side && m.bill && (
-        <div style={{ width: 380, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 28 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 24, borderBottom: `2px solid ${C.line}` }}>
+        <div style={{ ...PAPER, borderRadius: 28, width: 380, flexShrink: 0, justifyContent: "center", gap: 26, padding: "36px 40px", alignSelf: "center" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 22, borderBottom: `2px solid ${C.line}` }}>
             <div style={{ ...clamp(1), fontSize: 30, fontWeight: 700 }}>{m.bill.sponsor}</div>
             <div style={{ ...clamp(1), fontSize: 24, color: C.sub }}>{m.bill.committee ?? "소관위 미정"}</div>
           </div>
@@ -517,15 +524,15 @@ export function renderOg(m: ShareModel, logo: string, kakao = false) {
                 <div key={label} style={{ display: "flex", alignItems: "center", gap: 20 }}>
                   <div
                     style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 28,
-                      background: on ? C.accent : C.bg,
+                      width: 26,
+                      height: 26,
+                      borderRadius: 26,
+                      background: on ? t.ink : "#FFFFFF",
                       border: on ? "none" : `4px solid ${C.line}`,
                     }}
                   />
                   <div style={{ display: "flex", flexDirection: "column" }}>
-                    <div style={{ fontSize: 32, fontWeight: on ? 700 : 500, color: on ? C.text : C.sub }}>{label}</div>
+                    <div style={{ fontSize: 30, fontWeight: on ? 700 : 500, color: on ? C.text : C.sub }}>{label}</div>
                     <div style={{ fontSize: 22, color: C.sub }}>{i === 0 ? m.bill!.proposed : on ? "진행" : "예정"}</div>
                   </div>
                 </div>
