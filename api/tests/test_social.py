@@ -143,7 +143,13 @@ class Graph:
                 return httpx.Response(500, json={"error": {"message": "boom"}})
             return httpx.Response(200, json={"id": "post9"})
         if path.endswith("/me"):
-            return httpx.Response(200, json={"id": "17841", "user_id": "9001"})
+            # 실제 Threads API 처럼 없는 필드(user_id)를 달라고 하면 통째로 거부한다
+            if "threads.net" in str(request.url) and "user_id" in params.get("fields", ""):
+                error = {"message": "nonexisting field (user_id)"}
+                return httpx.Response(400, json={"error": error})
+            me = {"id": "17841", "user_id": "9001", "username": "todaylaw"}
+            wanted = params.get("fields", "").split(",")
+            return httpx.Response(200, json={k: v for k, v in me.items() if k in wanted})
         if path.endswith("/refresh_access_token"):
             return httpx.Response(200, json={"access_token": "tok2", "expires_in": 5184000})
         return httpx.Response(404, json={"error": {"message": path}})
@@ -201,6 +207,11 @@ async def test_failures_return_none_without_raising(graph, stage):
 
 async def test_whoami_prefers_instagram_user_id(graph):
     assert await _poster("instagram").whoami() == "9001"
+
+
+async def test_whoami_threads_asks_only_threads_fields(graph):
+    # 2026-11-24 실제 연결에서 user_id 를 같이 요청해 계정 확인이 실패했다
+    assert await _poster("threads").whoami() == "17841"
 
 
 # --- 토큰 저장소 --------------------------------------------------------------------

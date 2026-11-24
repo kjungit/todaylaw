@@ -47,6 +47,9 @@ class ProviderSpec:
     text_posts: bool  # 이미지 없는 글을 올릴 수 있나 (인스타는 불가)
     text_limit: int
     image_format: str | None  # 캡처 URL 에 붙일 format= (None 이면 PNG 그대로)
+    # /me 로 토큰 주인을 확인할 때 요청할 필드.
+    # 스레드에는 user_id 가 없어서 요청하면 통째로 거부된다
+    me_fields: str = "id,username"
     create_extra: dict[str, str] = field(default_factory=dict)
 
 
@@ -76,6 +79,7 @@ SPECS: dict[str, ProviderSpec] = {
         text_posts=False,
         text_limit=INSTAGRAM_CAPTION_LIMIT,
         image_format="jpg",
+        me_fields="id,user_id,username",
     ),
 }
 
@@ -217,7 +221,7 @@ class MetaPoster:
 
     async def whoami(self) -> str | None:
         """토큰 주인의 계정 ID. 인스타는 user_id(계정), 스레드는 id."""
-        body = await self._call("GET", f"{self.spec.base}/me", fields="id,user_id,username")
+        body = await self._call("GET", f"{self.spec.base}/me", fields=self.spec.me_fields)
         if not body:
             return None
         return str(body.get("user_id") or body.get("id"))

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -166,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--status", action="store_true")
     group.add_argument("--remove", action="store_true")
     args = parser.parse_args(argv)
+    # 그래프 API 가 돌려준 실패 사유(log.warning)를 터미널에 보이게
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
     if args.login:
         asyncio.run(login(args.provider))
