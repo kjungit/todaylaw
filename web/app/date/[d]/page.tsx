@@ -1,4 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -8,33 +9,50 @@ import { HeaderIconLink, PageHeader } from "@/components/feed/PageHeader";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
 import { FeedViewSwitch, FeedViewToggle, FullRow } from "@/components/feed/FeedView";
 import { BundlePost, LawPost } from "@/components/feed/Post";
+import { JsonLd } from "@/components/JsonLd";
+import { PendingSwap } from "@/components/NavPending";
+import { FeedSkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
 import { LawCard } from "@/components/feed/SummaryCard";
 import { apiSafe } from "@/lib/api";
-import { addDays, daysBetween, formatDayHeader, formatSlash, isIsoDate, todayIso } from "@/lib/format";
+import { addDays, daysBetween, formatDayHeader, formatFull, formatSlash, isIsoDate, todayIso } from "@/lib/format";
+import { breadcrumb, pageMeta } from "@/lib/seo";
 import type { CalendarDay, LawBundle, LawDay, LawPostData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
 
-export async function generateMetadata({ params }: { params: Promise<{ d: string }> }) {
+type Props = { params: Promise<{ d: string }>; searchParams: Promise<{ page?: string }> };
+
+const dateHref = (date: string, n: number) => `/date/${date}${n > 1 ? `?page=${n}` : ""}`;
+
+const getDay = (date: string) => apiSafe<LawDay | null>(`/api/laws/day?date=${date}`, null);
+
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { d } = await params;
-  return { title: isIsoDate(d) ? `${formatDayHeader(d)} 시행` : "날짜별 시행" };
+  if (!isIsoDate(d)) return { title: "날짜별 시행", robots: { index: false } };
+  const page = pageOf((await searchParams).page);
+  const day = await getDay(d);
+  const total = day?.total ?? 0;
+  const names = (day?.posts ?? []).slice(0, 3).map((p) => p.item.ai?.easy_name ?? p.item.fact.official_name);
+  return pageMeta({
+    title: `${formatFull(d)} 시행 법령${total ? ` ${total}건` : ""}${page > 1 ? ` ${page}쪽` : ""}`,
+    description: total
+      ? `${formatFull(d)}에 시행되는 법령 ${total}건${names.length ? ` — ${names.join(", ")}` : ""}. 바뀌는 내용을 쉬운 말로 확인하세요.`
+      : `${formatFull(d)}에는 시행되는 법령이 없습니다.`,
+    path: dateHref(d, page),
+    // 빈 날은 내용이 없다. API 장애(day=null)는 빈 날이 아니므로 그대로 둔다
+    index: !day || total > 0,
+  });
 }
 
 /** 날짜별 시행 (DateFeed / DeskDate) — 그날 시행되는 법 전부. */
-export default async function DatePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ d: string }>;
-  searchParams: Promise<{ page?: string }>;
-}) {
+export default async function DatePage({ params, searchParams }: Props) {
   const { d: date } = await params;
   const page = pageOf((await searchParams).page);
   if (!isIsoDate(date)) notFound();
   const today = todayIso();
-  const day = await apiSafe<LawDay | null>(`/api/laws/day?date=${date}`, null);
+  const day = await getDay(date);
   const total = day?.total ?? 0;
   const posts = day?.posts ?? [];
   const laws = posts.filter((p) => p.item.fact.law_type === "법률");
@@ -69,6 +87,7 @@ export default async function DatePage({
     >
       <PageHeader
         title="날짜별 시행"
+        titleAs="p"
         backHref="/"
         right={
           <HeaderIconLink href="/calendar" label="캘린더">
@@ -94,6 +113,13 @@ export default async function DatePage({
           </Link>
         </nav>
       </PageHeader>
+      <JsonLd
+        data={breadcrumb([
+          { name: "오늘의 법", path: "/" },
+          { name: "시행 캘린더", path: "/calendar" },
+          { name: `${formatFull(date)} 시행`, path: `/date/${date}` },
+        ])}
+      />
       <StaleBanner />
 
       <section className="flex flex-col gap-1.5 border-b border-border px-4 pb-4 pt-5">
@@ -101,7 +127,9 @@ export default async function DatePage({
           <span className={cn("rounded-full px-2.5 py-[3px] text-[12px] font-bold", badge.cls)}>{badge.label}</span>
           {badge.rel && <span className="text-[13px] text-muted">{badge.rel}</span>}
         </div>
-        <h2 className="text-[26px] font-bold tracking-[-0.03em]">{formatDayHeader(date)}</h2>
+        <h1 className="text-[26px] font-bold tracking-[-0.03em]">
+          {formatDayHeader(date)} <span className="sr-only">시행 법령</span>
+        </h1>
         <div className="flex items-center justify-between gap-3">
           <p className="text-[15px] text-muted">
             {badge.verb} <b className="tnum font-bold text-point">{total}건</b>
@@ -110,43 +138,45 @@ export default async function DatePage({
         </div>
       </section>
 
-      {total === 0 ? (
-        <NoLaws date={date} />
-      ) : (
-        <>
-          <FeedViewSwitch
-            note="AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 국가법령정보센터"
-            card={shown.map((block) =>
-              block.kind === "bundle" ? (
-                <FullRow key={block.bundle.kind}>
-                  <BundlePost bundle={block.bundle} />
-                </FullRow>
-              ) : (
-                <LawCard
-                  key={block.post.item.fact.law_id}
-                  item={block.post.item}
-                  children={block.post.children}
-                  today={today}
-                />
-              ),
-            )}
-            list={shown.map((block) =>
-              block.kind === "bundle" ? (
-                <BundlePost key={block.bundle.kind} bundle={block.bundle} />
-              ) : (
-                <LawPost
-                  key={block.post.item.fact.law_id}
-                  item={block.post.item}
-                  children={block.post.children}
-                  today={today}
-                  linkDept
-                />
-              ),
-            )}
-          />
-          <Pager page={page} total={blocks.length} href={(n) => `/date/${date}${n > 1 ? `?page=${n}` : ""}`} />
-        </>
-      )}
+      <PendingSwap top={100} fallback={<FeedSkeleton tone="law" bar={false} />}>
+        {total === 0 ? (
+          <NoLaws date={date} />
+        ) : (
+          <>
+            <FeedViewSwitch
+              note="AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 국가법령정보센터"
+              card={shown.map((block) =>
+                block.kind === "bundle" ? (
+                  <FullRow key={block.bundle.kind}>
+                    <BundlePost bundle={block.bundle} />
+                  </FullRow>
+                ) : (
+                  <LawCard
+                    key={block.post.item.fact.law_id}
+                    item={block.post.item}
+                    children={block.post.children}
+                    today={today}
+                  />
+                ),
+              )}
+              list={shown.map((block) =>
+                block.kind === "bundle" ? (
+                  <BundlePost key={block.bundle.kind} bundle={block.bundle} />
+                ) : (
+                  <LawPost
+                    key={block.post.item.fact.law_id}
+                    item={block.post.item}
+                    children={block.post.children}
+                    today={today}
+                    linkDept
+                  />
+                ),
+              )}
+            />
+            <Pager page={page} total={blocks.length} href={(n) => dateHref(date, n)} />
+          </>
+        )}
+      </PendingSwap>
       <SiteFooter />
     </Columns>
   );

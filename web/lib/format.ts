@@ -37,7 +37,11 @@ export function formatMonthDay(iso: string): string {
 }
 
 export function isIsoDate(value: string | undefined): value is string {
-  return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseDate(value).getTime());
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  // 13월 45일 같은 값은 Date 가 다음 해로 넘겨 버린다 — 되돌려 봐서 같아야 진짜 날짜
+  const [y, m, d] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
 /** 두 날짜의 일수 차 (b - a). */

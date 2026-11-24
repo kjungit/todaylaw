@@ -5,6 +5,8 @@ import { Columns } from "@/components/feed/Columns";
 import { DiffList } from "@/components/feed/DiffView";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { Pager, pageCount, pageOf } from "@/components/feed/Pager";
+import { PendingSwap } from "@/components/NavPending";
+import { DiffBodySkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { apiOrNull } from "@/lib/api";
 import { formatFull, isIsoDate } from "@/lib/format";
@@ -52,19 +54,21 @@ export default async function LawDiffPage({ params, searchParams }: Props) {
           {formatFull(fact.effective_date)} 시행 · {offset + 1}–{offset + law.diff.length}번째 / {law.diff_count}곳
         </p>
       </section>
-      <div className="flex flex-col gap-3 px-4 py-4">
-        <DiffList rows={law.diff} start={offset} />
-        <p className="text-[12px] text-muted">법제처 신구법 비교를 바탕으로 자동 생성</p>
-      </div>
-      <Pager
-        page={page}
-        total={law.diff_count}
-        size={DIFF_PAGE}
-        href={(n) => {
-          const q = new URLSearchParams({ ...(on ? { on } : {}), ...(n > 1 ? { page: String(n) } : {}) });
-          return `/law/${fact.law_id}/diff${q.size ? `?${q}` : ""}`;
-        }}
-      />
+      <PendingSwap fallback={<DiffBodySkeleton />}>
+        <div className="flex flex-col gap-3 px-4 py-4">
+          <DiffList rows={law.diff} start={offset} />
+          <p className="text-[12px] text-muted">법제처 신구법 비교를 바탕으로 자동 생성</p>
+        </div>
+        <Pager
+          page={page}
+          total={law.diff_count}
+          size={DIFF_PAGE}
+          href={(n) => {
+            const q = new URLSearchParams({ ...(on ? { on } : {}), ...(n > 1 ? { page: String(n) } : {}) });
+            return `/law/${fact.law_id}/diff${q.size ? `?${q}` : ""}`;
+          }}
+        />
+      </PendingSwap>
       <SiteFooter source="law" />
     </Columns>
   );

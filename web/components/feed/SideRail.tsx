@@ -4,6 +4,7 @@ import { Bell, Building2, CalendarDays, FileText, Home, Info, LogIn, Search } fr
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { pathOf, useNavPending } from "@/components/NavPending";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { rememberLoginOrigin, useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -35,7 +36,10 @@ const NAV = [
  *   md 미만에서는 숨기고, 각 화면 헤더(뒤로가기 · 홈 상단바)가 대신한다.
  */
 export function SideRail() {
-  const pathname = usePathname();
+  const { target } = useNavPending();
+  const here = usePathname();
+  // 누르는 즉시 갈 메뉴를 강조한다
+  const pathname = target ? pathOf(target) : here;
   return (
     <nav
       aria-label="메인 메뉴"

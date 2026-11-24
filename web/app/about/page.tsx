@@ -4,8 +4,13 @@ import { KeywordPromo } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "소개 · 면책" };
+export const metadata = pageMeta({
+  title: "소개 · 면책",
+  description: "오늘의 법은 매일 시행되는 법령과 발의 법안을 공공데이터로 모아 AI로 쉽게 풀어 주는 서비스입니다. 출처와 면책 안내를 확인하세요.",
+  path: "/about",
+});
 
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 
