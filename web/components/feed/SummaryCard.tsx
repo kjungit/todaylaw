@@ -2,108 +2,97 @@ import Link from "next/link";
 
 import { Thread } from "@/components/feed/Post";
 import { PostActions } from "@/components/feed/PostActions";
-import { ConcernsBox, OneLinerBox } from "@/components/AiBoxes";
-import { formatMonthDay, todayIso } from "@/lib/format";
+import { billStatusView } from "@/lib/format";
 import { billShare, lawPath, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
- * 피드 카드 보기 — 공유용 "요약 1장"(lib/cards.tsx Summary) 과 같은 구성을 화면용으로.
- *   [배지]  N월 N일부터 시행
- *   쉬운 제목 22/700
- *   정식명칭 · 소관
- *   [한 줄 정리 · AI]  (포인트색 옅은 바탕)
- *   [개정 전 | 개정 후]  (둘 다 48자 이하일 때만)
- *   출처 · AI 참고 안내
+ * 피드 카드 보기 — 색 면 카드. 시행은 파랑, 발의는 초록으로 카드 전체를 옅게 칠한다.
+ *   시행 · 법률 · 교육부                (13 · 종류색 굵게)
+ *   쉬운 제목 23/800
+ *   한 줄 정리 15
+ *   [살펴볼 점]                         (흰 종이 상자 — 카드의 주인공)
  *   좋아요 · 싫어요 · 상세 · 공유
+ * 확정된 법(시행)과 아직 바뀔 수 있는 제안(발의)이 색만 봐도 갈리게 했다.
+ * 날짜·AI 안내는 카드마다 같아 빼고, 목록 머리(페이지 제목)·꼬리(FeedViewSwitch note)에 한 번만 둔다.
  * 이미지를 받아오지 않고 HTML 로 그린다 — 가볍고, 글자를 고를 수 있고, 다크모드를 따른다.
  */
 
 const MAX_CHANGE = 48;
 
-function Pill({ outline = false, children }: { outline?: boolean; children: React.ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "self-start rounded-full px-3 py-1 text-[13px] font-bold",
-        outline ? "border-2 border-point text-point" : "bg-point text-on-point",
-      )}
-    >
-      {children}
-    </span>
-  );
-}
+const TONE = {
+  law: { card: "bg-point/[0.07] hover:bg-point/[0.12]", label: "text-point" },
+  bill: { card: "bg-proposed/[0.07] hover:bg-proposed/[0.12]", label: "text-proposed" },
+} as const;
 
-function BeforeAfter({ before, after }: { before: string; after: string }) {
-  return (
-    <div className="grid grid-cols-2 gap-2.5">
-      <div className="flex flex-col gap-1 rounded-2xl border border-border px-3.5 py-3">
-        <span className="text-[12px] font-semibold text-muted">개정 전</span>
-        <p className="line-clamp-3 text-[14px] font-semibold leading-[1.35] text-muted line-through">{before}</p>
-      </div>
-      <div className="flex flex-col gap-1 rounded-2xl border-2 border-point px-3.5 py-3">
-        <span className="text-[12px] font-bold text-point">개정 후</span>
-        <p className="line-clamp-3 text-[14px] font-bold leading-[1.35]">{after}</p>
-      </div>
-    </div>
-  );
-}
-
-function Chip({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="line-clamp-1 self-start rounded-xl border border-border px-3 py-1.5 text-[13px] text-muted">
-      {children}
-    </span>
-  );
-}
-
-function CardFrame({
+function CardShell({
+  tone,
   href,
-  source,
+  label,
+  meta,
   actions,
   after,
   children,
 }: {
+  tone: keyof typeof TONE;
   href: string;
-  source: string;
+  label: string;
+  meta?: string;
   actions: React.ReactNode;
   after?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    // 1열(모바일)은 줄 구분선, 격자(md+)에서는 칸 자체가 구분이라 선을 뺀다. 높이를 맞춰 액션 줄이 바닥에 깔린다.
-    <article className="flex flex-col border-b border-border px-4 pb-4 pt-4 md:border-b-0 md:px-0 md:pt-0">
-      {/* 액션 줄(좋아요·상세·공유)도 카드 안에 — 밖에 두면 어느 카드의 것인지 흐려진다 */}
-      <div className="flex flex-1 flex-col gap-4 rounded-[20px] border border-border px-5 pb-2 pt-5">
-        <Link href={href} className="group flex flex-1 flex-col gap-4">
-          {children}
-        </Link>
-        <div className="border-t border-border pt-2.5">
-          <p className="text-[12px] leading-relaxed text-muted">{source} · AI 해설은 참고용이며 법적 효력이 없습니다</p>
-          {actions}
-        </div>
-      </div>
-      {after}
+    <article className={cn("flex flex-col rounded-[24px] px-5 pb-1 pt-5 transition-colors", TONE[tone].card)}>
+      <Link href={href} className="group flex flex-1 flex-col">
+        <p className="truncate text-[13px]">
+          <b className={cn("font-bold", TONE[tone].label)}>{label}</b>
+          {meta && <span className="text-muted"> · {meta}</span>}
+        </p>
+        {children}
+      </Link>
+      <div className="mt-2">{actions}</div>
+      {after && <div className="-mx-1">{after}</div>}
     </article>
   );
 }
 
-/** 시행 법령 카드. 같은 날 시행되는 하위법령은 리스트 보기와 같이 접어 둔다. */
-export function LawCard({
-  item,
-  children = [],
-  today = todayIso(),
-}: {
-  item: LawItem;
-  children?: LawItem[];
-  today?: string;
-}) {
-  const { fact } = item;
+function Title({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 className="mt-2 line-clamp-3 text-[23px] font-extrabold leading-[1.25] tracking-[-0.035em] group-hover:underline">
+      {children}
+    </h3>
+  );
+}
+
+function OneLiner({ text }: { text: string }) {
+  return <p className="mt-2 line-clamp-4 text-[15px] leading-[1.6] text-text/75">{text}</p>;
+}
+
+/** 색 면 위의 흰 종이 상자 — 살펴볼 점 / 바뀐 곳 */
+function Paper({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mt-4 rounded-2xl bg-bg px-4 py-3 shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:bg-white/[0.06] dark:shadow-none">
+      {children}
+    </div>
+  );
+}
+
+function Concerns({ text }: { text: string }) {
+  return (
+    <Paper>
+      <p className="text-[12px] font-bold text-red-600 dark:text-red-400">살펴볼 점</p>
+      <p className="mt-1 text-[15px] font-semibold leading-[1.55]">{text}</p>
+    </Paper>
+  );
+}
+
+/** 시행 법령 카드. 살펴볼 점이 없으면 그 자리에 바뀐 곳(개정 전 취소선 / 개정 후), 같은 날 하위법령은 접어 둔다. */
+export function LawCard({ item, children = [] }: { item: LawItem; children?: LawItem[]; today?: string }) {
+  const { fact, ai } = item;
   const href = lawPath(fact);
-  const title = item.ai?.easy_name ?? fact.official_name;
-  const badge = fact.effective_date === today ? "오늘부터 시행" : `${formatMonthDay(fact.effective_date)}부터 시행`;
-  const meta = [item.ai ? fact.official_name : null, fact.dept_name?.split(",").join(", ")].filter(Boolean).join(" · ");
+  const meta = fact.dept_name?.split(",")[0];
   const preview = item.change?.source !== "raw" ? item.change?.preview : null;
   const hasChange = !!(
     preview?.before &&
@@ -113,9 +102,11 @@ export function LawCard({
   );
 
   return (
-    <CardFrame
+    <CardShell
+      tone="law"
       href={href}
-      source="출처: 국가법령정보센터"
+      label={`시행 · ${fact.law_type ?? "법령"}`}
+      meta={meta}
       actions={
         <PostActions
           targetType="law"
@@ -128,33 +119,38 @@ export function LawCard({
       }
       after={children.length > 0 && <Thread items={children} />}
     >
-      <Pill>{badge}</Pill>
-      <div className="flex flex-col gap-1.5">
-        <h3 className="line-clamp-3 text-[22px] font-bold leading-[1.25] tracking-[-0.03em] group-hover:underline">
-          {title}
-        </h3>
-        {meta && <p className="truncate text-[14px] text-muted">{meta}</p>}
-      </div>
-      {item.ai?.one_liner && <OneLinerBox text={item.ai.one_liner} impact={item.ai.impact} />}
-      {item.ai?.concerns && <ConcernsBox text={item.ai.concerns} />}
-      {hasChange && <BeforeAfter before={preview!.before!} after={preview!.after!} />}
-      {!item.ai?.one_liner && !hasChange && <Chip>{fact.official_name}</Chip>}
-    </CardFrame>
+      <Title>{ai?.easy_name ?? fact.official_name}</Title>
+      {ai?.one_liner ? (
+        <OneLiner text={ai.one_liner} />
+      ) : (
+        ai == null && <p className="mt-2 truncate text-[14px] text-muted">{fact.official_name}</p>
+      )}
+      {ai?.concerns ? (
+        <Concerns text={ai.concerns} />
+      ) : hasChange ? (
+        <Paper>
+          <p className="text-[12px] font-bold text-muted">바뀐 곳</p>
+          <p className="mt-1 line-clamp-2 text-[14px] text-muted line-through">{preview!.before}</p>
+          <p className="line-clamp-2 text-[15px] font-semibold">{preview!.after}</p>
+        </Paper>
+      ) : null}
+    </CardShell>
   );
 }
 
-/** 발의 법안 카드 — 배지는 테두리형, 메타는 대표발의자 · 소관위. */
+/** 발의 법안 카드 — 라벨은 진행 단계, 메타는 대표발의자. 발의일은 목록의 날짜 머리에 이미 있어 카드에서 뺀다. */
 export function BillCard({ item }: { item: BillItem }) {
   const { fact, lead } = item;
   const href = `/bill/${fact.bill_id}`;
-  const title = item.ai?.easy_name ?? fact.official_name;
   const who = lead ? `${lead.name} 의원${lead.count > 1 ? ` 외 ${lead.count - 1}인` : ""}` : fact.proposer ?? "발의자 미상";
   const summary = item.ai?.one_liner ?? item.reason_preview ?? null;
 
   return (
-    <CardFrame
+    <CardShell
+      tone="bill"
       href={href}
-      source="출처: 열린국회정보"
+      label={`발의 · ${billStatusView(fact.status).label}`}
+      meta={who}
       actions={
         <PostActions
           targetType="bill"
@@ -166,17 +162,9 @@ export function BillCard({ item }: { item: BillItem }) {
         />
       }
     >
-      <Pill outline>{formatMonthDay(fact.propose_date)} 발의</Pill>
-      <div className="flex flex-col gap-1.5">
-        <h3 className="line-clamp-3 text-[22px] font-bold leading-[1.25] tracking-[-0.03em] group-hover:underline">
-          {title}
-        </h3>
-        <p className="truncate text-[14px] text-muted">
-          {who} · {fact.committee ?? "소관위 미정"}
-        </p>
-      </div>
-      {summary ? <OneLinerBox text={summary} impact={item.ai?.impact} /> : <Chip>{fact.official_name}</Chip>}
-      {item.ai?.concerns && <ConcernsBox text={item.ai.concerns} />}
-    </CardFrame>
+      <Title>{item.ai?.easy_name ?? fact.official_name}</Title>
+      {summary ? <OneLiner text={summary} /> : <p className="mt-2 truncate text-[14px] text-muted">{fact.official_name}</p>}
+      {item.ai?.concerns && <Concerns text={item.ai.concerns} />}
+    </CardShell>
   );
 }

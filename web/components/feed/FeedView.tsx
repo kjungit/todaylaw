@@ -9,16 +9,35 @@ import { cn } from "@/lib/utils";
  * 서버가 그린 두 트리(카드 · 리스트) 중 선택된 쪽만 붙인다.
  * 둘 다 RSC 페이로드에 실리지만 DOM 에는 하나만 — 전환이 즉시고 재요청이 없다.
  */
-export function FeedViewSwitch({ card, list }: { card: React.ReactNode; list: React.ReactNode }) {
+export function FeedViewSwitch({
+  card,
+  list,
+  note,
+}: {
+  card: React.ReactNode;
+  list: React.ReactNode;
+  /** 카드 보기 맨 아래 한 번만 — 카드마다 반복하던 출처·AI 안내 */
+  note?: string;
+}) {
   const view = useFeedView();
   if (view === "list") return <>{list}</>;
-  // 모바일 1열 → md 이상 2열 (컬럼 860 에서 카드 ~410 — 3열은 글이 너무 좁아진다). 묶음처럼 한 줄을 다 쓰는 항목은 FullRow.
-  return <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-3 md:px-3 md:pt-3">{card}</div>;
+  // 색 면 카드(시행 파랑 · 발의 초록)를 흰 바탕에. 모바일 1열 → md 이상 2열
+  // (컬럼 860 에서 카드 ~410 — 3열은 글이 너무 좁아진다). 묶음처럼 한 줄을 다 쓰는 항목은 FullRow.
+  return (
+    <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 md:gap-4 md:p-4">
+      {card}
+      {note && <p className="col-span-full px-1 text-[12px] text-muted">{note}</p>}
+    </div>
+  );
 }
 
 /** 카드 격자에서 한 줄을 통째로 쓰는 항목(묶음 게시물 등). */
 export function FullRow({ children }: { children: React.ReactNode }) {
-  return <div className="md:col-span-full">{children}</div>;
+  return (
+    <div className="overflow-hidden rounded-[24px] bg-sunken md:col-span-full [&>article]:border-b-0">
+      {children}
+    </div>
+  );
 }
 
 const OPTIONS: { key: FeedView; label: string; Icon: typeof List }[] = [

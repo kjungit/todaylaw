@@ -14,7 +14,23 @@ export function Brand({ logo, height }: { logo: string; height: number }) {
   return <img src={logo} alt="오늘의 법" width={Math.round(height * LOGO_RATIO)} height={height} />;
 }
 
-function Frame({ logo, page, footnote, children }: { logo: string; page?: string; footnote: string; children: React.ReactNode }) {
+function Frame({
+  logo,
+  page,
+  footnote,
+  gap = 44,
+  inset = 0,
+  children,
+}: {
+  logo: string;
+  page?: string;
+  footnote: string;
+  /** 본문 블록 사이 간격 */
+  gap?: number;
+  /** 본문 위아래 최소 여백 — 로고·구분선에 붙지 않게 */
+  inset?: number;
+  children: React.ReactNode;
+}) {
   return (
     <div
       style={{
@@ -32,7 +48,7 @@ function Frame({ logo, page, footnote, children }: { logo: string; page?: string
         <Brand logo={logo} height={80} />
         {page && <div style={{ fontSize: 30, fontWeight: 600, color: C.sub }}>{page}</div>}
       </div>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap: 44 }}>{children}</div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap, padding: `${inset}px 0` }}>{children}</div>
       <div
         style={{
           display: "flex",
@@ -288,22 +304,114 @@ function Facts(m: ShareModel, logo: string) {
   );
 }
 
-/** 요약 1장 (카톡·스토리용) */
+/**
+ * 대략의 줄 수 (Pretendard 기준 글자 폭: 한글 0.88em · 공백 0.26em · 그 밖 0.58em, 여기에 자간).
+ * keep-all 이라 어절 단위로 줄을 넘긴다. 레이아웃이 넘칠지 미리 가늠하는 용도라 조금 넉넉하게 잡는다.
+ */
+export function lineCount(text: string, size: number, width: number, tracking = 0): number {
+  const em = (ch: string) => (/[가-힣ㄱ-ㅎㅏ-ㅣ一-龥]/.test(ch) ? 0.88 : /\s/.test(ch) ? 0.26 : 0.58) + tracking;
+  const space = em(" ") * size;
+  let lines = 1;
+  let x = 0;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const w = [...word].reduce((s, ch) => s + em(ch) * size, 0);
+    if (x > 0 && x + space + w > width) {
+      lines += 1;
+      x = 0;
+    }
+    if (w > width) {
+      // 한 어절이 한 줄보다 길면 글자 단위로 꺾인다
+      lines += Math.floor(w / width);
+      x = w % width;
+    } else {
+      x += (x > 0 ? space : 0) + w;
+    }
+  }
+  return lines;
+}
+
+/** 요약 1장의 살펴볼 점 글자 — 한 줄 정리(44~68)보다 한 단계 작게 */
+const CONCERNS_SIZE = 40;
+
+/** 요약 1장 캔버스 */
+const SUMMARY = {
+  width: 1080 - 88 * 2, // 본문 폭 904
+  // 1350 − 위아래 패딩(88+80) − 로고(80) − 푸터(구분선 위 36 + 2줄 78 + 선 2)
+  height: 1350 - 168 - 80 - 116,
+  inset: 40,
+};
+
+/** 내용이 많을 때 줄여 갈 단계 — 간격부터, 그다음 글자 크기 */
+const SUMMARY_STEPS = [
+  { gap: 44, scale: 1 },
+  { gap: 32, scale: 1 },
+  { gap: 26, scale: 0.92 },
+  { gap: 22, scale: 0.85 },
+  { gap: 20, scale: 0.78 },
+];
+
+type SummaryLayout = { gap: number; scale: number; height: number };
+
+/** 요약 1장의 높이를 가늠해, 로고·구분선과 겹치지 않는 가장 큰 단계를 고른다. */
+export function summaryLayout(m: ShareModel, hasChange: boolean): SummaryLayout {
+  // 줄 수 가늠이 실제보다 적게 나올 때를 대비해 24px 여유 (전/후 박스 3줄 + 따옴표 많은 원문에서 실측 ~20px 차이)
+  const budget = SUMMARY.height - SUMMARY.inset * 2 - 24;
+  let last: SummaryLayout = { ...SUMMARY_STEPS[0], height: 0 };
+  for (const step of SUMMARY_STEPS) {
+    const s = (n: number) => Math.round(n * step.scale);
+    const blocks: number[] = [];
+    blocks.push(34 * 1.25 + 26); // 배지
+    const titleSize = s(fit(m.title, [[12, 96], [22, 80], [40, 68]]));
+    blocks.push(Math.min(3, lineCount(m.title, titleSize, SUMMARY.width, -0.045)) * titleSize * 1.2 + 20 + 34 * 1.3);
+    if (m.oneLiner) {
+      const size = s(fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]));
+      const inner = SUMMARY.width - 8 - 88;
+      blocks.push(8 + 80 + 30 * 1.25 + 24 + Math.min(5, lineCount(m.oneLiner, size, inner, -0.03)) * size * 1.42);
+    }
+    if (hasChange) {
+      const inner = (SUMMARY.width - 20) / 2 - 4 - 72;
+      const before = fit(m.change!.before!, [[8, 60], [20, 44], [60, 34]]);
+      const after = fit(m.change!.after!, [[8, 64], [20, 46], [60, 36]]);
+      const lines = Math.max(
+        Math.min(3, lineCount(m.change!.before!, before, inner)) * before,
+        Math.min(3, lineCount(m.change!.after!, after, inner)) * after,
+      );
+      blocks.push(4 + 64 + 28 * 1.25 + 12 + lines * 1.3);
+    }
+    if (!hasChange && m.concerns) {
+      const size = s(CONCERNS_SIZE);
+      const inner = SUMMARY.width - 8 - 80;
+      blocks.push(8 + 60 + size * 0.8 * 1.25 + 12 + Math.min(3, lineCount(m.concerns, size, inner)) * size * 1.5);
+    }
+    if (!m.oneLiner && !hasChange) blocks.push(34 * 1.25 + 28);
+    const height = blocks.reduce((a, b) => a + b, 0) + step.gap * (blocks.length - 1);
+    last = { ...step, height };
+    if (height <= budget) return last;
+  }
+  return last;
+}
+
+/** 요약 1장 (카톡·스토리·텔레그램 자동 게시) */
 function Summary(m: ShareModel, logo: string) {
-  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다
+  // 카드 2와 같은 규칙 — 전/후가 길면 잘린 원문 대신 AI 한 줄 요약이 주인공이 된다.
+  // 살펴볼 점이 있으면 그쪽을 보인다: 전/후 상자는 대개 잘린 조문 조각이라 읽을거리가 적다
   const hasChange = !!(
+    !m.concerns &&
     m.change?.before &&
     m.change.after &&
     m.change.before.length <= 48 &&
     m.change.after.length <= 48
   );
+  // 제목 2줄 + 한 줄 정리 3줄 + 살펴볼 점이 겹치면 세로로 넘친다 → 간격·글자를 단계적으로 줄인다
+  const { gap, scale } = summaryLayout(m, hasChange);
+  const s = (n: number) => Math.round(n * scale);
   return (
-    <Frame logo={logo} footnote={`${sourceOf(m)}\n${AI_NOTE}`}>
+    <Frame logo={logo} footnote={`${sourceOf(m)}\n${AI_NOTE}`} gap={gap} inset={SUMMARY.inset}>
       <Pill size={34} outline={m.type === "bill"}>
         {m.badge}
       </Pill>
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <div style={{ ...clamp(3), fontSize: fit(m.title, [[12, 96], [22, 80], [40, 68]]), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.2 }}>
+        <div style={{ ...clamp(3), fontSize: s(fit(m.title, [[12, 96], [22, 80], [40, 68]])), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.2 }}>
           {glue(m.title)}
         </div>
         <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.bill ? `${m.bill.sponsor} · ${m.bill.committee ?? "소관위 미정"}` : m.meta}</div>
@@ -312,7 +420,7 @@ function Summary(m: ShareModel, logo: string) {
       {m.oneLiner && (
         <div style={{ display: "flex", flexDirection: "column", gap: 24, border: `4px solid ${C.accentLine}`, borderRadius: 36, padding: "40px 44px" }}>
           <div style={{ fontSize: 30, fontWeight: 700, color: C.accent }}>한 줄 정리 · AI</div>
-          <div style={{ ...clamp(5), fontSize: fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]]), fontWeight: 700, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
+          <div style={{ ...clamp(5), fontSize: s(fit(m.oneLiner, [[24, 68], [40, 58], [70, 50], [120, 44]])), fontWeight: 700, lineHeight: 1.42, letterSpacing: "-0.03em" }}>
             {glue(m.oneLiner)}
           </div>
         </div>
@@ -333,8 +441,8 @@ function Summary(m: ShareModel, logo: string) {
           </div>
         </div>
       )}
-      {/* 전/후 박스가 없을 때(의안·긴 개정)만 살펴볼 점이 들어갈 자리가 있다 */}
-      {!hasChange && m.concerns && <Concerns text={m.concerns} size={32} />}
+      {/* 살펴볼 점과 전/후 상자는 둘 중 하나만 — 살펴볼 점 우선 */}
+      {m.concerns && <Concerns text={m.concerns} size={s(CONCERNS_SIZE)} />}
       {!m.oneLiner && !hasChange && <Chip size={34}>{m.officialName}</Chip>}
     </Frame>
   );

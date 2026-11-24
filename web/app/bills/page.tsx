@@ -90,6 +90,7 @@ export default async function BillsPage({
               tools={i === 0 && <FeedViewToggle />}
             />
             <FeedViewSwitch
+              note={i === groups.length - 1 ? "AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 열린국회정보" : undefined}
               card={(group.items as BillItem[]).map((item) => (
                 <BillCard key={item.fact.bill_id} item={item} />
               ))}

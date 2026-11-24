@@ -2,6 +2,7 @@
 
 import { ExternalLink, FileText, Image as ImageIcon, Share, ThumbsDown, ThumbsUp } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { ShareSheet, type ShareInfo } from "@/components/ShareSheet";
@@ -27,14 +28,21 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
   const [mine, setMine] = useState<1 | -1 | null>(null);
   // 요청이 끝나기 전의 재클릭은 버린다 — 연타하면 낙관적 숫자와 서버 집계가 어긋나고 레이트리밋(분당 60)만 깎인다
   const busy = useRef(false);
+  const router = useRouter();
+
+  // 로그인은 보던 화면 위 팝업으로 — 앱 안 이동이어야 /login 가로채기 라우트(@modal)가 모달로 띄운다.
+  // location.href 로 가면 전체 로그인 화면으로 넘어가 보던 맥락을 잃는다.
+  function askLogin() {
+    rememberLoginOrigin();
+    router.push("/login", { scroll: false });
+  }
 
   async function react(value: 1 | -1) {
     if (busy.current) return;
     const token = getToken();
     if (!token && process.env.NODE_ENV === "production") {
       // 로그인부터 — 반응은 1인 1표라 익명으로는 받지 않는다
-      rememberLoginOrigin();
-      location.href = "/login";
+      askLogin();
       return;
     }
     const next = mine === value ? 0 : value;
@@ -55,8 +63,10 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
       if (res.status === 401 && token) {
         // 토큰 만료(30일) — 조용히 실패하면 "눌러도 안 되는" 버튼이 된다. 지우고 다시 로그인으로.
         logout();
-        rememberLoginOrigin();
-        location.href = "/login";
+        setLikes(snapshot.likes);
+        setDislikes(snapshot.dislikes);
+        setMine(snapshot.mine);
+        askLogin();
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
