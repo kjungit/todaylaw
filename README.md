@@ -112,7 +112,7 @@ uv run python -m app.ingest.run --job law_sync --ef-yd 20261001~20261031
 
 | 구성 | 위치 | 비고 |
 |---|---|---|
-| CI | `.github/workflows/ci.yml` | api(ruff · alembic upgrade+check · pytest, postgres 서비스) / web(tsc · build) / smoke(픽스처로 API · 웹 기동 → Playwright) / API 이미지 빌드 |
+| CI | `.github/workflows/ci-{api,web,smoke}.yml` | PR 에서만, 바뀐 폴더만. api(ruff · alembic upgrade+check · pytest) · web(tsc · build) / 운영 PR(→ main)에서만 smoke(픽스처로 API · 웹 기동 → Playwright) · API 이미지 빌드. 같은 검사를 로컬에서: `scripts/ci-local.sh` |
 | API 이미지 | `api/Dockerfile` | Cloud Run 서비스(uvicorn)와 Cloud Run Job(배치)이 같은 이미지. 배치는 command 만 덮어씀 |
 | 화면 캐시 무효화 | `web/app/api/revalidate` | 배치가 끝나면 `POST {SITE_URL}/api/revalidate` (헤더 `x-revalidate-secret`). `REVALIDATE_SECRET` 이 비면 건너뜀 |
 
@@ -259,7 +259,15 @@ DB 테스트는 `todaylaw_test` 데이터베이스를 매번 새로 만듭니다
 
 ### 웹 스모크 (`web/e2e`)
 
-주요 화면 20개를 모바일(390px) · 데스크톱(1440px)으로 열어 **200 · 콘솔 에러 0 · 모바일 가로 넘침 없음**을 보고, sitemap · robots · 공유 이미지 응답도 확인합니다. CI 의 `smoke` 잡이 픽스처 데이터로 API 와 웹 프로덕션 빌드를 띄워 매번 돌립니다. 로컬에서는 빠른 시작대로 API · 웹을 띄운 뒤:
+주요 화면 20개를 모바일(390px) · 데스크톱(1440px)으로 열어 **200 · 콘솔 에러 0 · 모바일 가로 넘침 없음**을 보고, sitemap · robots · 공유 이미지 응답도 확인합니다. CI 의 `smoke` 잡은 Actions 분량을 아끼려고 운영으로 가는 PR(dev → main)에서만 돕니다. 기능 PR 은 머지 전에 로컬에서 CI 와 같은 검사를 돌립니다 — 커밋된 HEAD 를 임시 worktree 에 꺼내 픽스처 API(8100) · 웹 프로덕션 빌드(3100)를 띄우므로 떠 있는 개발 서버와 로컬 DB 를 건드리지 않습니다:
+
+```bash
+docker compose up -d db
+scripts/ci-local.sh              # api · web · smoke (약 3~4분)
+scripts/ci-local.sh web smoke    # 고른 것만 · docker 는 명시할 때만
+```
+
+이미 띄운 개발 서버에 스모크만 돌리려면 빠른 시작대로 API · 웹을 띄운 뒤:
 
 ```bash
 cd web
