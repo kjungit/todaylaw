@@ -37,6 +37,13 @@ OVERRIDABLE: dict[str, Spec] = {
         "choice",
         ("all", "laws", "off"),
     ),
+    "morning_summary": Spec(
+        "morning_summary",
+        "아침 요약 글",
+        "on 텔레그램 채널·스레드에 그날 요약 / off 안 올림(고른 것만 게시)",
+        "choice",
+        ("on", "off"),
+    ),
     "auto_post_channels": Spec(
         "auto_post_channels",
         "자동 게시 채널",

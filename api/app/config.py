@@ -142,6 +142,9 @@ class Settings(BaseSettings):
     # 아침 배치가 오늘 시행분을 한 건씩 자동 게시(텔레그램 + 연결된 SNS).
     #   all: 전건 / laws: 법률만(시행령·규칙은 관리자 DM 선별로) / off: 전부 관리자 선별
     auto_post_mode: Literal["all", "laws", "off"] = "all"
+    # 아침 요약 한 장(텔레그램 채널 글 + 스레드 글). off 면 채널·SNS 엔 고른 것만 나간다
+    #   (관리자 선별 DM 은 그대로 온다)
+    morning_summary: Literal["on", "off"] = "on"
     auto_post_limit: int = 60  # 하루 상한 (인스타 API 한도 100/일, 법률 먼저 채운다)
     auto_post_interval: float = 5.0  # 건 사이 간격(초) — 텔레그램 채널 분당 20건 한도
     # 자동 게시가 나가는 채널(쉼표). SNS 는 관리자 페이지(/admin/posts)에서 골라 올리는 게 기본.

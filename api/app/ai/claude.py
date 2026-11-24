@@ -53,7 +53,8 @@ SYSTEM_PROMPT = """당신은 법률 정보를 법을 전혀 모르는 일반인�
      없는 개정이면 그렇다고 솔직하게 씁니다. 그럴듯하게 부풀리지 마세요.
 
 출력은 반드시 아래 JSON 하나만, 다른 텍스트 없이:
-{"easy_name": "...", "one_liner": "...", "summary": "...", "impact": "...", "concerns": "..."}
+{"easy_name": "...", "one_liner": "...", "summary": "...", "impact": "...", "concerns": "...",
+ "keywords": ["...", "..."]}
 
 - easy_name: 20자 이내. 무엇이 바뀌는지가 드러나는 이름. 정식명칭을 그대로 반복하지 않습니다.
 - one_liner: 50자 이내 한 문장. '누가/무엇이 어떻게 달라지는지'를 생활 언어로.
@@ -74,7 +75,11 @@ SYSTEM_PROMPT = """당신은 법률 정보를 법을 전혀 모르는 일반인�
   특정 정당·진영의 주장을 옮기거나 찬성·반대를 암시하지 말고,
   "~할 수 있습니다"·"~이 쟁점이 될 수 있습니다" 수준으로 씁니다.
   용어·조문 정리, 공고 방법 변경처럼 우려할 만한 점이 없으면
-  억지로 만들지 말고 빈 문자열("")로 둡니다."""
+  억지로 만들지 말고 빈 문자열("")로 둡니다.
+- keywords: 이 법의 내용을 나타내는 핵심 낱말 2~3개 (해시태그로 씁니다).
+  각 10자 이내 명사, 띄어쓰기·기호 없이 (예: "전세사기", "스마트안경", "부정시험").
+  법령 이름·부처 이름·"개정"·"법률"처럼 내용이 드러나지 않는 말과
+  정당·정치인 이름은 넣지 않습니다."""
 
 
 def build_user_prompt(ctx: SummaryContext) -> str:
@@ -124,7 +129,16 @@ def parse_response(text: str) -> dict[str, str] | None:
     # concerns 도 선택 항목. 빈 문자열(우려할 점 없음)과 엉뚱한 타입은 None 으로.
     concerns = data.get("concerns")
     data["concerns"] = concerns.strip() or None if isinstance(concerns, str) else None
+    data["keywords"] = clean_keywords(data.get("keywords"))
     return data
+
+
+def clean_keywords(raw: object) -> tuple[str, ...]:
+    """키워드도 선택 항목 — 목록이 아니면 버리고, '#'·공백·기호를 떼고 3개까지."""
+    if not isinstance(raw, list):
+        return ()
+    words = (re.sub(r"[^\w]", "", w) for w in raw if isinstance(w, str))
+    return tuple(dict.fromkeys(w for w in words if 0 < len(w) <= 15))[:3]
 
 
 def to_result(data: dict[str, str | None], model: str) -> SummaryResult:
@@ -137,6 +151,7 @@ def to_result(data: dict[str, str | None], model: str) -> SummaryResult:
         prompt_version=PROMPT_VERSION,
         impact=data.get("impact"),
         concerns=data.get("concerns"),
+        keywords=tuple(data.get("keywords") or ()),
     )
 
 
