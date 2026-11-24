@@ -168,7 +168,10 @@ async def telegram_digest(
             await session.commit()
             return result
 
-        if await telegram.send_message(
+        summary = settings.morning_summary == "on"
+        if not summary:
+            result.notes.append("아침 요약 글 끔 → 채널·SNS 엔 고른 것만")
+        elif await telegram.send_message(
             settings.telegram_channel_id, digest_text(day, items, settings.site_url)
         ):
             result.upserted += 1
@@ -176,7 +179,7 @@ async def telegram_digest(
             result.failed += 1  # 로그는 클라이언트가 남겼다. 본 서비스엔 영향 없음.
 
         for poster in social:
-            if not poster.text_posts:
+            if not summary or not poster.text_posts:
                 continue
             posted = await poster.post_text(
                 digest_social_text(day, items, settings.site_url),

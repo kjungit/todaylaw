@@ -284,6 +284,17 @@ async def test_digest_posts_short_summary_to_text_channels_only(synced, settings
     assert "스레드 아침 요약 게시" in result.notes
 
 
+async def test_digest_manual_only_posts_nothing_but_admin_dm(synced, settings, monkeypatch):
+    # 요약 글도 자동 게시도 끄면 채널·SNS 엔 아무것도 안 나가고 관리자 선별 DM 만 온다
+    monkeypatch.setattr(settings, "morning_summary", "off")
+    telegram = StubTelegram()
+    threads = StubSocial("threads")
+    result = await telegram_digest(synced, telegram, settings, DAY, social=[threads])
+    assert threads.sent == []
+    assert [m["chat_id"] for m in telegram.sent] == [settings.telegram_admin_chat_id]
+    assert "아침 요약 글 끔 → 채널·SNS 엔 고른 것만" in result.notes
+
+
 async def test_publish_posts_image_to_every_channel_with_right_format(synced, settings):
     telegram = StubTelegram()
     threads = StubSocial("threads")
