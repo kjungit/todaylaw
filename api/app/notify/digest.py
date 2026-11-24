@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import today_kst
 from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
-from app.models import AISummary, Bill, Law, LawVersion, SocialPost
+from app.models import AISummary, Bill, BillProposer, Law, LawVersion, SocialPost
 from app.models.enums import ItemType
 from app.notify.social import (
     LABELS,
@@ -134,7 +134,36 @@ async def load_bill_items(
             proposer=bill.proposer,
             committee=bill.committee,
         )
+    await _attach_proposers(session, items)
     return list(items.values())
+
+
+async def _attach_proposers(session: AsyncSession, items: dict[str, PostItem]) -> None:
+    """대표발의 의원 이름과 발의자 정당(인원 많은 순)을 붙인다 — SNS 해시태그용."""
+    if not items:
+        return
+    rows = await session.execute(
+        select(
+            BillProposer.bill_id,
+            BillProposer.member_name,
+            BillProposer.party,
+            BillProposer.is_primary,
+        )
+        .where(BillProposer.bill_id.in_(items))
+        .order_by(BillProposer.id)
+    )
+    members: dict[str, list[str]] = {}
+    parties: dict[str, dict[str, int]] = {}
+    for bill_id, name, party, primary in rows:
+        if primary:
+            members.setdefault(bill_id, []).append(name)
+        if party and party != "무소속":
+            counts = parties.setdefault(bill_id, {})
+            counts[party] = counts.get(party, 0) + 1
+    for bill_id, item in items.items():
+        item.members = tuple(dict.fromkeys(members.get(bill_id, [])))
+        counts = parties.get(bill_id, {})
+        item.parties = tuple(sorted(counts, key=lambda p: -counts[p]))
 
 
 async def load_target(session: AsyncSession, key: str) -> PostItem | None:

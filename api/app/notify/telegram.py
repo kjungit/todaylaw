@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from functools import lru_cache
@@ -175,6 +176,9 @@ class PostItem:
     bill_id: str | None = None
     proposer: str | None = None  # 의안: "홍길동 의원 외 9인"
     committee: str | None = None  # 의안: 소관위 (회부 전이면 None)
+    # 의안 해시태그용 — 대표발의 의원 · 발의자 정당(많은 순). 위원장·정부 발의면 비어 있다
+    members: tuple[str, ...] = ()
+    parties: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -296,6 +300,11 @@ def post_caption(item: PostItem, today: date, site_url: str) -> str:
     return "\n".join(lines)
 
 
+def hashtag(word: str) -> str:
+    """해시태그 한 개 — 공백·기호는 태그를 끊으므로 뺀다 ("더불어 민주당" → #더불어민주당)."""
+    return "#" + re.sub(r"[^\w]", "", word)
+
+
 def social_caption(item: PostItem, today: date, site_url: str) -> str:
     """SNS 캡션(HTML 없음) — 스레드·인스타 공용. 해시태그는 끝에.
 
@@ -305,7 +314,9 @@ def social_caption(item: PostItem, today: date, site_url: str) -> str:
     if item.one_liner:
         lines.append(item.one_liner)
     if item.kind == "bill":
-        meta, tags = _bill_meta(item), "#오늘의법 #법안 #국회"
+        meta = _bill_meta(item)
+        extra = map(hashtag, (*item.members, *item.parties))
+        tags = " ".join(dict.fromkeys(["#오늘의법", "#법안", "#국회", *extra]))
     else:
         meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
         tags = "#오늘의법 #법령 #시행"

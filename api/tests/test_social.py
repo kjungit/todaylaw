@@ -69,13 +69,15 @@ def test_bill_caption_says_proposed_and_links_bill():
         kind="bill", bill_id="PRC_1", version_id=None, law_id=None, law_type=None,
         dept_name=None, official_name="주택임대차보호법 일부개정법률안",
         proposer="홍길동 의원 외 9인", committee=None,
+        members=("홍길동",), parties=("더불어민주당", "국민의 힘"),
     )
     assert item.key == "PRC_1"
     text = social_caption(item, DAY, SITE)
     assert text.startswith("📝 9월 21일 발의\n\n자동차 검사 주기 연장")
     assert "주택임대차보호법 일부개정법률안 · 홍길동 의원 외 9인" in text
     assert "PRC_1" not in text and "자세히" not in text  # 링크 줄 없음
-    assert text.endswith("#오늘의법 #법안 #국회")
+    # 대표발의 의원 · 정당(공백은 빼서 한 태그로)
+    assert text.endswith("#오늘의법 #법안 #국회 #홍길동 #더불어민주당 #국민의힘")
     image = item_capture_url(SITE, item, "jpg")
     assert image == f"{SITE}/api/capture?type=bill&id=PRC_1&format=jpg"
 
