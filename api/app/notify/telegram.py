@@ -179,6 +179,7 @@ class PostItem:
     # 의안 해시태그용 — 대표발의 의원 · 발의자 정당(많은 순). 위원장·정부 발의면 비어 있다
     members: tuple[str, ...] = ()
     parties: tuple[str, ...] = ()
+    keywords: tuple[str, ...] = ()  # AI 요약의 내용 키워드 (없으면 빈 값)
 
     @property
     def key(self) -> str:
@@ -305,6 +306,19 @@ def hashtag(word: str) -> str:
     return "#" + re.sub(r"[^\w]", "", word)
 
 
+_NAME_TAIL = re.compile(
+    r"\s*(일부개정|전부개정|제정|폐지)?법률안$|\s*(시행령|시행규칙)$|\s*일부개정령안?$"
+)
+
+
+def law_name_tag(official_name: str) -> str | None:
+    """법령명 해시태그 — "고등교육법 일부개정법률안(대안)" · "고등교육법 시행령" → #고등교육법."""
+    name = re.sub(r"\(.*?\)|「|」", "", official_name).strip()
+    name = _NAME_TAIL.sub("", name).strip()
+    tag = hashtag(name)
+    return tag if 1 < len(tag) <= 21 else None
+
+
 def social_caption(item: PostItem, today: date, site_url: str) -> str:
     """SNS 캡션(HTML 없음) — 스레드·인스타 공용. 해시태그는 끝에.
 
@@ -313,13 +327,18 @@ def social_caption(item: PostItem, today: date, site_url: str) -> str:
     lines = [_head(item, today), "", item.easy_name or item.official_name]
     if item.one_liner:
         lines.append(item.one_liner)
+    name_tag = law_name_tag(item.official_name)
     if item.kind == "bill":
         meta = _bill_meta(item)
-        extra = map(hashtag, (*item.members, *item.parties))
-        tags = " ".join(dict.fromkeys(["#오늘의법", "#법안", "#국회", *extra]))
+        base = ["#오늘의법", "#법안", "#국회"]
+        words = (*item.keywords, *item.members, *item.parties)
     else:
         meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
-        tags = "#오늘의법 #법령 #시행"
+        base = ["#오늘의법", "#법령", "#시행"]
+        words = item.keywords
+    extra = [name_tag] if name_tag else []
+    extra += [hashtag(w) for w in words if hashtag(w) != "#"]
+    tags = " ".join(dict.fromkeys([*base, *extra]))
     lines += ["", meta, "", tags]
     return "\n".join(lines)
 

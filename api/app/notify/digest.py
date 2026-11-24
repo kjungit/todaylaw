@@ -94,6 +94,7 @@ async def load_items(
             one_liner=summary.one_liner if summary else None,
             impact=summary.impact if summary else None,
             is_current=version.is_current,
+            keywords=_keywords(summary),
         )
     return list(items.values())
 
@@ -133,9 +134,14 @@ async def load_bill_items(
             impact=summary.impact if summary else None,
             proposer=bill.proposer,
             committee=bill.committee,
+            keywords=_keywords(summary),
         )
     await _attach_proposers(session, items)
     return list(items.values())
+
+
+def _keywords(summary: AISummary | None) -> tuple[str, ...]:
+    return tuple(w for w in (summary.keywords or "").split(",") if w) if summary else ()
 
 
 async def _attach_proposers(session: AsyncSession, items: dict[str, PostItem]) -> None:

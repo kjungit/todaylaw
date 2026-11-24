@@ -568,6 +568,7 @@ async def _store(
             prompt_version=summary.prompt_version or prompt_version,
             impact=summary.impact,
             concerns=summary.concerns,
+            keywords=",".join(summary.keywords) or None,
         )
     )
     await session.flush()

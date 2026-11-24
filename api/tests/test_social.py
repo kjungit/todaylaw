@@ -29,6 +29,7 @@ from app.notify.telegram import (
     StubTelegram,
     digest_social_text,
     item_capture_url,
+    law_name_tag,
     social_caption,
 )
 from app.tools.social_auth import authorize_url, code_from_redirect
@@ -77,7 +78,7 @@ def test_bill_caption_says_proposed_and_links_bill():
     assert "주택임대차보호법 일부개정법률안 · 홍길동 의원 외 9인" in text
     assert "PRC_1" not in text and "자세히" not in text  # 링크 줄 없음
     # 대표발의 의원 · 정당(공백은 빼서 한 태그로)
-    assert text.endswith("#오늘의법 #법안 #국회 #홍길동 #더불어민주당 #국민의힘")
+    assert text.endswith("#오늘의법 #법안 #국회 #주택임대차보호법 #홍길동 #더불어민주당 #국민의힘")
     image = item_capture_url(SITE, item, "jpg")
     assert image == f"{SITE}/api/capture?type=bill&id=PRC_1&format=jpg"
 
@@ -86,7 +87,7 @@ def test_social_caption_is_plain_text_with_link_and_tags():
     assert text.startswith("💡 오늘부터 시행")
     assert "자동차 검사 주기 연장" in text and "자동차관리법 · 국토교통부" in text
     assert SITE not in text and "<b>" not in text
-    assert text.endswith("#오늘의법 #법령 #시행")
+    assert text.endswith("#오늘의법 #법령 #시행 #자동차관리법")
 
 
 def test_social_caption_links_that_days_version_when_not_current():
@@ -399,3 +400,21 @@ async def test_auto_post_is_idempotent_on_rerun(synced, settings, monkeypatch):
     await telegram_digest(synced, telegram, settings, DAY, social=[])
     # 두 번째 실행: 요약 1건만 다시 나가고 카드는 다시 안 나간다 (posted_at 선점)
     assert len(telegram.sent) == first + 1
+
+
+def test_caption_adds_ai_keywords_after_law_name():
+    text = social_caption(_item(keywords=("자동차검사", "신차")), DAY, SITE)
+    assert text.endswith("#오늘의법 #법령 #시행 #자동차관리법 #자동차검사 #신차")
+
+
+@pytest.mark.parametrize(
+    ("name", "tag"),
+    [
+        ("고등교육법 일부개정법률안(대안)", "#고등교육법"),
+        ("고등교육법 시행령", "#고등교육법"),
+        ("자동차관리법 시행규칙", "#자동차관리법"),
+        ("조세특례제한법", "#조세특례제한법"),
+    ],
+)
+def test_law_name_tag(name, tag):
+    assert law_name_tag(name) == tag
