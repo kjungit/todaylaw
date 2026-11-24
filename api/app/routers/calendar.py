@@ -69,7 +69,8 @@ async def upcoming_days(
     days = [(d, c) for d, c in rows if d > base][:limit]
     if not days:
         return []
-    # 날짜마다 따로 부르면 조회가 4배 — 첫날~마지막 날을 한 번에 받아 나눈다(사이에 다른 시행일은 없다)
+    # 날짜마다 따로 부르면 조회가 4배 — 첫날~마지막 날을 한 번에 받아 나눈다.
+    # 이어지는 시행일이라 사이에 다른 날은 없다
     by_day: dict[date, list] = {}
     for item in await queries.laws_effective_between(session, days[0][0], days[-1][0]):
         by_day.setdefault(item.fact.effective_date, []).append(item)
