@@ -653,6 +653,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/posts/{target}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Post
+         * @description 도중에 끊겨 '확인 필요' 인 채널을 사람이 확인한 결과로 정리한다.
+         */
+        post: operations["resolve_post_api_admin_posts__target__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/overview": {
         parameters: {
             query?: never;
@@ -873,6 +893,10 @@ export interface components {
             /** Posted */
             posted: {
                 [key: string]: string;
+            };
+            /** Pending */
+            pending: {
+                [key: string]: boolean;
             };
         };
         /** AdminPostsOut */
@@ -1516,6 +1540,10 @@ export interface components {
             posted: {
                 [key: string]: string;
             };
+            /** Pending */
+            pending: {
+                [key: string]: boolean;
+            };
         };
         /** ReactionCounts */
         ReactionCounts: {
@@ -1577,6 +1605,27 @@ export interface components {
              * @default []
              */
             children: components["schemas"]["RelatedLaw"][];
+        };
+        /** ResolveIn */
+        ResolveIn: {
+            /** Channel */
+            channel: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "posted" | "retry";
+        };
+        /** ResolveOut */
+        ResolveOut: {
+            /** Posted */
+            posted: {
+                [key: string]: string;
+            };
+            /** Pending */
+            pending: {
+                [key: string]: boolean;
+            };
         };
         /** RunOut */
         RunOut: {
@@ -2891,6 +2940,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_post_api_admin_posts__target__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveOut"];
                 };
             };
             /** @description Validation Error */

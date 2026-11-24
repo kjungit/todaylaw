@@ -401,6 +401,13 @@ async def test_sitemap_lists_each_law_once(client, session):
     assert all("," not in code for code in body["depts"])
 
 
+async def test_sitemap_depts_match_dept_pages(client):
+    """사이트맵의 부처는 화면(/dept/{code})이 있는 것만 — 기간을 넓혀도 부처 목록과 같다."""
+    depts = (await client.get("/api/laws/departments/summary")).json()
+    body = (await client.get("/api/sitemap")).json()
+    assert set(body["depts"]) == {d["dept_code"] for d in depts}
+
+
 async def test_law_detail_picks_version_by_date(client):
     """?on= 이면 그날 시행 버전 — 날짜 화면에서 누른 카드는 그날 바뀐 내용을 보여야 한다."""
     old = (await client.get("/api/items/law/901766", params={"on": "2024-03-01"})).json()

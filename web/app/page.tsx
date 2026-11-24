@@ -11,14 +11,23 @@ import { AccentRow, StickyBar, UpcomingRow } from "@/components/feed/Rows";
 import { BillCard, LawCard } from "@/components/feed/SummaryCard";
 import { SiteFooter, StaleBanner } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
+import { JsonLd } from "@/components/JsonLd";
+import { PendingSwap } from "@/components/NavPending";
+import { FeedSkeleton } from "@/components/feed/Skeletons";
 import { PopularTicker, type TickerItem } from "@/components/PopularTicker";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, formatMonthDay, isIsoDate, todayIso } from "@/lib/format";
+import { SITE_DESCRIPTION, pageMeta, siteGraph } from "@/lib/seo";
 import { periodLabel } from "@/lib/periods";
 import type { BillCounts, BillItem, CalendarDay, DateGroup, LawDay, PopularOut, Shortcut } from "@/lib/types";
 
 // 데이터가 하루 1~2회만 바뀌므로 캐시 적중률이 매우 높다.
 export const revalidate = 3600;
+export const metadata = pageMeta({
+  title: { absolute: "오늘의 법 — 오늘부터 시행되는 법을 쉬운 말로" },
+  description: SITE_DESCRIPTION,
+  path: "/",
+});
 
 /** 지금 많이 보는 법 — 최근 7일 조회수 상위(법령·의안 각 5개)를 번갈아 굴린다. */
 async function PopularSection() {
@@ -65,12 +74,16 @@ export default async function Home({
 
   return (
     <Columns aside={aside} feed>
+      <JsonLd data={siteGraph()} />
       <HomeHeader>
         <TabBar tabs={TABS} active={tab} />
       </HomeHeader>
       <StaleBanner />
       <PopularSection />
-      {tab === "law" ? <LawTab today={today} /> : <BillTab today={today} />}
+      {/* 누른 탭의 색으로 — 지금이 시행이면 다음은 발의 */}
+      <PendingSwap top={100} fallback={<FeedSkeleton tone={tab === "law" ? "bill" : "law"} />}>
+        {tab === "law" ? <LawTab today={today} /> : <BillTab today={today} />}
+      </PendingSwap>
       <SiteFooter variant="full" />
     </Columns>
   );

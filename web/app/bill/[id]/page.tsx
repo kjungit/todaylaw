@@ -16,13 +16,15 @@ import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { JsonLd } from "@/components/JsonLd";
 import { ViewBeacon } from "@/components/ViewBeacon";
 import { apiOrNull } from "@/lib/api";
 import { billStatusView, formatDot, formatFull, formatShort } from "@/lib/format";
 import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
 import { billShare } from "@/lib/share-paths";
-import { SITE_URL, jsonLd } from "@/lib/site";
+import { breadcrumb } from "@/lib/seo";
+import { SITE_URL } from "@/lib/site";
 import type { BillDetail, BillStatus, BillTimelineEntry, TargetLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +47,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return {
     title,
     description,
+    alternates: { canonical: `/bill/${id}` },
     openGraph: {
       title,
       description,
@@ -85,27 +88,31 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         </>
       }
     >
-      <PageHeader title="법안" backHref="/bills" />
+      <PageHeader title="법안" titleAs="p" backHref="/bills" />
       <ViewBeacon targetType="bill" targetId={fact.bill_id} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: jsonLd({
-            "@context": "https://schema.org",
-            "@type": "Legislation",
-            name: fact.official_name,
-            alternateName: bill.ai?.easy_name,
-            description: bill.ai?.one_liner,
-            legislationType: "법률안",
-            legislationJurisdiction: "KR",
-            legislationIdentifier: fact.bill_no ?? undefined,
-            legislationDate: fact.propose_date,
-            legislationLegalForce: "NotInForce",
-            legislationPassedBy: { "@type": "GovernmentOrganization", name: "대한민국 국회" },
-            url: `${SITE_URL}/bill/${fact.bill_id}`,
-            sameAs: fact.source_url ?? undefined,
-          }),
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Legislation",
+          name: fact.official_name,
+          alternateName: bill.ai?.easy_name,
+          description: bill.ai?.one_liner,
+          legislationType: "법률안",
+          legislationJurisdiction: "KR",
+          legislationIdentifier: fact.bill_no ?? undefined,
+          legislationDate: fact.propose_date,
+          legislationLegalForce: "NotInForce",
+          legislationPassedBy: { "@type": "GovernmentOrganization", name: "대한민국 국회" },
+          url: `${SITE_URL}/bill/${fact.bill_id}`,
+          sameAs: fact.source_url ?? undefined,
         }}
+      />
+      <JsonLd
+        data={breadcrumb([
+          { name: "오늘의 법", path: "/" },
+          { name: "발의 법안", path: "/bills" },
+          { name: fact.official_name, path: `/bill/${fact.bill_id}` },
+        ])}
       />
 
       <article className="flex flex-col gap-3 px-4 pt-4">
@@ -134,7 +141,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
             </span>
           </div>
 
-          <h2 className="mt-4 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em]">{title}</h2>
+          <h1 className="mt-4 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em]">{title}</h1>
           {bill.ai && (
             <>
               <p className="mt-3 flex items-center gap-2 text-[12px] font-bold text-proposed">

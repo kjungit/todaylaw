@@ -5,8 +5,13 @@ import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { Contact, List, P, PolicyMeta, Section } from "@/components/PolicyDoc";
 import { OPERATOR, TERMS_EFFECTIVE, TERMS_HISTORY } from "@/lib/policy";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "이용약관" };
+export const metadata = pageMeta({
+  title: "이용약관",
+  description: "오늘의 법 이용약관입니다.",
+  path: "/terms",
+});
 
 /** 이용약관. 내용 근거는 .docs/10_정책.md 5절. */
 export default function TermsPage() {

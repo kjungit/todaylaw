@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import html
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
@@ -320,7 +320,7 @@ async def _claim(session: AsyncSession, item: PostItem, channel: str) -> bool:
     constraint = "uq_social_post_bill" if item.kind == "bill" else "uq_social_post"
     claimed = await session.scalar(
         pg_insert(SocialPost)
-        .values(channel=channel, **_target(item))
+        .values(channel=channel, pending=True, **_target(item))
         .on_conflict_do_nothing(constraint=constraint)
         .returning(SocialPost.id)
     )
@@ -347,14 +347,57 @@ async def _release(session: AsyncSession, item: PostItem, channel: str) -> None:
 
 
 async def _record(session: AsyncSession, item: PostItem, channel: str, post_id: Any) -> None:
-    if post_id is None:
-        return
+    """게시 성공 → 완료로 바꾼다. 게시물 ID 는 있으면 같이 적는다."""
+    values: dict[str, Any] = {"pending": False}
+    if post_id is not None:
+        values["post_id"] = str(post_id)[:100]
     await session.execute(
         update(SocialPost)
         .where(_target_where(item), SocialPost.channel == channel)
-        .values(post_id=str(post_id)[:100])
+        .values(**values)
     )
     await session.commit()
+
+
+# 이보다 오래 pending 이면 도중에 끊긴 것으로 본다 — Cloud Run 요청 제한(300초)보다 길게.
+STUCK_AFTER = timedelta(minutes=6)
+
+
+async def pending_channels(session: AsyncSession, keys: list[str]) -> dict[str, dict[str, bool]]:
+    """대상별 {채널: 끊긴 것으로 보이나}. False 는 아직 올리는 중."""
+    cutoff = await session.scalar(select(func.now())) - STUCK_AFTER
+    result: dict[str, dict[str, bool]] = {}
+    for key, channel, posted_at, pending in await _channel_rows(session, keys):
+        if pending:
+            result.setdefault(key, {})[channel] = posted_at < cutoff
+    return result
+
+
+async def resolve_stuck(session: AsyncSession, key: str, channel: str, *, posted: bool) -> bool:
+    """끊긴 게시를 사람이 확인한 결과로 정리한다. 끊긴 상태가 아니면 건드리지 않고 False.
+
+    posted=True 실제로는 올라가 있었다 → 완료 / False 안 올라갔다 → 선점을 풀어 다시 올릴 수 있게.
+    """
+    item = await load_target(session, key)
+    if item is None:
+        return False
+    stuck = (
+        _target_where(item),
+        SocialPost.channel == channel,
+        SocialPost.pending.is_(True),
+        SocialPost.posted_at < func.now() - STUCK_AFTER,
+    )
+    if posted:
+        stmt = update(SocialPost).where(*stuck).values(pending=False).returning(SocialPost.id)
+    else:
+        stmt = delete(SocialPost).where(*stuck).returning(SocialPost.id)
+    changed = await session.scalar(stmt)
+    if changed is not None and not posted and channel == TELEGRAM and item.kind == "law":
+        await session.execute(
+            update(LawVersion).where(LawVersion.id == item.version_id).values(posted_at=None)
+        )
+    await session.commit()
+    return changed is not None
 
 
 async def posted_channels(
@@ -362,28 +405,32 @@ async def posted_channels(
 ) -> dict[str, dict[str, datetime]]:
     """대상별 {채널: 게시 시각}, 키는 PostItem.key (법령: 버전 id 문자열, 의안: bill_id).
 
-    관리자 페이지가 ✅ 표시에 쓴다.
+    관리자 페이지가 ✅ 표시에 쓴다. 올리는 중이거나 끊긴 것은 빼고 실제로 나간 것만.
     """
+    result: dict[str, dict[str, datetime]] = {}
+    for key, channel, posted_at, pending in await _channel_rows(session, keys):
+        if not pending:
+            result.setdefault(key, {})[channel] = posted_at
+    return result
+
+
+async def _channel_rows(
+    session: AsyncSession, keys: list[str]
+) -> list[tuple[str, str, datetime, bool]]:
+    """(대상 키, 채널, 시각, pending) — 선점된 것까지 전부."""
     version_ids = [int(k) for k in keys if not is_bill_key(k)]
     bill_ids = [k for k in keys if is_bill_key(k)]
-    result: dict[str, dict[str, datetime]] = {}
-    if version_ids:
+    out: list[tuple[str, str, datetime, bool]] = []
+    for column, ids in ((SocialPost.version_id, version_ids), (SocialPost.bill_id, bill_ids)):
+        if not ids:
+            continue
         rows = await session.execute(
-            select(SocialPost.version_id, SocialPost.channel, SocialPost.posted_at).where(
-                SocialPost.version_id.in_(version_ids)
+            select(column, SocialPost.channel, SocialPost.posted_at, SocialPost.pending).where(
+                column.in_(ids)
             )
         )
-        for version_id, channel, posted_at in rows:
-            result.setdefault(str(version_id), {})[channel] = posted_at
-    if bill_ids:
-        rows = await session.execute(
-            select(SocialPost.bill_id, SocialPost.channel, SocialPost.posted_at).where(
-                SocialPost.bill_id.in_(bill_ids)
-            )
-        )
-        for bill_id, channel, posted_at in rows:
-            result.setdefault(bill_id, {})[channel] = posted_at
-    return result
+        out += [(str(key), channel, at, pending) for key, channel, at, pending in rows]
+    return out
 
 
 async def publish(
@@ -414,7 +461,8 @@ async def publish(
         return PublishResult("not_found")
     today = today_kst()
 
-    done = (await posted_channels(session, [item.key])).get(item.key, {})
+    # 올리는 중이거나 끊긴 것도 선점된 것이다 — 확인 없이 다시 올리지 않는다
+    done = {channel for _, channel, _, _ in await _channel_rows(session, [item.key])}
     already = [c for c in (TELEGRAM, *SPECS) if c in channels and c in done]
     todo = [c for c in (TELEGRAM, *SPECS) if c in channels and c not in already]
     if not todo:

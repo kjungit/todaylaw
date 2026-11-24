@@ -16,13 +16,17 @@ import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
+import { JsonLd } from "@/components/JsonLd";
+import { PendingSwap } from "@/components/NavPending";
+import { DetailBodySkeleton } from "@/components/feed/Skeletons";
 import { ViewBeacon } from "@/components/ViewBeacon";
 import { apiOrNull } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { billStatusView, formatDot, formatFull, formatSlash, isIsoDate, lawBadge, todayIso } from "@/lib/format";
 import { ogImagePath } from "@/lib/share-image";
 import { lawPath, lawShare } from "@/lib/share-paths";
-import { SITE_URL, jsonLd } from "@/lib/site";
+import { breadcrumb } from "@/lib/seo";
+import { SITE_URL } from "@/lib/site";
 import type { BillItem, LawDetail, RelatedLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -86,6 +90,8 @@ export default async function LawPage({ params, searchParams }: Props) {
   const share = lawShare(law);
   const related = [...(law.related?.parents ?? []), ...(law.related?.children ?? [])];
   const history = law.history ?? [];
+  // is_current 는 '마지막 버전'이라 시행 예정일 수 있다 — 표시는 오늘 날짜로 다시 가른다
+  const inForce = history.map((h) => h.effective_date).filter((d) => d <= today).sort().at(-1);
   const hasDiff = law.diff.length > 0;
   const raw = law.raw_clauses ?? [];
 
@@ -138,7 +144,8 @@ export default async function LawPage({ params, searchParams }: Props) {
                 strokeWidth={2}
               />
             </CollapsibleTrigger>
-            <CollapsibleContent className="flex flex-col gap-2.5">
+            {/* 접혀 있어도 HTML 에는 싣는다 — 검색엔진이 비교 내용을 읽게 */}
+            <CollapsibleContent forceMount className="flex flex-col gap-2.5 data-[state=closed]:hidden">
               {hasDiff ? (
                 <DiffView
                   rows={law.diff}
@@ -214,7 +221,11 @@ export default async function LawPage({ params, searchParams }: Props) {
                     {formatDot(h.effective_date)}
                   </time>
                   {h.revision_type ?? "개정"}
-                  {h.is_current && <span className="text-[12px] font-bold text-point">현행</span>}
+                  {h.effective_date > today ? (
+                    <span className="text-[12px] font-bold text-muted">시행 예정</span>
+                  ) : (
+                    h.effective_date === inForce && <span className="text-[12px] font-bold text-point">현행</span>
+                  )}
                   {viewing && <span className="text-[12px] text-muted">· 보고 있는 버전</span>}
                 </>
               );
@@ -248,107 +259,113 @@ export default async function LawPage({ params, searchParams }: Props) {
         </>
       }
     >
-      <PageHeader title="법령" backHref="/" />
+      <PageHeader title="법령" titleAs="p" backHref="/" />
       <ViewBeacon targetType="law" targetId={fact.law_id} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: jsonLd({
-            "@context": "https://schema.org",
-            "@type": "Legislation",
-            name: fact.official_name,
-            alternateName: law.ai?.easy_name,
-            description: law.ai?.one_liner,
-            legislationType: fact.law_type,
-            legislationJurisdiction: "KR",
-            legislationDate: fact.promulgation_date,
-            legislationLegalForce: fact.effective_date <= today ? "InForce" : "NotInForce",
-            temporalCoverage: `${fact.effective_date}/..`,
-            legislationResponsible: fact.dept_name?.split(",").map((name) => ({ "@type": "GovernmentOrganization", name })),
-            url: `${SITE_URL}/law/${fact.law_id}`,
-            sameAs: fact.source_url ?? undefined,
-          }),
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Legislation",
+          name: fact.official_name,
+          alternateName: law.ai?.easy_name,
+          description: law.ai?.one_liner,
+          legislationType: fact.law_type,
+          legislationJurisdiction: "KR",
+          legislationDate: fact.promulgation_date,
+          legislationLegalForce: fact.effective_date <= today ? "InForce" : "NotInForce",
+          temporalCoverage: `${fact.effective_date}/..`,
+          legislationResponsible: fact.dept_name?.split(",").map((name) => ({ "@type": "GovernmentOrganization", name })),
+          url: `${SITE_URL}/law/${fact.law_id}`,
+          sameAs: fact.source_url ?? undefined,
         }}
       />
+      <JsonLd
+        data={breadcrumb([
+          { name: "오늘의 법", path: "/" },
+          { name: `${formatFull(fact.effective_date)} 시행`, path: `/date/${fact.effective_date}` },
+          { name: fact.official_name, path: `/law/${fact.law_id}` },
+        ])}
+      />
 
-      <article className="flex flex-col gap-3 px-4 pt-4">
-        {/* 상단 요약 — 피드 카드와 같은 색 면 카드(시행 = 파랑). 살펴볼 점은 흰 종이 상자 */}
-        <div className={cn("flex flex-col rounded-[24px] border px-5 pb-5 pt-4", TONE.law.surface)}>
-          <div className="flex items-center gap-2.5">
-            <InitialAvatar
-              text={initials(fact.dept_name)}
-              size={44}
-              href={deptCode ? `/dept/${deptCode}` : undefined}
-              className={TONE.law.dot}
-            />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[15px] font-bold">{fact.dept_name?.split(",").join(" · ") ?? "소관부처 미상"}</span>
-              <span className="text-[13px] text-muted">
-                {[fact.law_type, fact.revision_type].filter(Boolean).join(" · ")}
+      <PendingSwap fallback={<DetailBodySkeleton tone="law" />}>
+        <article className="flex flex-col gap-3 px-4 pt-4">
+          {/* 상단 요약 — 피드 카드와 같은 색 면 카드(시행 = 파랑). 살펴볼 점은 흰 종이 상자 */}
+          <div className={cn("flex flex-col rounded-[24px] border px-5 pb-5 pt-4", TONE.law.surface)}>
+            <div className="flex items-center gap-2.5">
+              <InitialAvatar
+                text={initials(fact.dept_name)}
+                size={44}
+                href={deptCode ? `/dept/${deptCode}` : undefined}
+                className={TONE.law.dot}
+              />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[15px] font-bold">{fact.dept_name?.split(",").join(" · ") ?? "소관부처 미상"}</span>
+                <span className="text-[13px] text-muted">
+                  {[fact.law_type, fact.revision_type].filter(Boolean).join(" · ")}
+                </span>
               </span>
-            </span>
-            <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold", badge.cls)}>{badge.label}</span>
+              <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[12px] font-bold", badge.cls)}>{badge.label}</span>
+            </div>
+
+            <h1 className="mt-4 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em]">{title}</h1>
+            {law.ai && (
+              <>
+                <p className="mt-3 flex items-center gap-2 text-[12px] font-bold text-point">
+                  한 줄 정리 · AI
+                  <ImpactTag impact={law.ai.impact} />
+                </p>
+                <p className="mt-1 text-[17px] font-semibold leading-[1.55] text-text/85">{law.ai.one_liner}</p>
+                {law.ai.concerns && <ConcernsPaper large className="mt-4" text={law.ai.concerns} />}
+              </>
+            )}
+            <p className="tnum mt-4 text-[14px] text-muted">
+              {law.ai && <span className="block text-[13px]">{fact.official_name}</span>}
+              {fact.promulgation_date && <>공포 {formatDot(fact.promulgation_date)} → </>}시행{" "}
+              <b className="font-bold text-text">{formatDot(fact.effective_date)}</b>
+              {fact.expiry_date && <> · 효력 종료 {formatDot(fact.expiry_date)}</>}
+            </p>
           </div>
 
-          <h2 className="mt-4 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em]">{title}</h2>
-          {law.ai && (
-            <>
-              <p className="mt-3 flex items-center gap-2 text-[12px] font-bold text-point">
-                한 줄 정리 · AI
-                <ImpactTag impact={law.ai.impact} />
-              </p>
-              <p className="mt-1 text-[17px] font-semibold leading-[1.55] text-text/85">{law.ai.one_liner}</p>
-              {law.ai.concerns && <ConcernsPaper large className="mt-4" text={law.ai.concerns} />}
-            </>
-          )}
-          <p className="tnum mt-4 text-[14px] text-muted">
-            {law.ai && <span className="block text-[13px]">{fact.official_name}</span>}
-            {fact.promulgation_date && <>공포 {formatDot(fact.promulgation_date)} → </>}시행{" "}
-            <b className="font-bold text-text">{formatDot(fact.effective_date)}</b>
-            {fact.expiry_date && <> · 효력 종료 {formatDot(fact.expiry_date)}</>}
+          <DetailActions
+            targetType="law"
+            targetId={fact.law_id}
+            likes={law.reactions.likes}
+            dislikes={law.reactions.dislikes}
+            share={share}
+            sourceUrl={fact.source_url}
+            sourceLabel="법령 원문"
+          />
+        </article>
+
+        {sections.length > 0 ? (
+          <div className="flex flex-col px-4 pt-3.5">
+            {sections.map((s, i) => (
+              <div key={s.key}>{s.node(i === sections.length - 1)}</div>
+            ))}
+          </div>
+        ) : (
+          <p className="px-4 pb-1 pt-5 text-[14px] leading-relaxed text-muted">
+            {fact.revision_type === "제정"
+              ? "새로 만들어진 법령이라 비교할 이전 내용이 없어요. 자세한 내용은 원문에서 확인해 주세요."
+              : "바뀐 내용을 아직 정리하지 못했어요. 자세한 내용은 원문에서 확인해 주세요."}
           </p>
+        )}
+
+        <div className="flex flex-col gap-2 px-4 pb-5 pt-1">
+          {(hasDiff || law.ai) && (
+            <BigButton href={share.cardPath!} outline>
+              <ImageIcon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              카드뉴스 만들기
+            </BigButton>
+          )}
+          {fact.source_url && (
+            <BigButton href={fact.source_url} external>
+              법령 원문 보기
+              <ExternalLink className="h-4 w-4" strokeWidth={2} />
+            </BigButton>
+          )}
         </div>
 
-        <DetailActions
-          targetType="law"
-          targetId={fact.law_id}
-          likes={law.reactions.likes}
-          dislikes={law.reactions.dislikes}
-          share={share}
-          sourceUrl={fact.source_url}
-          sourceLabel="법령 원문"
-        />
-      </article>
-
-      {sections.length > 0 ? (
-        <div className="flex flex-col px-4 pt-3.5">
-          {sections.map((s, i) => (
-            <div key={s.key}>{s.node(i === sections.length - 1)}</div>
-          ))}
-        </div>
-      ) : (
-        <p className="px-4 pb-1 pt-5 text-[14px] leading-relaxed text-muted">
-          {fact.revision_type === "제정"
-            ? "새로 만들어진 법령이라 비교할 이전 내용이 없어요. 자세한 내용은 원문에서 확인해 주세요."
-            : "바뀐 내용을 아직 정리하지 못했어요. 자세한 내용은 원문에서 확인해 주세요."}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2 px-4 pb-5 pt-1">
-        {(hasDiff || law.ai) && (
-          <BigButton href={share.cardPath!} outline>
-            <ImageIcon className="h-[18px] w-[18px]" strokeWidth={1.8} />
-            카드뉴스 만들기
-          </BigButton>
-        )}
-        {fact.source_url && (
-          <BigButton href={fact.source_url} external>
-            법령 원문 보기
-            <ExternalLink className="h-4 w-4" strokeWidth={2} />
-          </BigButton>
-        )}
-      </div>
-
+      </PendingSwap>
       <div className="border-t border-border">
         <SiteFooter source="law" />
       </div>

@@ -35,7 +35,15 @@ from app.models import (
 )
 from app.models.enums import ItemType
 from app.notify.db_size import check_db_size
-from app.notify.digest import TELEGRAM, load_bill_items, load_items, posted_channels, publish
+from app.notify.digest import (
+    TELEGRAM,
+    load_bill_items,
+    load_items,
+    pending_channels,
+    posted_channels,
+    publish,
+    resolve_stuck,
+)
 from app.notify.social import LABELS, SPECS, load_posters
 from app.notify.telegram import (
     Telegram,
@@ -77,6 +85,7 @@ class AdminPostItem(BaseModel):
     image_url: str  # 카드 이미지(PNG) — 미리보기와 텔레그램·스레드가 같은 그림
     caption: str  # SNS 기본 캡션(평문). 관리자가 고쳐서 보낼 수 있다
     posted: dict[str, datetime]  # {채널: 게시 시각} — 나간 채널만
+    pending: dict[str, bool]  # 결과를 못 적은 채널 — True 확인 필요(끊김) / False 올리는 중
 
 
 class AdminChannel(BaseModel):
@@ -101,6 +110,17 @@ class PublishOut(BaseModel):
     channels: dict[str, bool]  # 이번에 시도한 채널별 성공 여부
     already: list[str]  # 이미 나가 있어 건너뛴 채널
     posted: dict[str, datetime]  # 처리 후 그 건의 전체 상태
+    pending: dict[str, bool]
+
+
+class ResolveIn(BaseModel):
+    channel: str
+    outcome: Literal["posted", "retry"]  # 올라가 있었다 / 안 올라가서 다시 올린다
+
+
+class ResolveOut(BaseModel):
+    posted: dict[str, datetime]
+    pending: dict[str, bool]
 
 
 async def _enabled_channels(session) -> list[AdminChannel]:
@@ -122,6 +142,7 @@ async def list_posts(
     else:
         items = await load_items(session, day=day)
     done = await posted_channels(session, [i.key for i in items])
+    pending = await pending_channels(session, [i.key for i in items])
     today = today_kst()
     return AdminPostsOut(
         day=day,
@@ -147,6 +168,7 @@ async def list_posts(
                 image_url=item_capture_url(settings.site_url, i),
                 caption=social_caption(i, today, settings.site_url),
                 posted=done.get(i.key, {}),
+                pending=pending.get(i.key, {}),
             )
             for i in items
         ],
@@ -175,12 +197,27 @@ async def publish_post(
     if result.status == "not_found":
         raise HTTPException(404, "대상을 찾을 수 없어요.")
     done = await posted_channels(session, [target])
+    pending = await pending_channels(session, [target])
     return PublishOut(
         status=result.status,
         channels=result.channels,
         already=result.already,
         posted=done.get(target, {}),
+        pending=pending.get(target, {}),
     )
+
+
+@router.post("/posts/{target}/resolve", response_model=ResolveOut)
+async def resolve_post(target: str, body: ResolveIn, session: SessionDep) -> ResolveOut:
+    """도중에 끊겨 '확인 필요' 인 채널을 사람이 확인한 결과로 정리한다."""
+    if body.channel not in (TELEGRAM, *SPECS):
+        raise HTTPException(422, f"모르는 채널: {body.channel}")
+    done = await resolve_stuck(session, target, body.channel, posted=body.outcome == "posted")
+    if not done:
+        raise HTTPException(409, "확인이 필요한 상태가 아니에요. 새로고침해 주세요.")
+    posted = await posted_channels(session, [target])
+    pending = await pending_channels(session, [target])
+    return ResolveOut(posted=posted.get(target, {}), pending=pending.get(target, {}))
 
 
 # --- 운영 현황 -------------------------------------------------------------------
@@ -295,7 +332,10 @@ async def overview(session: SessionDep) -> OverviewOut:
     if versions:
         rows = await session.execute(
             select(SocialPost.channel, func.count())
-            .where(SocialPost.version_id.in_([vid for vid, _ in versions]))
+            .where(
+                SocialPost.version_id.in_([vid for vid, _ in versions]),
+                SocialPost.pending.is_(False),
+            )
             .group_by(SocialPost.channel)
         )
         posted = {channel: count for channel, count in rows}
@@ -374,6 +414,7 @@ async def history(
         .outerjoin(LawVersion, LawVersion.id == SocialPost.version_id)
         .outerjoin(Law, Law.law_id == LawVersion.law_id)
         .outerjoin(Bill, Bill.bill_id == SocialPost.bill_id)
+        .where(SocialPost.pending.is_(False))
         .order_by(SocialPost.posted_at.desc())
         .limit(limit)
     )
