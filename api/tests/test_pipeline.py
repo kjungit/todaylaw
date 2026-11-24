@@ -512,6 +512,19 @@ def test_parse_concerns_optional():
     assert parse_response('{' + base + ',"concerns":["x"]}')["concerns"] is None  # type: ignore[index]
 
 
+def test_parse_keywords_optional():
+    """keywords 는 선택 — '#'·공백을 떼고 3개까지, 목록이 아니면 빈 값. 저장은 쉼표로."""
+    from app.ai.claude import parse_response, to_result
+
+    base = '"easy_name":"a","one_liner":"b","summary":"c"'
+    words = '["#전세 사기","스마트안경","전세사기","x","y"]'
+    data = parse_response('{' + base + ',"keywords":' + words + '}')
+    assert data is not None and data["keywords"] == ("전세사기", "스마트안경", "x")
+    assert to_result(data, "m").keywords == ("전세사기", "스마트안경", "x")
+    assert parse_response('{' + base + '}')["keywords"] == ()  # type: ignore[index]
+    assert parse_response('{' + base + ',"keywords":"전세"}')["keywords"] == ()  # type: ignore[index]
+
+
 class _UpcomingOnlyClient(FixtureLawClient):
     """신구법 목록이 비어 있는 실제 상황 — 시행예정분은 목록에 없다.
 

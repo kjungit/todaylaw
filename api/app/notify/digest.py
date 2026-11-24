@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import today_kst
 from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
-from app.models import AISummary, Bill, Law, LawVersion, SocialPost
+from app.models import AISummary, Bill, BillProposer, Law, LawVersion, SocialPost
 from app.models.enums import ItemType
 from app.notify.social import (
     LABELS,
@@ -94,6 +94,7 @@ async def load_items(
             one_liner=summary.one_liner if summary else None,
             impact=summary.impact if summary else None,
             is_current=version.is_current,
+            keywords=_keywords(summary),
         )
     return list(items.values())
 
@@ -133,8 +134,42 @@ async def load_bill_items(
             impact=summary.impact if summary else None,
             proposer=bill.proposer,
             committee=bill.committee,
+            keywords=_keywords(summary),
         )
+    await _attach_proposers(session, items)
     return list(items.values())
+
+
+def _keywords(summary: AISummary | None) -> tuple[str, ...]:
+    return tuple(w for w in (summary.keywords or "").split(",") if w) if summary else ()
+
+
+async def _attach_proposers(session: AsyncSession, items: dict[str, PostItem]) -> None:
+    """대표발의 의원 이름과 발의자 정당(인원 많은 순)을 붙인다 — SNS 해시태그용."""
+    if not items:
+        return
+    rows = await session.execute(
+        select(
+            BillProposer.bill_id,
+            BillProposer.member_name,
+            BillProposer.party,
+            BillProposer.is_primary,
+        )
+        .where(BillProposer.bill_id.in_(items))
+        .order_by(BillProposer.id)
+    )
+    members: dict[str, list[str]] = {}
+    parties: dict[str, dict[str, int]] = {}
+    for bill_id, name, party, primary in rows:
+        if primary:
+            members.setdefault(bill_id, []).append(name)
+        if party and party != "무소속":
+            counts = parties.setdefault(bill_id, {})
+            counts[party] = counts.get(party, 0) + 1
+    for bill_id, item in items.items():
+        item.members = tuple(dict.fromkeys(members.get(bill_id, [])))
+        counts = parties.get(bill_id, {})
+        item.parties = tuple(sorted(counts, key=lambda p: -counts[p]))
 
 
 async def load_target(session: AsyncSession, key: str) -> PostItem | None:
@@ -168,7 +203,10 @@ async def telegram_digest(
             await session.commit()
             return result
 
-        if await telegram.send_message(
+        summary = settings.morning_summary == "on"
+        if not summary:
+            result.notes.append("아침 요약 글 끔 → 채널·SNS 엔 고른 것만")
+        elif await telegram.send_message(
             settings.telegram_channel_id, digest_text(day, items, settings.site_url)
         ):
             result.upserted += 1
@@ -176,7 +214,7 @@ async def telegram_digest(
             result.failed += 1  # 로그는 클라이언트가 남겼다. 본 서비스엔 영향 없음.
 
         for poster in social:
-            if not poster.text_posts:
+            if not summary or not poster.text_posts:
                 continue
             posted = await poster.post_text(
                 digest_social_text(day, items, settings.site_url),

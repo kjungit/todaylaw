@@ -88,6 +88,9 @@ class SummaryResult:
     # 살펴볼 점(v6~) — 새로 생기는 부담·제재, 기준이 모호해 다툼이 될 수 있는 부분. 1~2문장.
     # 자료에 드러난 제도에서 따라 나오는 것만, 찬반 없이. 우려할 점이 없는 형식 개정은 None.
     concerns: str | None = None
+    # 내용 키워드 최대 3개 — SNS 해시태그용. 프롬프트 버전은 그대로라(기존 요약 재생성 없음)
+    # 이 필드가 생긴 뒤 새로 만든 요약에만 있다.
+    keywords: tuple[str, ...] = ()
 
 
 class Summarizer(Protocol):
