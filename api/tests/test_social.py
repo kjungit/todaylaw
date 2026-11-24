@@ -117,6 +117,7 @@ class Graph:
         self.fail_at = fail_at
         self.status_field = status_field
         self.polls = 0
+        self.ig_accounts = [{"id": "17841400", "username": "todaylaw"}]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -142,6 +143,10 @@ class Graph:
             if self.fail_at == "publish":
                 return httpx.Response(500, json={"error": {"message": "boom"}})
             return httpx.Response(200, json={"id": "post9"})
+        if path.endswith("/me/assigned_instagram_accounts"):
+            # Unified login 토큰 — 구성에서 고른 인스타 계정 목록
+            assert "graph.facebook.com" in str(request.url)
+            return httpx.Response(200, json={"data": self.ig_accounts})
         if path.endswith("/me"):
             # 실제 Threads API 처럼 없는 필드(user_id)를 달라고 하면 통째로 거부한다
             if "threads.net" in str(request.url) and "user_id" in params.get("fields", ""):
@@ -205,8 +210,21 @@ async def test_failures_return_none_without_raising(graph, stage):
     assert await _poster("threads").post_image("https://i", "t") is None
 
 
-async def test_whoami_prefers_instagram_user_id(graph):
-    assert await _poster("instagram").whoami() == "9001"
+async def test_whoami_instagram_reads_assigned_account(graph):
+    assert await _poster("instagram").whoami() == "17841400"
+    assert graph.calls[0][1] == "/v23.0/me/assigned_instagram_accounts"
+
+
+async def test_whoami_instagram_without_granted_account_is_none(graph):
+    # 로그인 때 자산 화면에서 인스타 계정을 안 고르면 목록이 비어 온다
+    graph.ig_accounts = []
+    assert await _poster("instagram").whoami() is None
+
+
+async def test_instagram_posts_on_facebook_graph(graph):
+    graph.status_field = "status_code"
+    assert await _poster("instagram").post_image("https://i?format=jpg", "캡션") == "post9"
+    assert graph.calls[0][1] == "/v23.0/9001/media"
 
 
 async def test_whoami_threads_asks_only_threads_fields(graph):
@@ -227,11 +245,16 @@ async def test_load_posters_only_for_saved_providers(session):
 async def test_refresh_only_when_expiring(session, graph):
     now = datetime.now(UTC)
     await save_token(session, "threads", "9001", "tok", now + timedelta(days=50))
-    await save_token(session, "instagram", "9001", "tok", now + timedelta(days=5))
+    await save_token(session, "instagram", "9001", "tok", None)
+    # 스레드는 만료가 아직 멀고 인스타는 만료가 없다
+    assert await refresh_expiring_tokens(session, now) == []
+
+    await save_token(session, "threads", "9001", "tok", now + timedelta(days=5))
     notes = await refresh_expiring_tokens(session, now)
-    assert notes == [f"인스타 토큰 갱신 → {(now + timedelta(days=60)):%Y-%m-%d} 까지"]
+    assert notes == [f"스레드 토큰 갱신 → {(now + timedelta(days=60)):%Y-%m-%d} 까지"]
     rows = {r.provider: r for r in (await session.execute(select(SocialToken))).scalars()}
-    assert rows["threads"].access_token == "tok" and rows["instagram"].access_token == "tok2"
+    assert rows["threads"].access_token == "tok2" and rows["instagram"].access_token == "tok"
+    assert rows["instagram"].expires_at is None
 
 
 async def test_refresh_failure_is_noted_not_raised(session, graph, monkeypatch):
@@ -305,6 +328,11 @@ def test_authorize_url_and_code_parsing():
     url = authorize_url("threads", "app1", "https://todaylaw.site/")
     assert url.startswith("https://threads.net/oauth/authorize?")
     assert "threads_content_publish" in url
+    url = authorize_url("instagram", "meta1", "https://todaylaw.site/", "1691")
+    assert url.startswith("https://www.facebook.com/v23.0/dialog/oauth?")
+    query = parse_qs(url.split("?", 1)[1])
+    assert query["config_id"] == ["1691"] and query["client_id"] == ["meta1"]
+    assert "scope" not in query and query["redirect_uri"] == ["https://todaylaw.site/"]
     assert code_from_redirect("https://todaylaw.site/?code=AQBx#_") == "AQBx"
     assert code_from_redirect("  AQBx#_ ") == "AQBx"
     assert code_from_redirect("https://todaylaw.site/?error=denied") is None

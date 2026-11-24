@@ -154,12 +154,15 @@ class Settings(BaseSettings):
     admin_user_ids: str = ""
 
     # --- SNS 자동 게시 (.docs/12) — 토큰은 DB(social_tokens)에, 여기엔 발급용 앱 정보만 ---
-    # Meta 앱 대시보드 > Threads 사용 사례 / Instagram API with Instagram Login 의 앱 ID·시크릿.
-    # `python -m app.tools.social_auth threads --login` 이 쓴다. 비워도 게시 자체는 돈다.
+    # `python -m app.tools.social_auth <채널> --login` 이 쓴다. 비워도 게시 자체는 돈다.
+    # 스레드: Meta 앱 대시보드 > Threads 사용 사례 설정의 Threads 앱 ID·시크릿.
     threads_app_id: str | None = None
     threads_app_secret: str | None = None
+    # 인스타: Unified login — Meta 앱(앱 설정 > 기본 설정)의 앱 ID·시크릿과
+    # Instagram API > API setup with Unified login 에서 만든 로그인 구성 ID.
     instagram_app_id: str | None = None
     instagram_app_secret: str | None = None
+    instagram_login_config_id: str | None = None
     # OAuth 가 code 를 돌려보낼 주소. Meta 앱에 등록한 값과 글자까지 같아야 한다.
     social_oauth_redirect: str = "https://todaylaw.site/"
 

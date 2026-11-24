@@ -5,7 +5,12 @@
 인스타그램은 JPEG 만 받으므로 캡처 URL 에 format=jpg 를 붙인다.
 
 채널은 social_tokens 행이 있으면 켜진 것이다 (발급: `python -m app.tools.social_auth`).
-장기 토큰은 60일짜리라 만료 20일 전부터 배치가 갱신해 DB 에 다시 쓴다.
+스레드 장기 토큰은 60일짜리라 만료 20일 전부터 배치가 갱신해 DB 에 다시 쓴다.
+
+인스타는 Unified login(비즈니스용 Facebook 로그인 + 구성 ID)으로 붙인다 — 2026년 10월 말부터
+새 Meta 앱엔 "Instagram 로그인"(graph.instagram.com)이 안 나온다. 받는 토큰은 만료가 없는
+시스템 사용자 토큰이라 갱신하지 않고, API 는 graph.facebook.com, 계정은
+/me/assigned_instagram_accounts 로 찾는다. 게시 엣지(media · media_publish)는 같다.
 
 X(구 트위터)는 2026년부터 게시가 건당 유료(링크 포함 글은 더 비쌈)라 넣지 않았고,
 틱톡은 앱 심사 전엔 비공개 게시만 되므로 제외했다.
@@ -42,14 +47,16 @@ class ProviderSpec:
     publish_edge: str  # 게시 엣지
     status_field: str  # 컨테이너 상태 필드 이름
     text_field: str  # 본문 파라미터 이름
-    refresh_url: str
-    refresh_grant: str
+    refresh_url: str | None  # None 이면 만료 없는 토큰 — 갱신하지 않는다
+    refresh_grant: str | None
     text_posts: bool  # 이미지 없는 글을 올릴 수 있나 (인스타는 불가)
     text_limit: int
     image_format: str | None  # 캡처 URL 에 붙일 format= (None 이면 PNG 그대로)
     # /me 로 토큰 주인을 확인할 때 요청할 필드.
     # 스레드에는 user_id 가 없어서 요청하면 통째로 거부된다
     me_fields: str = "id,username"
+    # 토큰 주인 계정을 찾는 경로. 목록 응답({"data": [...]})이면 첫 항목의 id 를 쓴다
+    me_path: str = "me"
     create_extra: dict[str, str] = field(default_factory=dict)
 
 
@@ -69,17 +76,17 @@ SPECS: dict[str, ProviderSpec] = {
     ),
     "instagram": ProviderSpec(
         name="instagram",
-        base="https://graph.instagram.com/v23.0",
+        base="https://graph.facebook.com/v23.0",
         create_edge="media",
         publish_edge="media_publish",
         status_field="status_code",
         text_field="caption",
-        refresh_url="https://graph.instagram.com/refresh_access_token",
-        refresh_grant="ig_refresh_token",
+        refresh_url=None,
+        refresh_grant=None,
         text_posts=False,
         text_limit=INSTAGRAM_CAPTION_LIMIT,
         image_format="jpg",
-        me_fields="id,user_id,username",
+        me_path="me/assigned_instagram_accounts",
     ),
 }
 
@@ -220,14 +227,24 @@ class MetaPoster:
         return await self._publish(params)
 
     async def whoami(self) -> str | None:
-        """토큰 주인의 계정 ID. 인스타는 user_id(계정), 스레드는 id."""
-        body = await self._call("GET", f"{self.spec.base}/me", fields=self.spec.me_fields)
+        """토큰 주인의 계정 ID. 스레드는 /me 의 id, 인스타는 구성에서 고른 인스타 계정의 id."""
+        body = await self._call(
+            "GET", f"{self.spec.base}/{self.spec.me_path}", fields=self.spec.me_fields
+        )
         if not body:
             return None
-        return str(body.get("user_id") or body.get("id"))
+        if "data" in body:
+            accounts = [a for a in body["data"] if a.get("id")]
+            if not accounts:
+                log.warning("%s: 연결된 계정 없음 — 로그인 때 인스타 계정을 골랐나", self.name)
+                return None
+            return str(accounts[0]["id"])
+        return str(body["id"]) if body.get("id") else None
 
     async def refresh(self) -> tuple[str, datetime] | None:
         """장기 토큰 갱신 → (새 토큰, 만료 시각). 발급 24시간 안에는 Meta 가 거부한다."""
+        if self.spec.refresh_url is None:
+            return None
         body = await self._call(
             "GET", self.spec.refresh_url, grant_type=self.spec.refresh_grant
         )
@@ -282,7 +299,7 @@ async def refresh_expiring_tokens(session: AsyncSession, now: datetime | None = 
     now = now or datetime.now(UTC)
     notes: list[str] = []
     for row in (await session.execute(select(SocialToken))).scalars():
-        if row.provider not in SPECS:
+        if row.provider not in SPECS or SPECS[row.provider].refresh_url is None:
             continue
         if row.expires_at is not None and row.expires_at - now > REFRESH_BEFORE:
             continue
