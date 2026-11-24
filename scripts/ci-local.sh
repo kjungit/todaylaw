@@ -16,7 +16,7 @@ STEPS=("$@")
 has() { [[ " ${STEPS[*]} " == *" $1 "* ]]; }
 
 CI_DB=todaylaw_ci
-DB_URL="postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/$CI_DB"
+DB_URL="postgresql+psycopg://todaylaw:todaylaw@localhost:5432/$CI_DB"
 API_PORT=8100
 WEB_PORT=3100
 WT=$(mktemp -d "${TMPDIR:-/tmp}/todaylaw-ci.XXXXXX")

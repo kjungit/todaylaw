@@ -1,7 +1,6 @@
-import { ImageResponse } from "next/og";
-
+import { drawPng, imageResponse } from "@/lib/card-image";
 import { renderOg } from "@/lib/cards";
-import { cacheHeaders, loadFonts, loadLogo, loadShareModel } from "@/lib/share-image";
+import { loadShareModel } from "@/lib/share-image";
 
 export const runtime = "nodejs"; // 폰트 파일을 fs 로 읽는다
 
@@ -18,11 +17,6 @@ export async function GET(request: Request) {
   if (!model) return new Response("not found", { status: 404 });
 
   const [width, height] = kakao ? [800, 400] : [1200, 630];
-  const [fonts, logo] = await Promise.all([loadFonts(), loadLogo()]);
-  return new ImageResponse(renderOg(model, logo, kakao), {
-    width,
-    height,
-    fonts,
-    headers: cacheHeaders(),
-  });
+  const key = `og:${width}:${JSON.stringify(model)}`;
+  return imageResponse(await drawPng(key, (logo) => renderOg(model, logo, kakao), [width, height], request));
 }

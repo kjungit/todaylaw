@@ -38,7 +38,7 @@ jobs:
           --health-cmd "pg_isready -U todaylaw -d todaylaw"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw
+      DATABASE_URL: postgresql+psycopg://todaylaw:todaylaw@localhost:5432/todaylaw
       DATA_SOURCE: fixture
       AI_PROVIDER: stub
       NEXT_PUBLIC_API_BASE: http://localhost:8000

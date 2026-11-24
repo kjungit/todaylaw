@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, ExternalLink, Loader2, Send, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ImpactTag, isCloseToLife } from "@/components/ImpactTag";
 import { adminFetch } from "@/lib/admin";
@@ -189,8 +189,7 @@ function PostCard({
         className="hidden w-[96px] shrink-0 overflow-hidden rounded-lg bg-sunken sm:block"
         title="게시 창 열기"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- 동적 PNG */}
-        <img src={item.image_url} alt="" className="aspect-[4/5] w-full object-cover" loading="lazy" />
+        <Thumb src={`${item.image_url}&thumb=1`} />
       </button>
 
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -255,6 +254,70 @@ function PostCard({
         onChange={onChange}
       />
     </li>
+  );
+}
+
+// 목록 썸네일은 한 번에 하나만 받는다 — 카드 한 장이 서버 CPU 를 1초 가까이 써서, 몰리면 사이트가 느려진다
+const thumbQueue: (() => void)[] = [];
+let thumbBusy = false;
+
+function nextThumb() {
+  if (thumbBusy) return;
+  const start = thumbQueue.shift();
+  if (!start) return;
+  thumbBusy = true;
+  start();
+}
+
+function thumbDone() {
+  thumbBusy = false;
+  nextThumb();
+}
+
+/** 화면에 들어온 것만, 차례로. 지나쳐 버리면 줄에서 뺀다. */
+function Thumb({ src }: { src: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [load, setLoad] = useState(false);
+  const loading = useRef(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || load) return;
+    const start = () => {
+      loading.current = true;
+      setLoad(true);
+    };
+    const watcher = new IntersectionObserver(([entry]) => {
+      const at = thumbQueue.indexOf(start);
+      if (entry.isIntersecting && at < 0) {
+        thumbQueue.push(start);
+        nextThumb();
+      } else if (!entry.isIntersecting && at >= 0) {
+        thumbQueue.splice(at, 1);
+      }
+    });
+    watcher.observe(el);
+    return () => {
+      watcher.disconnect();
+      const at = thumbQueue.indexOf(start);
+      if (at >= 0) thumbQueue.splice(at, 1);
+    };
+  }, [load]);
+
+  function finish() {
+    if (!loading.current) return;
+    loading.current = false;
+    thumbDone();
+  }
+
+  // 받는 중에 목록이 바뀌어 사라지면 다음 차례로 넘긴다
+  useEffect(() => finish, []);
+
+  return (
+    <span ref={ref} className="block aspect-[4/5] w-full">
+      {/* eslint-disable-next-line @next/next/no-img-element -- 동적 PNG */}
+      {load && <img src={src} alt="" className="h-full w-full object-cover" onLoad={finish} onError={finish} />}
+    </span>
   );
 }
 

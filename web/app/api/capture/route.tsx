@@ -1,7 +1,5 @@
-import { ImageResponse } from "next/og";
-
-import { renderCard } from "@/lib/cards";
-import { cacheHeaders, loadFonts, loadLogo, loadShareModel } from "@/lib/share-image";
+import { cardPng, imageResponse } from "@/lib/card-image";
+import { loadShareModel } from "@/lib/share-image";
 
 export const runtime = "nodejs";
 
@@ -10,25 +8,16 @@ export const runtime = "nodejs";
  *   GET /api/capture?type=law&id=901766            → 1080×1350 PNG
  *   GET /api/capture?type=law&id=901766&on=2026-12-01   현행이 아닌 그날 버전
  *   GET /api/capture?type=law&id=901766&format=jpg → JPEG (인스타그램은 JPEG 만 받는다)
+ *   &thumb=1 → 관리자 목록 썸네일. 같은 그림이지만 SNS·공유 요청보다 뒤로 밀린다
  */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const model = await loadShareModel(params.get("type") ?? "", params.get("id") ?? "", params.get("on"));
   if (!model) return new Response("not found", { status: 404 });
-  const [fonts, logo] = await Promise.all([loadFonts(), loadLogo()]);
-  const png = new ImageResponse(renderCard(model, "summary", logo), {
-    width: 1080,
-    height: 1350,
-    fonts,
-    headers: cacheHeaders(),
-  });
-  if (params.get("format") !== "jpg") return png;
+  const png = await cardPng(model, "summary", request, params.has("thumb"));
+  if (!png || params.get("format") !== "jpg") return imageResponse(png);
 
   const sharp = (await import("sharp")).default;
-  const jpeg = await sharp(Buffer.from(await png.arrayBuffer()))
-    .jpeg({ quality: 90, chromaSubsampling: "4:4:4" })
-    .toBuffer();
-  return new Response(new Uint8Array(jpeg), {
-    headers: { ...cacheHeaders(), "Content-Type": "image/jpeg" },
-  });
+  const jpeg = await sharp(png).jpeg({ quality: 90, chromaSubsampling: "4:4:4" }).toBuffer();
+  return imageResponse(new Uint8Array(jpeg), "image/jpeg");
 }
