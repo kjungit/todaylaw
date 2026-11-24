@@ -297,7 +297,10 @@ def post_caption(item: PostItem, today: date, site_url: str) -> str:
 
 
 def social_caption(item: PostItem, today: date, site_url: str) -> str:
-    """SNS 캡션(HTML 없음) — 스레드·인스타 공용. 해시태그는 끝에."""
+    """SNS 캡션(HTML 없음) — 스레드·인스타 공용. 해시태그는 끝에.
+
+    링크 줄은 넣지 않는다 — 인스타 캡션 링크는 눌리지 않고, 긴 주소가 본문을 어지럽힌다.
+    """
     lines = [_head(item, today), "", item.easy_name or item.official_name]
     if item.one_liner:
         lines.append(item.one_liner)
@@ -306,7 +309,7 @@ def social_caption(item: PostItem, today: date, site_url: str) -> str:
     else:
         meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
         tags = "#오늘의법 #법령 #시행"
-    lines += ["", meta, f"자세히 → {item_url(site_url, item)}", "", tags]
+    lines += ["", meta, "", tags]
     return "\n".join(lines)
 
 

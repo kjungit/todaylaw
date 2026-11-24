@@ -74,7 +74,7 @@ def test_bill_caption_says_proposed_and_links_bill():
     text = social_caption(item, DAY, SITE)
     assert text.startswith("📝 9월 21일 발의\n\n자동차 검사 주기 연장")
     assert "주택임대차보호법 일부개정법률안 · 홍길동 의원 외 9인" in text
-    assert f"자세히 → {SITE}/bill/PRC_1" in text
+    assert "PRC_1" not in text and "자세히" not in text  # 링크 줄 없음
     assert text.endswith("#오늘의법 #법안 #국회")
     image = item_capture_url(SITE, item, "jpg")
     assert image == f"{SITE}/api/capture?type=bill&id=PRC_1&format=jpg"
@@ -83,13 +83,13 @@ def test_social_caption_is_plain_text_with_link_and_tags():
     text = social_caption(_item(), DAY, SITE)
     assert text.startswith("💡 오늘부터 시행")
     assert "자동차 검사 주기 연장" in text and "자동차관리법 · 국토교통부" in text
-    assert f"{SITE}/law/000001" in text and "<b>" not in text
+    assert SITE not in text and "<b>" not in text
     assert text.endswith("#오늘의법 #법령 #시행")
 
 
 def test_social_caption_links_that_days_version_when_not_current():
     text = social_caption(_item(is_current=False), date(2026, 9, 1), SITE)
-    assert "9월 21일 시행" in text and "/law/000001?on=2026-09-21" in text
+    assert "9월 21일 시행" in text
 
 
 def test_digest_social_text_caps_at_five_and_links_day_page():

@@ -90,7 +90,7 @@ async def test_list_shows_items_channels_and_default_caption(client):
     assert item["bill_id"] is None and item["proposer"] is None
     assert item["impact"] is None  # 스텁 요약엔 영향도가 없다 — 키는 항상 있어야 한다
     assert item["image_url"] == "https://todaylaw.kr/api/capture?type=law&id=901766"
-    assert "https://todaylaw.kr/law/901766" in item["caption"]
+    assert "https://" not in item["caption"]  # 기본 문구엔 링크 줄이 없다
     assert item["caption"].endswith("#오늘의법 #법령 #시행")
 
 
@@ -193,7 +193,7 @@ async def test_bills_are_listed_by_propose_date_with_bill_caption(client):
     assert item["url"] == f"https://todaylaw.kr/bill/{bill_id}"
     assert item["image_url"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
     assert item["caption"].startswith("📝 9월 21일 발의")
-    assert f"/bill/{bill_id}" in item["caption"]
+    assert f"/bill/{bill_id}" not in item["caption"]
     assert item["caption"].endswith("#오늘의법 #법안 #국회")
     # 법령 목록에는 의안이 섞이지 않는다
     laws = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
