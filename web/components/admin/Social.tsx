@@ -74,7 +74,7 @@ export function Social() {
                     <dd className="tnum truncate">{r.user_id}</dd>
                     <dt className="text-muted">만료</dt>
                     <dd className={`tnum ${expiring ? "font-semibold text-discarded" : ""}`}>
-                      {r.expires_at ? `${r.expires_at.slice(0, 10)} (${r.days_left}일 남음)` : "알 수 없음"}
+                      {r.expires_at ? `${r.expires_at.slice(0, 10)} (${r.days_left}일 남음)` : "만료 없음"}
                       {expiring && " — 갱신 실패 시 다시 발급"}
                     </dd>
                     <dt className="text-muted">갱신</dt>
