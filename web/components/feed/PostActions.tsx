@@ -2,6 +2,7 @@
 
 import { ExternalLink, FileText, Image as ImageIcon, Share, ThumbsDown, ThumbsUp } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { ShareSheet, type ShareInfo } from "@/components/ShareSheet";
@@ -18,23 +19,36 @@ const REACTIONS_ENABLED = process.env.NEXT_PUBLIC_REACTIONS_ENABLED
   ? process.env.NEXT_PUBLIC_REACTIONS_ENABLED === "true"
   : process.env.NODE_ENV !== "production";
 
+/**
+ * 로그인 없이 누를 수 있는 개발용 스텁(X-Dev-User) — 켤 때만. 기본은 운영과 같이 로그인 팝업이 뜬다
+ * (로컬에서도 로그인 흐름을 그대로 확인할 수 있게). 켜려면 NEXT_PUBLIC_REACTIONS_DEV_STUB=true (API 는 APP_ENV≠prod).
+ */
+const DEV_STUB = process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_REACTIONS_DEV_STUB === "true";
+
 type Target = { targetType: "law" | "bill"; targetId: string; likes: number; dislikes: number };
 
-/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인(JWT)이 있으면 그걸로, 개발 빌드는 스텁으로. */
+/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인(JWT)으로만 — 없으면 로그인 팝업 (개발 스텁을 켠 경우만 예외). */
 function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) {
   const [likes, setLikes] = useState(l0);
   const [dislikes, setDislikes] = useState(d0);
   const [mine, setMine] = useState<1 | -1 | null>(null);
   // 요청이 끝나기 전의 재클릭은 버린다 — 연타하면 낙관적 숫자와 서버 집계가 어긋나고 레이트리밋(분당 60)만 깎인다
   const busy = useRef(false);
+  const router = useRouter();
+
+  // 로그인은 보던 화면 위 팝업으로 — 앱 안 이동이어야 /login 가로채기 라우트(@modal)가 모달로 띄운다.
+  // location.href 로 가면 전체 로그인 화면으로 넘어가 보던 맥락을 잃는다.
+  function askLogin() {
+    rememberLoginOrigin();
+    router.push("/login", { scroll: false });
+  }
 
   async function react(value: 1 | -1) {
     if (busy.current) return;
     const token = getToken();
-    if (!token && process.env.NODE_ENV === "production") {
+    if (!token && !DEV_STUB) {
       // 로그인부터 — 반응은 1인 1표라 익명으로는 받지 않는다
-      rememberLoginOrigin();
-      location.href = "/login";
+      askLogin();
       return;
     }
     const next = mine === value ? 0 : value;
@@ -55,8 +69,10 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
       if (res.status === 401 && token) {
         // 토큰 만료(30일) — 조용히 실패하면 "눌러도 안 되는" 버튼이 된다. 지우고 다시 로그인으로.
         logout();
-        rememberLoginOrigin();
-        location.href = "/login";
+        setLikes(snapshot.likes);
+        setDislikes(snapshot.dislikes);
+        setMine(snapshot.mine);
+        askLogin();
         return;
       }
       if (!res.ok) throw new Error(String(res.status));

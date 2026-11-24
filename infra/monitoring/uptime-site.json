@@ -1,0 +1,15 @@
+{
+  "displayName": "todaylaw-site",
+  "monitoredResource": { "type": "uptime_url", "labels": { "project_id": "todaylaw", "host": "todaylaw.site" } },
+  "httpCheck": {
+    "path": "/",
+    "port": 443,
+    "useSsl": true,
+    "validateSsl": true,
+    "requestMethod": "GET",
+    "acceptedResponseStatusCodes": [{ "statusClass": "STATUS_CLASS_2XX" }]
+  },
+  "period": "300s",
+  "timeout": "15s",
+  "selectedRegions": ["ASIA_PACIFIC", "USA_OREGON", "EUROPE"]
+}

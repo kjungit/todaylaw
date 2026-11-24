@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { TONE, type Tone } from "@/components/ToneCard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,8 +15,11 @@ export function ThreadSection({
   title,
   sub,
   last = false,
+  tone,
   children,
 }: {
+  /** 종류색 동그라미 — 상세 상단 카드와 같은 색 (없으면 회색) */
+  tone?: Tone;
   label: string;
   title: string;
   sub?: string;
@@ -25,7 +29,7 @@ export function ThreadSection({
   return (
     <section className="flex gap-3">
       <span className="flex w-10 shrink-0 flex-col items-center">
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-avatar text-[12px] font-bold">
+        <span className={cn("flex h-10 w-10 items-center justify-center rounded-full text-[12px] font-bold", tone ? TONE[tone].dot : "bg-avatar")}>
           {label}
         </span>
         {!last && <span className="my-1 w-0.5 flex-1 bg-border" aria-hidden />}

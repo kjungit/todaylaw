@@ -1,0 +1,29 @@
+{
+  "displayName": "[todaylaw] 배치 실행 실패",
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Cloud Run Job todaylaw-batch 실행이 실패로 끝남. 잡 실패면 텔레그램 배치 보고도 따로 온다 — 보고가 안 왔으면 메모리 초과·시간 초과로 강제 종료된 것. 확인: gcloud run jobs executions list --job todaylaw-batch --region asia-northeast3 --limit 3"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "실패로 끝난 실행 1건 이상",
+      "conditionThreshold": {
+        "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND resource.label.job_name=\"todaylaw-batch\" AND metric.label.result=\"failed\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_DELTA",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": ["resource.label.job_name"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" }
+}

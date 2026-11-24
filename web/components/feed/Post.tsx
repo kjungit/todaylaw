@@ -4,25 +4,46 @@ import Link from "next/link";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { ChangePreview } from "@/components/feed/ChangePreview";
 import { PostActions } from "@/components/feed/PostActions";
-import { ConcernsBox } from "@/components/AiBoxes";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { initials, shortDept } from "@/lib/avatar";
-import { lawWhen } from "@/lib/format";
+import { billStatusView, lawWhen } from "@/lib/format";
 import { billShare, lawPath, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawBundle, LawItem } from "@/lib/types";
 
 /**
- * 피드 게시물 골격 (Post 보드).
- *   [아바타 40]  작성자 · 종류 · 언제
+ * 피드 게시물 골격 (Post 보드) — 카드 보기(SummaryCard)와 같은 색 규칙: 시행은 파랑, 발의는 초록.
+ *   [색 아바타 40]  작성자 · [시행/발의 · 단계] · 언제
  *                [정당 칩] (의원 발의만)
  *                쉬운 제목 16/700
  *                요약 15
  *                [정식명칭 칩]
  *                좋아요 · 싫어요 · 상세 · 공유
  */
+const TONE = {
+  law: { row: "hover:bg-point/[0.04]", avatar: "bg-point/10 text-point", label: "text-point" },
+  bill: { row: "hover:bg-proposed/[0.04]", avatar: "bg-proposed/10 text-proposed", label: "text-proposed" },
+} as const;
+type Tone = keyof typeof TONE;
+
+/** 시행·발의 구분 라벨 — 메타 줄 안에서 종류색 굵게 */
+function Kind({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+  return <b className={`font-bold ${TONE[tone].label}`}>{children}</b>;
+}
+
+/** 살펴볼 점 — 카드 보기의 흰 종이 상자를 흰 바탕 리스트에서는 옅은 붉은 면으로 */
+function Concerns({ text }: { text: string }) {
+  return (
+    <span className="mt-1 flex flex-col gap-0.5 rounded-xl bg-red-50 px-3 py-2.5 dark:bg-red-500/10">
+      <span className="text-[12px] font-bold text-red-600 dark:text-red-400">살펴볼 점</span>
+      <span className="text-[14px] font-semibold leading-[1.5]">{text}</span>
+    </span>
+  );
+}
+
 function PostShell({
+  tone,
   avatar,
   meta,
   badge,
@@ -33,6 +54,7 @@ function PostShell({
   actions,
   after,
 }: {
+  tone: Tone;
   avatar: React.ReactNode;
   meta: React.ReactNode;
   badge?: React.ReactNode;
@@ -44,14 +66,15 @@ function PostShell({
   after?: React.ReactNode;
 }) {
   return (
-    <article className="border-b border-border px-4 pb-2.5 pt-3.5">
+    // 줄 전체가 상세로 가는 링크(아래 Link 의 after 오버레이). 아바타 · 액션 · 접힌 하위법령은 z-10 으로 위에 올려 각자 동작
+    <article className={`relative border-b border-border px-4 pb-2.5 pt-3.5 transition-colors ${TONE[tone].row}`}>
       <div className="flex gap-3">
         {avatar}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-1 text-[14px]">{meta}</div>
           {badge}
-          <Link href={href} className="group flex flex-col gap-1">
-            <span className="text-[16px] font-bold leading-[1.4] tracking-[-0.01em] group-hover:underline">
+          <Link href={href} className="group flex flex-col gap-1 after:absolute after:inset-0 after:content-['']">
+            <span className="text-[17px] font-bold leading-[1.4] tracking-[-0.02em] group-hover:underline">
               {title}
             </span>
             {body}
@@ -61,15 +84,15 @@ function PostShell({
               {chip}
             </span>
           )}
-          {actions}
+          {actions && <div className="relative z-10">{actions}</div>}
         </div>
       </div>
-      {after}
+      {after && <div className="relative z-10">{after}</div>}
     </article>
   );
 }
 
-function Meta({ who, rest, impact }: { who: string; rest: string; impact?: string | null }) {
+function Meta({ who, rest, impact }: { who: string; rest: React.ReactNode; impact?: string | null }) {
   return (
     <>
       <span className="truncate font-bold">{who}</span>
@@ -103,20 +126,32 @@ export function LawPost({
 
   return (
     <PostShell
+      tone="law"
       avatar={
         <InitialAvatar
           text={initials(fact.dept_name)}
           href={linkDept && deptCode ? `/dept/${deptCode}` : undefined}
+          className={TONE.law.avatar}
         />
       }
-      meta={<Meta who={shortDept(fact.dept_name)} rest={kind} impact={item.ai?.impact} />}
+      meta={
+        <Meta
+          who={shortDept(fact.dept_name)}
+          rest={
+            <>
+              <Kind tone="law">시행</Kind> · {kind}
+            </>
+          }
+          impact={item.ai?.impact}
+        />
+      }
       href={href}
       title={title}
       body={
         item.ai ? (
           <span className="flex flex-col gap-1.5">
             <span className="text-[15px] leading-[1.55]">{item.ai.one_liner}</span>
-            {item.ai.concerns && <ConcernsBox text={item.ai.concerns} compact />}
+            {item.ai.concerns && <Concerns text={item.ai.concerns} />}
           </span>
         ) : item.change ? (
           <ChangePreview change={item.change} />
@@ -173,16 +208,17 @@ export function BillPost({ item }: { item: BillItem }) {
   const href = `/bill/${fact.bill_id}`;
   const title = item.ai?.easy_name ?? fact.official_name;
   const who = lead ? `${lead.name} 의원${lead.count > 1 ? ` 외 ${lead.count - 1}인` : ""}` : fact.proposer ?? "발의자 미상";
-  const stage = fact.committee ? "위원회 회부" : "발의";
+  const stage = billStatusView(fact.status).label;
 
   return (
     <PostShell
+      tone="bill"
       avatar={
         <span className="h-10 shrink-0 self-start">
-          <InitialAvatar text={lead ? lead.name.slice(0, 1) : who.slice(0, 2)} />
+          <InitialAvatar text={lead ? lead.name.slice(0, 1) : who.slice(0, 2)} className={TONE.bill.avatar} />
         </span>
       }
-      meta={<Meta who={who} rest={stage} impact={item.ai?.impact} />}
+      meta={<Meta who={who} rest={<Kind tone="bill">발의 · {stage}</Kind>} impact={item.ai?.impact} />}
       badge={lead?.party && <PartyBadge party={lead.party} />}
       href={href}
       title={title}
@@ -190,7 +226,7 @@ export function BillPost({ item }: { item: BillItem }) {
         (item.ai?.one_liner ?? item.reason_preview) && (
           <span className="flex flex-col gap-1.5">
             <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
-            {item.ai?.concerns && <ConcernsBox text={item.ai.concerns} compact />}
+            {item.ai?.concerns && <Concerns text={item.ai.concerns} />}
           </span>
         )
       }

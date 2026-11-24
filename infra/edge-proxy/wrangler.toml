@@ -12,3 +12,7 @@ routes = [
   { pattern = "todaylaw.site", custom_domain = true },
   { pattern = "www.todaylaw.site", custom_domain = true },
 ]
+
+# Workers Logs (무료 플랜 포함, 3일 보관). 요청마다 한 줄 — 무료 한도(하루 20만 건)는 요청 한도(10만)보다 크다
+[observability]
+enabled = true

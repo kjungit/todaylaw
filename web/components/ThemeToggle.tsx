@@ -65,12 +65,35 @@ export function ThemeToggle({ variant = "icon" }: { variant?: "icon" | "rail" })
   );
 }
 
-/** <head> 에 인라인으로 넣어 테마를 선적용한다. ISR 캐싱과 함께 쓰므로 특히 중요하다. */
+/**
+ * <head> 에 인라인으로 넣어 테마를 선적용한다. ISR 캐싱과 함께 쓰므로 특히 중요하다.
+ *
+ * 저장한 선택이 없어도 시스템 설정으로 data-theme 을 꼭 붙인다 — Tailwind 의 `dark:` 는
+ * [data-theme="dark"] 에만 반응해서, 비워 두면 시스템 다크인 첫 방문자에게 배경은 검정(CSS 미디어쿼리)인데
+ * `dark:` 클래스는 꺼진 채가 된다 (라이트 로고가 보이던 문제). 선택이 없는 동안은 시스템 변경도 따라간다.
+ */
 export const THEME_INIT_SCRIPT = `
 (function () {
-  try {
-    var t = localStorage.getItem("theme");
-    if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
-  } catch (e) {}
+  var d = document.documentElement;
+  function saved() {
+    try {
+      var t = localStorage.getItem("theme");
+      return t === "dark" || t === "light" ? t : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  var t = saved();
+  if (t) {
+    d.dataset.theme = t;
+    return;
+  }
+  var m = window.matchMedia("(prefers-color-scheme: dark)");
+  d.dataset.theme = m.matches ? "dark" : "light";
+  var follow = function (e) {
+    if (!saved()) d.dataset.theme = e.matches ? "dark" : "light";
+  };
+  if (m.addEventListener) m.addEventListener("change", follow);
+  else if (m.addListener) m.addListener(follow);
 })();
 `;
