@@ -115,6 +115,7 @@ export default async function DatePage({
       ) : (
         <>
           <FeedViewSwitch
+            note="AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 국가법령정보센터"
             card={shown.map((block) =>
               block.kind === "bundle" ? (
                 <FullRow key={block.bundle.kind}>

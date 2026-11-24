@@ -105,6 +105,7 @@ async function LawTab({ today }: { today: string }) {
       ) : (
         <>
           <FeedViewSwitch
+            note="AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 국가법령정보센터"
             card={shown.map((post) => (
               <LawCard key={post.item.fact.law_id} item={post.item} children={post.children} today={today} />
             ))}
@@ -170,6 +171,7 @@ async function BillTab({ today }: { today: string }) {
         </p>
       ) : (
         <FeedViewSwitch
+          note="AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 열린국회정보"
           card={items.map((item) => (
             <BillCard key={item.fact.bill_id} item={item} />
           ))}
