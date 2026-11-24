@@ -18,7 +18,10 @@ log = logging.getLogger(__name__)
 # 연결·전송 실패(ConnectTimeout, ReadTimeout, ConnectError …) 뒤 쉬는 시간. 길이만큼 더 시도한다.
 # 06:00 배치가 법제처 접속 시간 초과로 이틀 연속 첫 요청에서 죽었다(2026-11-13·14) — 한 번
 # 실패한 걸 바로 포기하지 않는다. HTTP 4xx/5xx 응답은 재시도하지 않는다(요청이 잘못된 것).
-RETRY_WAITS: tuple[float, ...] = (20.0, 40.0)
+# 배치가 뜬 직후 1분 반~3분가량 법제처·국회 두 곳 모두 접속이 안 된다(11-16·17·19·21, 같은
+# 실행의 AI 호출은 정상). 20·40초 두 번(약 90초)으로는 11-19·21 에 다 실패해 → 다섯 번,
+# 대기 합 5분 30초(접속 제한 10초씩 더해 최대 6분 반)까지 버틴다. Job 제한 60분 · 평소 26분.
+RETRY_WAITS: tuple[float, ...] = (20.0, 40.0, 60.0, 90.0, 120.0)
 
 
 async def get_json(client: httpx.AsyncClient, path: str, params: dict[str, Any]) -> dict[str, Any]:
