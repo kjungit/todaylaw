@@ -86,6 +86,20 @@ for (const path of ["/law/does-not-exist", "/bill/PRC_NOPE", "/dept/9999999", "/
   });
 }
 
+test("404 화면도 기기 테마를 따른다 — 이동해도 로고가 어긋나지 않는다", async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: "dark", viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto("/law/does-not-exist");
+  await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-feed-view", "card");
+  await page.getByRole("link", { name: "오늘의 법 보기" }).click();
+  await page.waitForURL("/");
+  await expect(page.locator('nav img[src*="logo-dark"]')).toBeVisible();
+  await expect(page.locator('nav img[src*="logo-light"]')).toBeHidden();
+  await context.close();
+});
+
 test("비교표는 접혀 있어도 HTML 에 있고 펼치면 보인다", async ({ page }) => {
   await page.goto("/law/901766");
   const after = page.getByText("개정 후", { exact: true }).first();
