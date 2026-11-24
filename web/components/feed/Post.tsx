@@ -66,13 +66,14 @@ function PostShell({
   after?: React.ReactNode;
 }) {
   return (
-    <article className={`border-b border-border px-4 pb-2.5 pt-3.5 transition-colors ${TONE[tone].row}`}>
+    // 줄 전체가 상세로 가는 링크(아래 Link 의 after 오버레이). 아바타 · 액션 · 접힌 하위법령은 z-10 으로 위에 올려 각자 동작
+    <article className={`relative border-b border-border px-4 pb-2.5 pt-3.5 transition-colors ${TONE[tone].row}`}>
       <div className="flex gap-3">
         {avatar}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-1 text-[14px]">{meta}</div>
           {badge}
-          <Link href={href} className="group flex flex-col gap-1">
+          <Link href={href} className="group flex flex-col gap-1 after:absolute after:inset-0 after:content-['']">
             <span className="text-[17px] font-bold leading-[1.4] tracking-[-0.02em] group-hover:underline">
               {title}
             </span>
@@ -83,10 +84,10 @@ function PostShell({
               {chip}
             </span>
           )}
-          {actions}
+          {actions && <div className="relative z-10">{actions}</div>}
         </div>
       </div>
-      {after}
+      {after && <div className="relative z-10">{after}</div>}
     </article>
   );
 }

@@ -19,9 +19,15 @@ const REACTIONS_ENABLED = process.env.NEXT_PUBLIC_REACTIONS_ENABLED
   ? process.env.NEXT_PUBLIC_REACTIONS_ENABLED === "true"
   : process.env.NODE_ENV !== "production";
 
+/**
+ * 로그인 없이 누를 수 있는 개발용 스텁(X-Dev-User) — 켤 때만. 기본은 운영과 같이 로그인 팝업이 뜬다
+ * (로컬에서도 로그인 흐름을 그대로 확인할 수 있게). 켜려면 NEXT_PUBLIC_REACTIONS_DEV_STUB=true (API 는 APP_ENV≠prod).
+ */
+const DEV_STUB = process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_REACTIONS_DEV_STUB === "true";
+
 type Target = { targetType: "law" | "bill"; targetId: string; likes: number; dislikes: number };
 
-/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인(JWT)이 있으면 그걸로, 개발 빌드는 스텁으로. */
+/** 좋아요/싫어요 — 1인 1표, 낙관적 업데이트. 로그인(JWT)으로만 — 없으면 로그인 팝업 (개발 스텁을 켠 경우만 예외). */
 function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) {
   const [likes, setLikes] = useState(l0);
   const [dislikes, setDislikes] = useState(d0);
@@ -40,7 +46,7 @@ function useReaction({ targetType, targetId, likes: l0, dislikes: d0 }: Target) 
   async function react(value: 1 | -1) {
     if (busy.current) return;
     const token = getToken();
-    if (!token && process.env.NODE_ENV === "production") {
+    if (!token && !DEV_STUB) {
       // 로그인부터 — 반응은 1인 1표라 익명으로는 받지 않는다
       askLogin();
       return;

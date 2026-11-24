@@ -55,10 +55,11 @@ export function LoginPanel() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <span className="flex items-center gap-2 text-[15px] font-bold">
-          <span className="h-2.5 w-2.5 rounded-full bg-point" aria-hidden />
-          오늘의 법
-        </span>
+        {/* 사이드바와 같은 로고 — 라이트/다크 이미지를 테마에 따라 교체 */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/logo-light.png" alt="오늘의 법" className="h-8 w-auto self-start dark:hidden" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/logo-dark.png" alt="오늘의 법" className="hidden h-8 w-auto self-start dark:inline" />
         <h2 className="text-[22px] font-bold leading-[1.4] tracking-[-0.03em]">
           로그인하고
           <br />
