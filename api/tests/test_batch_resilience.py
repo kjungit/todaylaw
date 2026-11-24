@@ -20,6 +20,16 @@ def _client_with(handler) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://x.test")
 
 
+# 아래 autouse 픽스처가 대기를 0 으로 바꾸기 전의 실제 값
+REAL_WAITS = live.RETRY_WAITS
+
+
+def test_retry_window_outlasts_startup_blackout():
+    # 배치가 뜬 직후 정부 API 가 최대 3분가량 안 붙었다(11-16·17·19·21).
+    # 재시도 대기 합이 그보다 길어야 한다
+    assert sum(REAL_WAITS) >= 240
+
+
 @pytest.fixture(autouse=True)
 def _no_wait(monkeypatch):
     monkeypatch.setattr(live, "RETRY_WAITS", (0.0, 0.0))
