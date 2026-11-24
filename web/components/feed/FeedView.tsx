@@ -24,7 +24,13 @@ export function FeedViewSwitch({
   // 색 면 카드(시행 파랑 · 발의 초록)를 흰 바탕에. 모바일 1열 → md 이상 2열
   // (컬럼 860 에서 카드 ~410 — 3열은 글이 너무 좁아진다). 묶음처럼 한 줄을 다 쓰는 항목은 FullRow.
   return (
-    <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 md:gap-4 md:p-4">
+    <div
+      className={cn(
+        "grid grid-cols-1 gap-y-6 p-3 md:grid-cols-2 md:gap-x-4 md:p-4",
+        // 카드 위 구분선(SummaryCard)은 첫 줄에서만 숨긴다 — 1열은 첫 칸, 2열은 앞의 두 칸
+        "[&>*:first-child]:before:hidden md:[&>*:nth-child(2)]:before:hidden",
+      )}
+    >
       {card}
       {note && <p className="col-span-full px-1 text-[12px] text-muted">{note}</p>}
     </div>
