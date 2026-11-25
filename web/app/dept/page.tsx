@@ -6,6 +6,7 @@ import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
+import { TONE } from "@/components/ToneCard";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { pageMeta } from "@/lib/seo";
@@ -32,18 +33,18 @@ export default async function DeptIndexPage() {
           <Link
             key={d.dept_code}
             href={`/dept/${d.dept_code}`}
-            className="flex min-h-[68px] items-center gap-3 border-b border-border px-4 py-2 hover:bg-sunken/60"
+            className="flex min-h-[72px] items-center gap-3 border-b border-border px-4 py-2 transition-colors hover:bg-point/[0.04]"
           >
-            <InitialAvatar text={initials(d.dept_name)} size={44} />
+            <InitialAvatar text={initials(d.dept_name)} size={44} className={TONE.law.dot} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-[15px] font-bold">{d.dept_name}</span>
+              <span className="text-[17px] font-bold tracking-[-0.02em]">{d.dept_name}</span>
               {latest && (
                 <span className="truncate text-[13px] text-muted">
-                  {latest === d.next ? "예정" : "최근"}: {latest.title}
+                  <b className="font-bold text-point">{latest === d.next ? "예정" : "최근"}</b> · {latest.title}
                 </span>
               )}
             </span>
-            <span className="tnum flex shrink-0 items-center gap-1 text-[14px] font-bold">
+            <span className="tnum flex shrink-0 items-center gap-1 text-[14px] font-bold text-point">
               {d.month_count}건
               <ChevronRight className="h-4 w-4 text-muted" strokeWidth={2} />
             </span>

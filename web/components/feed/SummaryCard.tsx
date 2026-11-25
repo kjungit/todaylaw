@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Thread } from "@/components/feed/Post";
 import { PostActions } from "@/components/feed/PostActions";
 import { ConcernsPaper, Paper, TONE, type Tone } from "@/components/ToneCard";
-import { billStatusView } from "@/lib/format";
+import { billStatusView, lawWhen } from "@/lib/format";
 import { billShare, lawPath, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -76,10 +76,21 @@ function OneLiner({ text }: { text: string }) {
 }
 
 /** 시행 법령 카드. 살펴볼 점이 없으면 그 자리에 바뀐 곳(개정 전 취소선 / 개정 후), 같은 날 하위법령은 접어 둔다. */
-export function LawCard({ item, children = [] }: { item: LawItem; children?: LawItem[]; today?: string }) {
+export function LawCard({
+  item,
+  children = [],
+  today,
+  showWhen = false,
+}: {
+  item: LawItem;
+  children?: LawItem[];
+  today?: string;
+  /** 부처별처럼 여러 날짜가 섞인 목록 — 다 같은 부처 이름 대신 시행일을 적는다 (라벨에 '시행'이 이미 있어 날짜만) */
+  showWhen?: boolean;
+}) {
   const { fact, ai } = item;
   const href = lawPath(fact);
-  const meta = fact.dept_name?.split(",")[0];
+  const meta = showWhen ? lawWhen(fact.effective_date, today).replace(" 시행", "") : fact.dept_name?.split(",")[0];
   const preview = item.change?.source !== "raw" ? item.change?.preview : null;
   const hasChange = !!(
     preview?.before &&
