@@ -6,17 +6,22 @@ import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { PAGE_SIZE, Pager, pageOf } from "@/components/feed/Pager";
+import { FeedViewSwitch, FeedViewToggle } from "@/components/feed/FeedView";
 import { LawPost } from "@/components/feed/Post";
+import { StickyBar } from "@/components/feed/Rows";
+import { LawCard } from "@/components/feed/SummaryCard";
 import { JsonLd } from "@/components/JsonLd";
 import { PendingSwap } from "@/components/NavPending";
-import { RowsSkeleton } from "@/components/feed/Skeletons";
+import { FeedSkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
+import { TONE } from "@/components/ToneCard";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
 import { addDays, todayIso } from "@/lib/format";
 import { breadcrumb, pageMeta } from "@/lib/seo";
 import type { DeptSummary, LawItem } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
 
@@ -48,6 +53,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   });
 }
 
+const itemKey = (item: LawItem) => `${item.fact.law_id}-${item.fact.effective_date}`;
+
 /** 부처별 (DeptFeed / DeskDept) — 프로필 + 시행 예정 / 최근 시행 탭. */
 export default async function DeptPage({ params, searchParams }: Props) {
   const { code } = await params;
@@ -63,9 +70,10 @@ export default async function DeptPage({ params, searchParams }: Props) {
   const items = await apiSafe<LawItem[]>(`/api/laws/effective?from=${from}&to=${to}&dept=${code}`, []);
   // 예정은 가까운 순, 최근은 최신 순
   if (tab === "recent") items.reverse();
+  const shown = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
-    <Columns aside={<OtherDepts exclude={code} />}>
+    <Columns feed aside={<OtherDepts exclude={code} />}>
       <JsonLd
         data={breadcrumb([
           { name: "오늘의 법", path: "/" },
@@ -80,16 +88,21 @@ export default async function DeptPage({ params, searchParams }: Props) {
         backHref="/dept"
       />
 
-      <section className="flex flex-col gap-3.5 px-4 pt-5">
-        <InitialAvatar text={initials(dept.dept_name)} size={64} />
-        <h1 className="text-[22px] font-bold tracking-[-0.02em]">{dept.dept_name}</h1>
-        <div className="flex gap-[18px] text-[14px] text-muted">
-          <span>
-            <b className="tnum font-bold text-text">{dept.month_count}</b> 이번 달 시행
-          </span>
-          <span>
-            <b className="tnum font-bold text-text">{dept.upcoming_count}</b> 시행 예정
-          </span>
+      {/* 상세 상단과 같은 색 면 카드(시행 = 파랑) */}
+      <section className="px-4 pt-4">
+        <div className={cn("flex items-center gap-4 rounded-[24px] border px-5 py-5", TONE.law.surface)}>
+          <InitialAvatar text={initials(dept.dept_name)} size={64} className={TONE.law.dot} />
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <h1 className="text-[24px] font-extrabold leading-[1.25] tracking-[-0.035em]">{dept.dept_name}</h1>
+            <div className="flex flex-wrap gap-x-[18px] text-[14px] text-muted">
+              <span>
+                이번 달 시행 <b className="tnum font-bold text-point">{dept.month_count}건</b>
+              </span>
+              <span>
+                시행 예정 <b className="tnum font-bold text-point">{dept.upcoming_count}건</b>
+              </span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -104,15 +117,29 @@ export default async function DeptPage({ params, searchParams }: Props) {
         />
       </div>
 
-      <PendingSwap top={100} fallback={<RowsSkeleton />}>
+      <PendingSwap top={100} fallback={<FeedSkeleton tone="law" />}>
         {items.length === 0 ? (
           <p className="px-6 py-16 text-center text-[15px] text-muted">
             {tab === "upcoming" ? "앞으로 3달 안에 시행될 법령이 없어요." : "최근 3달 동안 시행된 법령이 없어요."}
           </p>
         ) : (
-          items
-            .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-            .map((item) => <LawPost key={`${item.fact.law_id}-${item.fact.effective_date}`} item={item} today={today} />)
+          <>
+            <StickyBar
+              top={100}
+              left={<span className="text-[15px] font-bold">{tab === "upcoming" ? "앞으로 3달" : "최근 3달"}</span>}
+              right={<span className="tnum">{items.length}건</span>}
+              tools={<FeedViewToggle />}
+            />
+            <FeedViewSwitch
+              note="AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 국가법령정보센터"
+              card={shown.map((item) => (
+                <LawCard key={itemKey(item)} item={item} today={today} showWhen />
+              ))}
+              list={shown.map((item) => (
+                <LawPost key={itemKey(item)} item={item} today={today} />
+              ))}
+            />
+          </>
         )}
         <Pager
           page={page}

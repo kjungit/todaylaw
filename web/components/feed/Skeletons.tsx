@@ -109,7 +109,7 @@ function RowSkeleton() {
   );
 }
 
-/** 리스트 게시물 줄 — 부처별 · 검색처럼 카드 보기가 없는 화면 */
+/** 리스트 게시물 줄 — 검색처럼 카드 보기가 없는 화면 */
 export function RowsSkeleton({ count = 4 }: { count?: number }) {
   return <>{Array.from({ length: count }, (_, i) => <RowSkeleton key={i} />)}</>;
 }
@@ -346,7 +346,7 @@ export function DeptIndexSkeleton() {
   return (
     <SkeletonFrame header={<PageHeader title="부처별" subtitle="이번 달 시행 많은 순" titleAs="p" backHref="/" />}>
       {Array.from({ length: 9 }, (_, i) => (
-        <div key={i} className="flex min-h-[68px] items-center gap-3 border-b border-border px-4 py-2">
+        <div key={i} className="flex min-h-[72px] items-center gap-3 border-b border-border px-4 py-2">
           <Bar className="h-11 w-11 shrink-0 rounded-full" />
           <div className="flex flex-1 flex-col gap-2">
             <Bar className="h-4 w-1/3" />
@@ -361,16 +361,20 @@ export function DeptIndexSkeleton() {
 
 export function DeptSkeleton() {
   return (
-    <SkeletonFrame header={<PageHeader title="부처" titleAs="p" backHref="/dept" />}>
-      <div className="flex flex-col gap-3.5 px-4 pt-5">
-        <Bar className="h-16 w-16 rounded-full" />
-        <Bar className="h-6 w-40" />
-        <Bar className="h-4 w-52" />
+    <SkeletonFrame feed header={<PageHeader title="부처" titleAs="p" backHref="/dept" />}>
+      <div className="px-4 pt-4">
+        <div className={cn("flex items-center gap-4 rounded-[24px] border px-5 py-5", TONE.law.surface)}>
+          <Bar tone="law" className="h-16 w-16 shrink-0 rounded-full" />
+          <div className="flex flex-1 flex-col gap-2.5">
+            <Bar tone="law" className="h-6 w-40" />
+            <Bar tone="law" className="h-4 w-52 max-w-full" />
+          </div>
+        </div>
       </div>
       <div className="mt-2.5 border-b border-border">
         <TabsSkeleton labels={["시행 예정", "최근 시행"]} />
       </div>
-      <RowsSkeleton />
+      <FeedSkeleton tone="law" />
     </SkeletonFrame>
   );
 }
