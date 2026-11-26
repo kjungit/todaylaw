@@ -21,8 +21,8 @@ TEST_DB = "todaylaw_test"
 os.environ.setdefault("DATA_SOURCE", "fixture")
 os.environ.setdefault("AI_PROVIDER", "stub")
 
-ADMIN_URL = "postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/postgres"
-TEST_URL = f"postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/{TEST_DB}"
+ADMIN_URL = "postgresql+psycopg://todaylaw:todaylaw@localhost:5432/postgres"
+TEST_URL = f"postgresql+psycopg://todaylaw:todaylaw@localhost:5432/{TEST_DB}"
 os.environ["DATABASE_URL"] = TEST_URL
 # 테스트마다 데이터를 새로 넣으므로 응답 캐시가 켜져 있으면 이전 테스트 응답이 샌다.
 # 캐시 자체는 test_cache.py 가 전용 앱으로 검증한다.

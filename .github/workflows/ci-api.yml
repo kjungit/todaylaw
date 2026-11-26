@@ -38,7 +38,7 @@ jobs:
           --health-cmd "pg_isready -U todaylaw -d todaylaw"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw
+      DATABASE_URL: postgresql+psycopg://todaylaw:todaylaw@localhost:5432/todaylaw
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

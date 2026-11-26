@@ -1,7 +1,6 @@
-import { ImageResponse } from "next/og";
-
-import { CARD_KINDS, renderCard, type CardKind } from "@/lib/cards";
-import { cacheHeaders, loadFonts, loadLogo, loadShareModel } from "@/lib/share-image";
+import { cardPng, imageResponse } from "@/lib/card-image";
+import { CARD_KINDS, type CardKind } from "@/lib/cards";
+import { loadShareModel } from "@/lib/share-image";
 
 export const runtime = "nodejs"; // 폰트 파일을 fs 로 읽는다
 
@@ -23,11 +22,5 @@ export async function GET(request: Request) {
   if (!model) return new Response("not found", { status: 404 });
   if (n !== "summary" && !CARD_KINDS[model.type].includes(n)) return new Response("bad n", { status: 400 });
 
-  const [fonts, logo] = await Promise.all([loadFonts(), loadLogo()]);
-  return new ImageResponse(renderCard(model, n, logo), {
-    width: 1080,
-    height: 1350,
-    fonts,
-    headers: cacheHeaders(),
-  });
+  return imageResponse(await cardPng(model, n, request));
 }
