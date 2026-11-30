@@ -13,6 +13,18 @@ from app.schemas.items import BillCounts, BillDetail, BillItem, DateGroup
 router = APIRouter(prefix="/api/bills", tags=["bills"])
 
 
+async def bill_anchor(session) -> date:
+    """'이번 주 · 이번 달'의 기준일 — 오늘이 아니라 데이터가 들어온 가장 최근 발의일.
+
+    국회 오픈 API 는 그날 발의분을 다음 날 아침에야 내려준다(금요일분은 일요일). 오늘로 범위를
+    잡으면
+    월요일 하루 종일 '이번 주 0건', 매달 1일엔 '이번 달 0건'이 된다. 그때는 지난주 · 지난달을 보여
+    준다.
+    """
+    today = today_kst()
+    return await queries.latest_bill_date(session, today) or today
+
+
 @router.get("/today", response_model=list[BillItem])
 async def proposed_today(session: SessionDep) -> list[BillItem]:
     """오늘 발의된 법안."""
@@ -28,7 +40,7 @@ async def proposed_range(
     period: Period | None = None,
 ) -> list[BillItem]:
     if period:
-        from_, to = resolve_period(period)
+        from_, to = resolve_period(period, await bill_anchor(session))
     if from_ is None or to is None:
         raise HTTPException(400, "from/to 또는 period 중 하나는 필요합니다.")
     check_range(from_, to)
@@ -42,8 +54,9 @@ async def proposed_grouped(
     offset: int = Query(0, ge=0, description="최신순 법안 목록에서 건너뛸 수"),
     limit: int | None = Query(None, ge=1, le=500, description="이만큼만. 날짜 묶음은 그 안에서"),
 ) -> list[DateGroup]:
-    """발의일별 묶음 (최신 날짜 먼저). `count` 는 잘라도 그날 전체 건수다."""
-    start, end = resolve_period(period)
+    """발의일별 묶음 (최신 날짜 먼저). `count` 는 잘라도 그날 전체 건수다. 기간은 bill_anchor 기준.
+    """
+    start, end = resolve_period(period, await bill_anchor(session))
     items = await queries.bills_proposed_between(session, start, end, offset=offset, limit=limit)
     totals = dict(await queries.bill_calendar(session, start, end))
     grouped: dict[date, list[BillItem]] = {}
@@ -57,12 +70,13 @@ async def proposed_grouped(
 
 @router.get("/counts", response_model=BillCounts)
 async def counts(session: SessionDep) -> BillCounts:
-    """오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄."""
-    week_start, _ = resolve_period("week")
-    month_start, _ = resolve_period("month")
+    """오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄. 주 · 달은 bill_anchor 기준.
+    """
     today = today_kst()
-    rows = dict(await queries.bill_calendar(session, min(week_start, month_start), today))
     latest = await queries.latest_bill_date(session, today)
+    week_start, _ = resolve_period("week", latest or today)
+    month_start, _ = resolve_period("month", latest or today)
+    rows = dict(await queries.bill_calendar(session, min(week_start, month_start), today))
     latest_count = rows.get(latest, 0) if latest else 0
     if latest and latest not in rows:  # 이번 달·주보다 이전이면 따로 센다
         latest_count = dict(await queries.bill_calendar(session, latest, latest)).get(latest, 0)

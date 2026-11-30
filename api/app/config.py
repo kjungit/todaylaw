@@ -293,12 +293,17 @@ def normalize_db_url(url: str) -> str:
     - `postgres://` · `postgresql://` · 예전 `postgresql+asyncpg://` → `postgresql+psycopg://`
       (드라이버가 없으면 설치 안 된 psycopg2 를 찾는다)
     - 예전 asyncpg 표기 `ssl=require` → `sslmode=require`
+    - 로컬이 아닌 DB 는 `sslmode=require` 를 붙인다 — 기본값(prefer)은 암호화가 안 되면 그냥
+    평문으로 붙는다
     """
     for prefix in ("postgres://", "postgresql://", "postgresql+asyncpg://"):
         if url.startswith(prefix):
             url = "postgresql+psycopg://" + url[len(prefix) :]
             break
-    return re.sub(r"([?&])ssl=", r"\1sslmode=", url)
+    url = re.sub(r"([?&])ssl=", r"\1sslmode=", url)
+    if not _is_local(url) and "sslmode=" not in url:
+        url += ("&" if "?" in url else "?") + "sslmode=require"
+    return url
 
 
 def _is_local(url: str) -> bool:
