@@ -203,6 +203,28 @@ async def test_bill_counts(client):
     assert 0 <= body["today"] <= body["week"] or body["today"] <= body["month"]
 
 
+async def test_bill_week_and_month_follow_latest_propose_date(client, monkeypatch):
+    """발의분은 다음 날 들어온다.
+
+    월요일 · 1일에도 '이번 주 · 이번 달'이 비지 않게 최근 발의일 기준으로 센다.
+    """
+    from datetime import date
+
+    import app.routers.bills as bills_router
+
+    latest = (await client.get("/api/bills/latest")).json()["date"]
+    # 최근 발의일보다 몇 주 뒤의 월요일 — 오늘 기준이면 이번 주 · 이번 달이 0건이다
+    monkeypatch.setattr(bills_router, "today_kst", lambda: date(2026, 12, 7))
+    counts = (await client.get("/api/bills/counts")).json()
+    assert counts["latest_date"] == latest and counts["today"] == 0
+    assert counts["week"] >= counts["latest_count"] > 0 and counts["month"] >= counts["week"]
+    week = (await client.get("/api/bills/grouped", params={"period": "week"})).json()
+    month = (await client.get("/api/bills/grouped", params={"period": "month"})).json()
+    assert week[0]["date"] == latest and sum(g["count"] for g in week) == counts["week"]
+    assert sum(g["count"] for g in month) == counts["month"]
+    assert len((await client.get("/api/bills", params={"period": "week"})).json()) == counts["week"]
+
+
 async def test_bill_detail_has_proposers(client):
     resp = await client.get("/api/items/bill/PRC_A2B6C0D1E2F3")
     body = resp.json()

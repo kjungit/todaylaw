@@ -25,6 +25,26 @@ def test_configured_secrets_and_url_slots_are_masked():
     assert f"OC={MASK}&target=law" in out and f"bot{MASK}/sendMessage" in out
 
 
+def test_meta_oauth_and_bearer_tokens_are_masked():
+    text = (
+        "GET https://graph.threads.net/v1.0/me?fields=id&access_token=THAAsecret123456 "
+        "https://graph.facebook.com/v23.0/oauth/access_token"
+        "?client_id=1&client_secret=s3cr3tvalue&code=x "
+        "debug_token?input_token=IGAAtok999 Authorization: Bearer sk-proj-abcdef123456"
+    )
+    out = redact(text, SETTINGS)
+    for secret in ("THAAsecret123456", "s3cr3tvalue", "IGAAtok999", "sk-proj-abcdef123456"):
+        assert secret not in out
+    assert "fields=id" in out and "client_id=1" in out  # 비밀이 아닌 값은 그대로
+    assert redact("monkey=banana", SETTINGS) == "monkey=banana"
+
+
+def test_configured_app_secrets_are_masked():
+    settings = Settings(openai_api_key="sk-live-openai-xyz", threads_app_secret="th-app-secret-1")
+    out = redact("key sk-live-openai-xyz and th-app-secret-1", settings)
+    assert "sk-live-openai-xyz" not in out and "th-app-secret-1" not in out
+
+
 def test_http_status_error_message_is_masked():
     request = httpx.Request("GET", "http://www.law.go.kr/DRF/lawSearch.do?OC=lawkey123&page=2")
     response = httpx.Response(500, request=request)

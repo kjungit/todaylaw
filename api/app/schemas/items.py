@@ -308,8 +308,9 @@ class DeptOut(BaseModel):
 
 class BillCounts(BaseModel):
     today: int
-    week: int  # 이번 주 월요일부터
-    month: int  # 이번 달 1일부터
+    # 주 · 달은 오늘이 아니라 latest_date 가 속한 주(월요일부터) · 달 — 월요일 · 1일에도 비지 않게
+    week: int
+    month: int
     # 국회 오픈 API 는 의안정보시스템보다 하루쯤 늦게 반영된다 — '오늘' 대신 쓰는 최근 발의일
     latest_date: date | None = None
     latest_count: int = 0

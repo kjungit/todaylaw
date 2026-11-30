@@ -84,7 +84,11 @@ def test_dev_keeps_defaults():
             "postgresql://u:p@host:5432/postgres?sslmode=require",
             "postgresql+psycopg://u:p@host:5432/postgres?sslmode=require",
         ),
-        ("postgres://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
+        # 원격 DB 는 암호화를 강제한다 · 로컬은 그대로
+        ("postgres://u:p@host/db", "postgresql+psycopg://u:p@host/db?sslmode=require"),
+        ("postgres://u:p@host/db?x=1", "postgresql+psycopg://u:p@host/db?x=1&sslmode=require"),
+        ("postgresql://u:p@localhost:5432/db", "postgresql+psycopg://u:p@localhost:5432/db"),
+        ("postgresql://u:p@host/db?sslmode=verify-full", "postgresql+psycopg://u:p@host/db?sslmode=verify-full"),
         # 예전 asyncpg 표기로 저장된 운영 값도 그대로 쓸 수 있다
         ("postgresql+asyncpg://u:p@h/db?ssl=require", "postgresql+psycopg://u:p@h/db?sslmode=require"),
     ],

@@ -11,12 +11,28 @@ export const BILL_PERIODS: { value: BillPeriod; label: string }[] = [
   { value: "month", label: "이번 달" },
 ];
 
-/** 탭 부제 — 오늘: "10월 4일 발의" / 이번주: "9.28 – 10.4" (월요일부터) / 이번달: "10월" */
-export function periodLabel(period: BillPeriod, today: string): string {
-  const d = new Date(`${today}T00:00:00`);
-  if (period === "today") return `${d.getMonth() + 1}월 ${d.getDate()}일 발의`;
-  if (period === "month") return `${d.getMonth() + 1}월`;
-  const mon = new Date(d);
-  mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return `${mon.getMonth() + 1}.${mon.getDate()} – ${d.getMonth() + 1}.${d.getDate()}`;
+/**
+ * 기간 이름과 날짜 범위. `anchor` 는 가장 최근 발의일(국회 API 가 하루 늦게 내려줘서 오늘 대신 쓴다).
+ * 최근 발의일이 지난주 · 지난달이면 이름도 그렇게 — 월요일에 '이번주 0건' 대신 '지난주 43건'.
+ *   최근: "10월 4일 발의" / 주: "9.28 – 10.2" (월요일부터 최근 발의일까지) / 달: "10월"
+ */
+export function billWindow(period: BillPeriod, anchor: string, today: string): { title: string; range: string } {
+  const a = new Date(`${anchor}T00:00:00`);
+  const t = new Date(`${today}T00:00:00`);
+  if (period === "today") return { title: "최근", range: `${a.getMonth() + 1}월 ${a.getDate()}일 발의` };
+  if (period === "month") {
+    const gap = (t.getFullYear() - a.getFullYear()) * 12 + t.getMonth() - a.getMonth();
+    return { title: gap <= 0 ? "이번달" : gap === 1 ? "지난달" : `${a.getMonth() + 1}월`, range: `${a.getMonth() + 1}월` };
+  }
+  const monday = (d: Date) => {
+    const m = new Date(d);
+    m.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return m;
+  };
+  const mon = monday(a);
+  const weeks = Math.round((monday(t).getTime() - mon.getTime()) / (7 * 86_400_000));
+  return {
+    title: weeks <= 0 ? "이번주" : weeks === 1 ? "지난주" : `${mon.getMonth() + 1}.${mon.getDate()} 주`,
+    range: `${mon.getMonth() + 1}.${mon.getDate()} – ${a.getMonth() + 1}.${a.getDate()}`,
+  };
 }
