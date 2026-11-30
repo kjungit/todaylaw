@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app import clock
 from app.config import DEV_JWT_SECRET, Settings, normalize_db_url
-from app.db import engine_options
+from app.db import engine_options, is_read
 
 PROD_OK = {
     "app_env": "prod",
@@ -82,10 +82,15 @@ def test_dev_keeps_defaults():
     [
         (
             "postgresql://u:p@host:5432/postgres?sslmode=require",
-            "postgresql+asyncpg://u:p@host:5432/postgres?ssl=require",
+            "postgresql+psycopg://u:p@host:5432/postgres?sslmode=require",
         ),
-        ("postgres://u:p@host/db", "postgresql+asyncpg://u:p@host/db"),
-        ("postgresql+asyncpg://u:p@host/db?ssl=require", "postgresql+asyncpg://u:p@host/db?ssl=require"),
+        # 원격 DB 는 암호화를 강제한다 · 로컬은 그대로
+        ("postgres://u:p@host/db", "postgresql+psycopg://u:p@host/db?sslmode=require"),
+        ("postgres://u:p@host/db?x=1", "postgresql+psycopg://u:p@host/db?x=1&sslmode=require"),
+        ("postgresql://u:p@localhost:5432/db", "postgresql+psycopg://u:p@localhost:5432/db"),
+        ("postgresql://u:p@host/db?sslmode=verify-full", "postgresql+psycopg://u:p@host/db?sslmode=verify-full"),
+        # 예전 asyncpg 표기로 저장된 운영 값도 그대로 쓸 수 있다
+        ("postgresql+asyncpg://u:p@h/db?ssl=require", "postgresql+psycopg://u:p@h/db?sslmode=require"),
     ],
 )
 def test_normalize_db_url(raw, expected):
@@ -95,9 +100,19 @@ def test_normalize_db_url(raw, expected):
 def test_transaction_pooler_disables_prepared_statement_cache():
     pooler = _settings(database_url="postgresql://u:p@x.pooler.supabase.com:6543/postgres")
     args = engine_options(pooler)["connect_args"]
-    assert args["statement_cache_size"] == 0
-    assert args["prepared_statement_cache_size"] == 0
-    assert args["prepared_statement_name_func"]() != args["prepared_statement_name_func"]()
+    assert args["prepare_threshold"] is None
 
     session = _settings(database_url="postgresql://u:p@x.pooler.supabase.com:5432/postgres")
-    assert "connect_args" not in engine_options(session)
+    assert "prepare_threshold" not in engine_options(session)["connect_args"]
+
+
+def test_only_public_get_uses_read_session():
+    assert is_read("GET", "/api/items/law/1") and is_read("GET", "/api/popular")
+    for method, path in [
+        ("POST", "/api/items/law/1/reactions"),
+        ("GET", "/api/admin/posts"),
+        ("GET", "/api/auth/me"),
+        ("GET", "/api/reactions/me"),
+        ("GET", "/api/lawsuit"),
+    ]:
+        assert not is_read(method, path), path

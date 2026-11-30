@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import (
     Select,
     Text,
+    and_,
     bindparam,
     case,
     distinct,
@@ -275,29 +276,7 @@ async def law_detail(
     version, law, summary, counts = row
     base = _to_law_item(version, law, summary, counts)
 
-    diff_count = (
-        await session.execute(
-            select(func.count())
-            .select_from(ArticleDiff)
-            .where(
-                ArticleDiff.law_version_id == version.id, ArticleDiff.source != DiffSource.raw
-            )
-        )
-    ).scalar_one()
-    own_rows = (
-        select(ArticleDiff)
-        .where(ArticleDiff.law_version_id == version.id)
-        .order_by(ArticleDiff.ordering)
-    )
-    # 비교표(api)만 자른다. 개정문 원문(raw)은 몇 줄이라 그대로 둔다.
-    api_stmt = own_rows.where(ArticleDiff.source != DiffSource.raw).offset(diff_offset)
-    if diff_limit is not None:
-        api_stmt = api_stmt.limit(diff_limit)
-    raw_stmt = own_rows.where(ArticleDiff.source == DiffSource.raw)
-    diff_rows = [
-        *(await session.execute(api_stmt)).scalars(),
-        *(await session.execute(raw_stmt)).scalars(),
-    ]
+    diff_count, diff_rows = await _diff_rows(session, version.id, diff_offset, diff_limit)
     diff: list[DiffRow] = []
     raw_clauses: list[str] = []
     diff_source: DiffSource | None = None
@@ -350,54 +329,94 @@ async def law_detail(
 LAW_BILLS_LIMIT = 5
 
 
+async def _diff_rows(
+    session: AsyncSession, version_id: int, offset: int, limit: int | None
+) -> tuple[int, list[ArticleDiff]]:
+    """(비교표 전체 행 수, 이번 쪽의 비교표 행 + 개정문 원문) — 조회 한 번.
+
+    비교표(api)만 자른다. 개정문 원문(raw)은 몇 줄이라 그대로 둔다.
+    """
+    is_raw = ArticleDiff.source == DiffSource.raw
+    numbered = (
+        select(
+            ArticleDiff.id,
+            is_raw.label("is_raw"),
+            func.row_number()
+            .over(partition_by=is_raw, order_by=(ArticleDiff.ordering, ArticleDiff.id))
+            .label("pos"),
+            func.count().filter(~is_raw).over().label("total"),
+        )
+        .where(ArticleDiff.law_version_id == version_id)
+        .subquery()
+    )
+    page = numbered.c.pos > offset
+    if limit is not None:
+        page &= numbered.c.pos <= offset + limit
+    rows = (
+        await session.execute(
+            select(ArticleDiff, numbered.c.total)
+            .join(numbered, numbered.c.id == ArticleDiff.id)
+            # 첫 비교표 행은 늘 가져온다 — 범위를 넘긴 쪽이어도 전체 수를 알 수 있게
+            .where(numbered.c.is_raw | page | (numbered.c.pos == 1))
+            .order_by(numbered.c.is_raw, numbered.c.pos)
+        )
+    ).all()
+    if not rows:
+        return 0, []
+    diffs = [diff for diff, _ in rows]
+    if offset and diffs[0].source is not DiffSource.raw:
+        diffs = diffs[1:]  # 전체 수를 알려고 덤으로 가져온 첫 행
+    return rows[0][1], diffs
+
+
 async def _bills_for_law(session: AsyncSession, law: Law) -> tuple[list[BillItem], int]:
     """이 법을 고치려는 발의 법안 — 의안명 정확 일치. 의안은 법률만 고친다."""
     if law.law_type != "법률":
         return [], 0
     names = bill_names_for_law(law.name)
-    total = (
-        await session.execute(select(func.count()).select_from(Bill).where(Bill.name.in_(names)))
-    ).scalar_one()
-    if not total:
+    total = select(func.count()).select_from(Bill).where(Bill.name.in_(names)).scalar_subquery()
+    rows = (
+        await session.execute(
+            _bill_select()
+            .add_columns(total)
+            .where(Bill.name.in_(names))
+            .order_by(Bill.propose_date.desc(), Bill.bill_id.desc())
+            .limit(LAW_BILLS_LIMIT)
+        )
+    ).all()
+    if not rows:
         return [], 0
-    rows = await session.execute(
-        _bill_select()
-        .where(Bill.name.in_(names))
-        .order_by(Bill.propose_date.desc(), Bill.bill_id.desc())
-        .limit(LAW_BILLS_LIMIT)
-    )
-    items = [_to_bill_item(*row) for row in rows]
+    items = [_to_bill_item(bill, summary, counts) for bill, summary, counts, _ in rows]
     await _attach_leads(session, items)
-    return items, total
+    return items, rows[0][3]
 
 
 async def _related_laws(session: AsyncSession, law_id: str) -> RelatedLaws:
     """양방향 관련 법령. 각 법령의 최신 버전 시행일을 함께 준다(\"9월 15일 시행 예정\")."""
     latest = _latest_effective()
-
-    async def fetch(own_col, other_col) -> list[RelatedLaw]:
-        rows = await session.execute(
-            select(Law, LawHierarchy.relation, latest.c.effective_date)
-            .join(LawHierarchy, other_col == Law.law_id)
-            .outerjoin(latest, latest.c.law_id == Law.law_id)
-            .where(own_col == law_id)
-            .order_by(latest.c.effective_date, Law.name)
+    rows = await session.execute(
+        select(Law, LawHierarchy.relation, latest.c.effective_date, LawHierarchy.child_law_id)
+        .join(
+            LawHierarchy,
+            or_(
+                and_(LawHierarchy.child_law_id == law_id, LawHierarchy.parent_law_id == Law.law_id),
+                and_(LawHierarchy.parent_law_id == law_id, LawHierarchy.child_law_id == Law.law_id),
+            ),
         )
-        return [
-            RelatedLaw(
-                law_id=law.law_id,
-                name=law.name,
-                law_type=law.law_type,
-                relation=relation,
-                effective_date=effective,
-            )
-            for law, relation, effective in rows
-        ]
-
-    return RelatedLaws(
-        parents=await fetch(LawHierarchy.child_law_id, LawHierarchy.parent_law_id),
-        children=await fetch(LawHierarchy.parent_law_id, LawHierarchy.child_law_id),
+        .outerjoin(latest, latest.c.law_id == Law.law_id)
+        .order_by(latest.c.effective_date, Law.name)
     )
+    related = RelatedLaws(parents=[], children=[])
+    for law, relation, effective, child_id in rows:
+        entry = RelatedLaw(
+            law_id=law.law_id,
+            name=law.name,
+            law_type=law.law_type,
+            relation=relation,
+            effective_date=effective,
+        )
+        (related.parents if child_id == law_id else related.children).append(entry)
+    return related
 
 
 async def law_calendar(session: AsyncSession, start: date, end: date) -> list[tuple[date, int]]:

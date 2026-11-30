@@ -18,7 +18,7 @@ import { PopularTicker, type TickerItem } from "@/components/PopularTicker";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, formatMonthDay, isIsoDate, todayIso } from "@/lib/format";
 import { SITE_DESCRIPTION, pageMeta, siteGraph } from "@/lib/seo";
-import { periodLabel } from "@/lib/periods";
+import { billWindow } from "@/lib/periods";
 import type { BillCounts, BillItem, CalendarDay, DateGroup, LawDay, PopularOut, Shortcut } from "@/lib/types";
 
 // 데이터가 하루 1~2회만 바뀌므로 캐시 적중률이 매우 높다.
@@ -198,13 +198,19 @@ async function BillTab({ today }: { today: string }) {
           발의 법안 {total - items.length}건 더 보기
         </AccentRow>
       )}
-      <UpcomingRow href="/bills?period=week" title="이번주" sub={`${periodLabel("week", today)} 발의`} count={counts.week} />
-      <UpcomingRow
-        href="/bills?period=month"
-        title="이번달"
-        sub={`${Number(today.slice(5, 7))}월 발의`}
-        count={counts.month}
-      />
+      {(["week", "month"] as const).map((period) => {
+        // 주 · 달은 최근 발의일 기준(API 와 같은 규칙) — 월요일 · 1일에도 비지 않는다
+        const w = billWindow(period, counts.latest_date ?? today, today);
+        return (
+          <UpcomingRow
+            key={period}
+            href={`/bills?period=${period}`}
+            title={w.title}
+            sub={`${w.range} 발의`}
+            count={period === "week" ? counts.week : counts.month}
+          />
+        );
+      })}
       <NavRows />
     </>
   );

@@ -14,7 +14,7 @@ import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
 import { formatDayHeader, formatMonthDay, todayIso } from "@/lib/format";
-import { BILL_PERIODS, periodLabel, type BillPeriod } from "@/lib/periods";
+import { BILL_PERIODS, billWindow, type BillPeriod } from "@/lib/periods";
 import { pageMeta } from "@/lib/seo";
 import type { BillCounts, BillItem, DateGroup } from "@/lib/types";
 
@@ -46,8 +46,6 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
 
 type SearchParams = Promise<{ period?: string; page?: string }>;
 
-// 첫 탭은 '오늘'이 아니라 최근 발의일 — 국회 오픈 API 가 당일분을 다음 날 내려주기 때문이다.
-const TAB_LABEL: Record<BillPeriod, string> = { today: "최근", week: "이번주", month: "이번달" };
 
 /** 발의 법안 (BillsFeed / DeskBills) — 오늘 · 이번주 · 이번달. */
 export default async function BillsPage({
@@ -66,7 +64,7 @@ export default async function BillsPage({
     period === "today"
       ? apiSafe<DateGroup | null>(`/api/bills/latest?${slice}`, null).then((g) => (g ? [g] : []))
       : apiSafe<DateGroup[]>(`/api/bills/grouped?period=${period}&${slice}`, []),
-    period === "today" ? null : apiSafe<BillCounts | null>(`/api/bills/counts`, null),
+    apiSafe<BillCounts | null>(`/api/bills/counts`, null),
   ]);
   const total =
     period === "today"
@@ -75,8 +73,14 @@ export default async function BillsPage({
         ? (counts?.week ?? 0)
         : (counts?.month ?? 0);
   const pageHref = (n: number) => billsHref(period, n);
+  // 주 · 달은 최근 발의일 기준(API 와 같은 규칙) — 월요일엔 '지난주', 1일엔 '지난달'
+  const anchor = counts?.latest_date ?? today;
   const subtitle =
-    period === "today" ? (groups[0] ? `${formatMonthDay(groups[0].date)} 발의` : "최근 발의") : periodLabel(period, today);
+    period === "today"
+      ? groups[0]
+        ? `${formatMonthDay(groups[0].date)} 발의`
+        : "최근 발의"
+      : billWindow(period, anchor, today).range;
 
   return (
     <Columns
@@ -94,7 +98,7 @@ export default async function BillsPage({
           active={period}
           tabs={BILL_PERIODS.map((p) => ({
             key: p.value,
-            label: TAB_LABEL[p.value],
+            label: billWindow(p.value, anchor, today).title,
             href: p.value === "today" ? "/bills" : `/bills?period=${p.value}`,
           }))}
         />

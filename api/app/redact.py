@@ -15,7 +15,14 @@ from app.config import Settings, get_settings
 MASK = "***"
 
 # 키 이름은 서비스마다 대소문자가 다르다 (OC · KEY · key · serviceKey)
-_QUERY_SECRET = re.compile(r"(?i)\b(OC|KEY|serviceKey|api_key|apikey|token)=([^&\s\"'#]+)")
+# 앞이 글자 · 숫자가 아니어야 한다 — access_token 의 token 처럼 '_' 뒤도 잡고, monkey= 같은 말은
+# 안 잡게
+_QUERY_SECRET = re.compile(
+    r"(?i)(?<![a-z0-9])(OC|KEY|serviceKey|api_key|apikey|token|access_token|input_token"
+    r"|client_secret|refresh_token|fb_exchange_token)=([^&\s\"'#]+)"
+)
+# 헤더 · 예외 메시지에 실린 Bearer 토큰
+_BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}")
 _TELEGRAM_TOKEN = re.compile(r"\bbot\d+:[A-Za-z0-9_-]+")
 
 _SECRET_FIELDS = (
@@ -30,6 +37,12 @@ _SECRET_FIELDS = (
     "telegram_webhook_secret",
     "revalidate_secret",
     "jwt_secret",
+    "openai_api_key",
+    "kakao_rest_key",
+    "kakao_client_secret",
+    "google_client_secret",
+    "threads_app_secret",
+    "instagram_app_secret",
 )
 
 
@@ -44,6 +57,7 @@ def redact(text: object, settings: Settings | None = None) -> str:
     for secret in _secrets(settings or get_settings()):
         out = out.replace(secret, MASK)
     out = _QUERY_SECRET.sub(lambda m: f"{m.group(1)}={MASK}", out)
+    out = _BEARER.sub(f"Bearer {MASK}", out)
     return _TELEGRAM_TOKEN.sub(f"bot{MASK}", out)
 
 

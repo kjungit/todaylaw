@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # Supabase 접속 문자열(postgresql://…?sslmode=require)을 그대로 넣어도 된다
     # (normalize_db_url 참고).
     # Cloud Run 은 IPv4 라 Supabase 풀러 주소를 쓴다. 6543(트랜잭션 모드)도 지원(db.engine_options).
-    database_url: str = "postgresql+asyncpg://todaylaw:todaylaw@localhost:5432/todaylaw"
+    database_url: str = "postgresql+psycopg://todaylaw:todaylaw@localhost:5432/todaylaw"
     # 인스턴스당 연결 수. Cloud Run 인스턴스 수 × (pool + overflow) 가 Supabase 한도를 넘지 않게.
     db_pool_size: int = 5
     db_max_overflow: int = 5
@@ -288,17 +288,22 @@ class Settings(BaseSettings):
 
 
 def normalize_db_url(url: str) -> str:
-    """복사한 접속 문자열을 asyncpg 용으로 맞춘다.
+    """복사한 접속 문자열을 psycopg 용으로 맞춘다.
 
-    - `postgres://` · `postgresql://` → `postgresql+asyncpg://`
+    - `postgres://` · `postgresql://` · 예전 `postgresql+asyncpg://` → `postgresql+psycopg://`
       (드라이버가 없으면 설치 안 된 psycopg2 를 찾는다)
-    - `sslmode=require` → `ssl=require` (asyncpg 는 sslmode 를 모른다)
+    - 예전 asyncpg 표기 `ssl=require` → `sslmode=require`
+    - 로컬이 아닌 DB 는 `sslmode=require` 를 붙인다 — 기본값(prefer)은 암호화가 안 되면 그냥
+    평문으로 붙는다
     """
-    for prefix in ("postgres://", "postgresql://"):
+    for prefix in ("postgres://", "postgresql://", "postgresql+asyncpg://"):
         if url.startswith(prefix):
-            url = "postgresql+asyncpg://" + url[len(prefix) :]
+            url = "postgresql+psycopg://" + url[len(prefix) :]
             break
-    return re.sub(r"([?&])sslmode=", r"\1ssl=", url)
+    url = re.sub(r"([?&])ssl=", r"\1sslmode=", url)
+    if not _is_local(url) and "sslmode=" not in url:
+        url += ("&" if "?" in url else "?") + "sslmode=require"
+    return url
 
 
 def _is_local(url: str) -> bool:
