@@ -19,8 +19,8 @@ cd infra/alert-relay
 npx wrangler deploy
 # 비밀값 — 화면에 찍지 않게 파일에서 넣는다
 printf %s gcp | npx wrangler secret put RELAY_USER
-tr -d '\n' < ~/todaylaw-prod/alert-relay-password.txt | npx wrangler secret put RELAY_PASSWORD
-tr -d '\n' < ~/todaylaw-prod/tg-token.txt              | npx wrangler secret put TELEGRAM_BOT_TOKEN
+gcloud secrets versions access latest --secret ALERT_RELAY_PASSWORD | npx wrangler secret put RELAY_PASSWORD
+gcloud secrets versions access latest --secret TELEGRAM_BOT_TOKEN   | npx wrangler secret put TELEGRAM_BOT_TOKEN
 npx wrangler secret put TELEGRAM_CHAT_ID                 # job.env.yaml 의 TELEGRAM_ADMIN_CHAT_ID
 ```
 
@@ -30,7 +30,7 @@ npx wrangler secret put TELEGRAM_CHAT_ID                 # job.env.yaml 의 TELE
 ## 연결 테스트
 
 ```
-curl -u "gcp:$(cat ~/todaylaw-prod/alert-relay-password.txt)" -H 'content-type: application/json' \
+curl -u "gcp:$(gcloud secrets versions access latest --secret ALERT_RELAY_PASSWORD)" -H 'content-type: application/json' \
   -d '{"incident":{"state":"open","policy_name":"연결 테스트","started_at":'"$(date +%s)"'}}' \
   https://todaylaw-alerts.kjundwa.workers.dev
 ```

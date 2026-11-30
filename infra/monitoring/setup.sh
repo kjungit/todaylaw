@@ -2,7 +2,7 @@
 # GCP Cloud Monitoring 알림 구성 — 업타임 체크 2개 + 알림 정책 4개 → 웹훅 채널 → Worker(todaylaw-alerts) → 텔레그램 관리자 DM.
 #   bash infra/monitoring/setup.sh            없는 것만 만든다 (이름으로 판단, 다시 실행해도 안전)
 #   bash infra/monitoring/setup.sh --update   이미 있는 정책·업타임 체크도 JSON 내용으로 덮어쓴다
-# 필요: gcloud 로그인(프로젝트 todaylaw), ~/todaylaw-prod/alert-relay-password.txt (Worker RELAY_PASSWORD 와 같은 값)
+# 필요: gcloud 로그인(프로젝트 todaylaw), Secret Manager ALERT_RELAY_PASSWORD (Worker RELAY_PASSWORD 와 같은 값)
 # 비용: 알림 정책 조건 1개당 월 $0.10 (4개 → $0.40). 업타임 체크·웹훅 채널은 무료 범위.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -10,7 +10,10 @@ PROJECT=todaylaw
 API=https://monitoring.googleapis.com/v3/projects/$PROJECT
 RELAY_URL=https://todaylaw-alerts.kjundwa.workers.dev
 CHANNEL_NAME="todaylaw-alerts → 텔레그램"
-PASSWORD_FILE=~/todaylaw-prod/alert-relay-password.txt
+# 비밀번호는 Secret Manager 에서 잠깐 꺼내 쓰고 지운다
+PASSWORD_FILE=$(mktemp)
+trap 'rm -f "$PASSWORD_FILE"' EXIT
+gcloud secrets versions access latest --secret ALERT_RELAY_PASSWORD > "$PASSWORD_FILE"
 UPDATE=0; [ "${1:-}" = "--update" ] && UPDATE=1
 
 TOKEN=$(gcloud auth print-access-token)
