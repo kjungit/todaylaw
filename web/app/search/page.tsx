@@ -31,7 +31,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
   return { title: q ? `'${q}' 검색` : "검색", robots: { index: false } };
 }
 
-/** 검색 — 법령명 · 약칭 · 쉬운 이름 · 의안명. 띄어쓰기는 무시한다. */
+/** 검색 — 법령명 · 약칭 · 쉬운 이름 · 의안명 · 내용 키워드. 띄어쓰기는 무시한다. */
 export default async function SearchPage({ searchParams }: { searchParams: Params }) {
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 50) ?? "";
@@ -174,7 +174,7 @@ function Intro() {
   return (
     <section className="flex flex-col gap-3 px-4 py-6">
       <p className="text-[14px] leading-[1.65] text-muted">
-        법령 이름, 약칭, 쉬운 이름, 발의 법안 이름으로 찾을 수 있어요. 띄어쓰기는 신경 쓰지 않아도 돼요.
+        법령 이름, 약칭, 쉬운 이름, 발의 법안 이름, 내용 키워드로 찾을 수 있어요. 띄어쓰기는 신경 쓰지 않아도 돼요.
       </p>
       <div className="flex flex-wrap gap-2">
         {EXAMPLES.map((ex) => (
