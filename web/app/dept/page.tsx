@@ -6,18 +6,18 @@ import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
+import { JsonLd } from "@/components/JsonLd";
 import { TONE } from "@/components/ToneCard";
 import { apiSafe } from "@/lib/api";
 import { initials } from "@/lib/avatar";
-import { pageMeta } from "@/lib/seo";
+import { collectionPage, pageMeta } from "@/lib/seo";
 import type { DeptSummary } from "@/lib/types";
 
 export const revalidate = 3600;
-export const metadata = pageMeta({
-  title: "부처별 시행 법령",
-  description: "정부 부처별로 이번 달 시행되는 법령과 시행 예정 법령을 모았습니다. 관심 있는 부처를 골라 바뀌는 법을 확인하세요.",
-  path: "/dept",
-});
+const DESCRIPTION =
+  "정부 부처별로 이번 달 시행되는 법령과 시행 예정 법령을 모았습니다. 관심 있는 부처를 골라 바뀌는 법을 확인하세요.";
+
+export const metadata = pageMeta({ title: "부처별 시행 법령", description: DESCRIPTION, path: "/dept" });
 
 /** 부처 목록 (DeptIndex / DeskDeptIndex) — 이번 달 시행 많은 순. */
 export default async function DeptIndexPage() {
@@ -26,6 +26,16 @@ export default async function DeptIndexPage() {
   return (
     <Columns aside={<UpcomingList />}>
       <PageHeader title="부처별" subtitle="이번 달 시행 많은 순" backHref="/" />
+      {rows.length > 0 && (
+        <JsonLd
+          data={collectionPage({
+            name: "부처별 시행 법령",
+            path: "/dept",
+            description: DESCRIPTION,
+            items: rows.map((d) => ({ name: d.dept_name, path: `/dept/${d.dept_code}` })),
+          })}
+        />
+      )}
       {rows.length === 0 && <p className="px-6 py-16 text-center text-[15px] text-muted">부처 정보가 아직 없어요.</p>}
       {rows.map((d) => {
         const latest = d.next ?? d.recent;
