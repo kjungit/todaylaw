@@ -5,7 +5,7 @@
 <h3 align="center">오늘부터 바뀌는 법을 쉬운 말로</h3>
 
 <p align="center">
-  <a href="https://todaylaw.site">todaylaw.site</a> · <a href="https://t.me/todaylaw_site">텔레그램 채널</a>
+  <a href="https://todaylaw.site">todaylaw.site</a>
 </p>
 
 ---
@@ -49,7 +49,6 @@
 ## 운영 원칙
 
 - 목록은 날짜와 법령 위계로만 정렬합니다. 좋아요 · 싫어요 수로 순서를 바꾸거나 순위를 만들지 않습니다.
-- 텔레그램 채널에서 따로 소개하는 법령은 생활에 영향이 큰 시행 법령을 기준으로 고릅니다.
 - 잘못된 정보를 알려 주시면 원본과 대조해 영업일 3일 안에 고칩니다.
 
 ## 문의
