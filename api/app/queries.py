@@ -635,7 +635,14 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
         proposers=proposers,
         proposal_reason=bill.proposal_reason,
         timeline=timeline,
+        vote=await _bill_vote(session, bill_id),
     )
+
+
+async def _bill_vote(session: AsyncSession, bill_id: str):
+    from app.assembly_queries import bill_vote  # 순환 import 회피 (그쪽이 이 모듈을 쓴다)
+
+    return await bill_vote(session, bill_id)
 
 
 async def _bill_target(session: AsyncSession, bill_name: str) -> TargetLaw | None:

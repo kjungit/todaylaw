@@ -4,11 +4,11 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app import queries
+from app import assembly_queries, queries
 from app.clock import today_kst
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
-from app.schemas.items import BillCounts, BillDetail, BillItem, DateGroup
+from app.schemas.items import BillCounts, BillDetail, BillItem, DateGroup, PassedOut
 
 router = APIRouter(prefix="/api/bills", tags=["bills"])
 
@@ -108,6 +108,16 @@ async def latest_day(
     )
     total = dict(await queries.bill_calendar(session, latest, latest)).get(latest, len(items))
     return DateGroup(date=latest, count=total, items=items)
+
+
+@router.get("/passed", response_model=PassedOut)
+async def passed(
+    session: SessionDep,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=200),
+) -> PassedOut:
+    """본회의를 통과한 법안 — 처리일별 묶음 (최신 먼저), 표결 합계 포함."""
+    return await assembly_queries.passed_bills(session, offset=offset, limit=limit)
 
 
 @router.get("/{bill_id}", response_model=BillDetail)

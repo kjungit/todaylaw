@@ -1,0 +1,72 @@
+{
+ "ncocpgfiaoituanbr": [
+  {
+   "head": [
+    {
+     "list_total_count": 3
+    },
+    {
+     "RESULT": {
+      "CODE": "INFO-000",
+      "MESSAGE": "정상 처리되었습니다."
+     }
+    }
+   ]
+  },
+  {
+   "row": [
+    {
+     "BILL_ID": "PRC_A2B6C0D1E2F3",
+     "PROC_DT": "2026-09-25",
+     "BILL_NO": "2204871",
+     "BILL_NAME": "주택임대차보호법 일부개정법률안(김가상의원 등 11인)",
+     "CURR_COMMITTEE": "법제사법위원회",
+     "CURR_COMMITTEE_ID": "9700479",
+     "PROC_RESULT_CD": "수정가결",
+     "BILL_KIND_CD": "법률안",
+     "AGE": "22",
+     "MEMBER_TCNT": 6,
+     "VOTE_TCNT": 5,
+     "YES_TCNT": 3,
+     "NO_TCNT": 1,
+     "BLANK_TCNT": 1,
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_A2B6C0D1E2F3"
+    },
+    {
+     "BILL_ID": "PRC_ZZ9ZZ9ZZ9ZZ9",
+     "PROC_DT": "2026-09-25",
+     "BILL_NO": "2204999",
+     "BILL_NAME": "의사일정 변경동의의 건(김가상의원 등 3인)",
+     "CURR_COMMITTEE": "법제사법위원회",
+     "CURR_COMMITTEE_ID": "9700479",
+     "PROC_RESULT_CD": "원안가결",
+     "BILL_KIND_CD": "중요동의",
+     "AGE": "22",
+     "MEMBER_TCNT": 6,
+     "VOTE_TCNT": 4,
+     "YES_TCNT": 4,
+     "NO_TCNT": 0,
+     "BLANK_TCNT": 0,
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_ZZ9ZZ9ZZ9ZZ9"
+    },
+    {
+     "BILL_ID": "PRC_C4D8E2F3G5H6",
+     "PROC_DT": "2026-03-12",
+     "BILL_NO": "2203115",
+     "BILL_NAME": "자동차관리법 일부개정법률안(이가상의원 등 10인)",
+     "CURR_COMMITTEE": "법제사법위원회",
+     "CURR_COMMITTEE_ID": "9700479",
+     "PROC_RESULT_CD": "원안가결",
+     "BILL_KIND_CD": "법률안",
+     "AGE": "22",
+     "MEMBER_TCNT": 6,
+     "VOTE_TCNT": 6,
+     "YES_TCNT": 6,
+     "NO_TCNT": 0,
+     "BLANK_TCNT": 0,
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_C4D8E2F3G5H6"
+    }
+   ]
+  }
+ ]
+}

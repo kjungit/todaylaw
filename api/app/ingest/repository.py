@@ -19,14 +19,25 @@ from app.models import (
     Bill,
     BillProposer,
     BillStatusLog,
+    BillVote,
     IngestFailure,
     Law,
     LawHierarchy,
     LawVersion,
+    Member,
+    Petition,
 )
 from app.models.enums import ChangeType, DiffSource, LawRelation
 from app.parsers.amendment import AmendOp, format_article_label, parse_amendment
-from app.parsers.assembly import ParsedBill, ParsedProposer
+from app.parsers.assembly import (
+    ParsedBill,
+    ParsedMemberVote,
+    ParsedPendingPetition,
+    ParsedPetition,
+    ParsedPetitionDetail,
+    ParsedProposer,
+    ParsedVoteTotal,
+)
 from app.parsers.law_list import ParsedLawRow
 from app.parsers.old_and_new import OldAndNewArticle
 from app.redact import redact
@@ -343,6 +354,132 @@ async def upsert_proposers(session: AsyncSession, rows: list[ParsedProposer]) ->
 
 
 # --- 운영 ------------------------------------------------------------------
+
+# --- 본회의 표결 -----------------------------------------------------------------
+
+async def upsert_vote_totals(session: AsyncSession, rows: list[ParsedVoteTotal]) -> None:
+    """합계만 쓴다. 의원별 배열은 건드리지 않는다(따로 받아 set_member_votes 로 채운다)."""
+    for row in rows:
+        values = {
+            "vote_date": row.vote_date,
+            "member_total": row.member_total,
+            "vote_total": row.vote_total,
+            "yes": row.yes,
+            "no": row.no,
+            "abstain": row.abstain,
+        }
+        await session.execute(
+            pg_insert(BillVote)
+            .values(bill_id=row.bill_id, **values)
+            .on_conflict_do_update(index_elements=[BillVote.bill_id], set_=values)
+        )
+    await session.flush()
+
+
+async def member_ids(
+    session: AsyncSession, rows: list[ParsedMemberVote], cache: dict[str, int]
+) -> dict[str, int]:
+    """의원 코드 → members.id. 처음 보는 의원만 한 번에 넣는다.
+
+    `cache` 는 잡 하나 동안 의안끼리 나눠 쓴다 — 의안마다 같은 300명을 다시 찾지 않게.
+    이름·지역구는 처음 본 값을 둔다(의원 코드는 대수 안에서 바뀌지 않는다).
+    """
+    missing = {r.member_code: r for r in rows if r.member_code not in cache}
+    if missing:
+        found = await session.execute(
+            select(Member.member_code, Member.id).where(Member.member_code.in_(list(missing)))
+        )
+        cache.update(found.tuples().all())
+        new = [r for code, r in missing.items() if code not in cache]
+        if new:
+            await session.execute(
+                pg_insert(Member)
+                .values(
+                    [
+                        {
+                            "member_code": r.member_code,
+                            "name": r.name,
+                            "name_hanja": r.name_hanja,
+                            "district": r.district,
+                        }
+                        for r in new
+                    ]
+                )
+                .on_conflict_do_nothing(index_elements=[Member.member_code])
+            )
+            found = await session.execute(
+                select(Member.member_code, Member.id).where(
+                    Member.member_code.in_([r.member_code for r in new])
+                )
+            )
+            cache.update(found.tuples().all())
+    return cache
+
+
+async def set_member_votes(
+    session: AsyncSession,
+    bill_id: str,
+    rows: list[ParsedMemberVote],
+    cache: dict[str, int] | None = None,
+) -> None:
+    """의원별 표결을 한 행의 배열 세 개로 쓴다 — 순서는 이름순(화면 정렬과 같게)."""
+    ids = await member_ids(session, rows, {} if cache is None else cache)
+    ordered = sorted(rows, key=lambda r: (r.name, r.member_code))
+    vote = await session.get(BillVote, bill_id)
+    if vote is None:
+        return
+    vote.member_ids = [ids[r.member_code] for r in ordered]
+    vote.results = [r.result for r in ordered]
+    vote.parties = [r.party or "" for r in ordered]
+    await session.flush()
+
+
+# --- 청원 ----------------------------------------------------------------------
+
+async def upsert_petition(
+    session: AsyncSession, row: ParsedPetition, pending: ParsedPendingPetition | None
+) -> None:
+    """접수목록 + 계류현황. 계류 중이면 처리결과를 아직 모르므로 detail_loaded 를 내린다
+    — 계류현황에서 빠지는 날 상세를 받아 결과를 채운다."""
+    values = {
+        "petition_no": row.petition_no,
+        "name": row.name,
+        "kind": row.kind,
+        "petitioner": row.petitioner,
+        "introducer": row.introducer,
+        "agree_count": row.agree_count,
+        "received_date": row.received_date,
+        "link_url": row.link_url,
+        "pending": pending is not None,
+    }
+    if pending is not None:
+        values |= {
+            "committee": pending.committee,
+            "committee_date": pending.committee_date,
+            "detail_loaded": False,
+        }
+    stmt = pg_insert(Petition).values(
+        petition_id=row.petition_id, **({"detail_loaded": False} | values)
+    )
+    await session.execute(
+        stmt.on_conflict_do_update(index_elements=[Petition.petition_id], set_=values)
+    )
+
+
+async def apply_petition_detail(session: AsyncSession, detail: ParsedPetitionDetail) -> None:
+    petition = await session.get(Petition, detail.petition_id)
+    if petition is None:
+        return
+    petition.committee = detail.committee or petition.committee
+    petition.committee_date = detail.committee_date or petition.committee_date
+    petition.committee_result = detail.committee_result
+    petition.committee_result_date = detail.committee_result_date
+    petition.plenary_result = detail.plenary_result
+    petition.plenary_date = detail.plenary_date
+    petition.gov_transfer_date = detail.gov_transfer_date
+    petition.detail_loaded = True
+    await session.flush()
+
 
 async def record_failure(
     session: AsyncSession,
