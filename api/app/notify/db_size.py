@@ -1,6 +1,6 @@
 """DB 용량 감시 — Supabase 무료 한도(500MB)에 가까워지면 운영 보고에 경고를 남긴다.
 
-비교표(law_article_diffs)가 대부분을 차지하고 1년에 약 120MB씩 는다(실측 추정, README
+비교표(law_article_diffs)가 대부분을 차지하고 1년에 약 120MB씩 는다(실측 추정, DEVELOPMENT.md
 "DB 용량"). 한도를 넘으면 Supabase 가 쓰기를 막으므로 미리 알아야 한다.
 """
 
