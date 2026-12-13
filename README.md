@@ -56,6 +56,16 @@
 
 [contact@todaylaw.site](mailto:contact@todaylaw.site)
 
+## 라이선스
+
+소스 코드는 [MIT 라이선스](LICENSE)로 공개합니다. 저작권 표시를 남기면 자유롭게 쓰고, 고치고, 배포할 수 있습니다.
+
+다만 아래는 MIT 라이선스에 포함되지 않습니다.
+
+- **"오늘의 법" 이름과 로고** (`web/public/images/`) — 코드를 가져다 쓰는 서비스는 다른 이름과 로고를 써 주세요.
+- **폰트** — Pretendard 는 [SIL Open Font License](web/assets/fonts/LICENSE.txt)를 따릅니다.
+- **법령 · 의안 데이터** — 법제처 · 국회사무처가 공개한 공공데이터로, 각 기관의 이용 조건을 따릅니다.
+
 ---
 
 ## 개발자용
