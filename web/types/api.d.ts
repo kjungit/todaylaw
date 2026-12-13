@@ -300,7 +300,7 @@ export interface paths {
         };
         /**
          * Proposed Grouped
-         * @description 발의일별 묶음 (최신 날짜 먼저). `count` 는 잘라도 그날 전체 건수다.
+         * @description 발의일별 묶음 (최신 날짜 먼저). `count` 는 잘라도 그날 전체 건수다. 기간은 bill_anchor 기준.
          */
         get: operations["proposed_grouped_api_bills_grouped_get"];
         put?: never;
@@ -320,7 +320,7 @@ export interface paths {
         };
         /**
          * Counts
-         * @description 오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄.
+         * @description 오늘 · 이번주 · 이번달 발의 건수만 — 홈 '발의' 탭의 바로가기 줄. 주 · 달은 bill_anchor 기준.
          */
         get: operations["counts_api_bills_counts_get"];
         put?: never;
@@ -354,6 +354,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bills/passed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Passed
+         * @description 본회의를 통과한 법안 — 처리일별 묶음 (최신 먼저), 표결 합계 포함.
+         */
+        get: operations["passed_api_bills_passed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bills/{bill_id}": {
         parameters: {
             query?: never;
@@ -363,6 +383,23 @@ export interface paths {
         };
         /** Detail */
         get: operations["detail_api_bills__bill_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/petitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Petitions */
+        get: operations["petitions_api_petitions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -482,7 +519,9 @@ export interface paths {
         };
         /**
          * Search
-         * @description 띄어쓰기는 무시한다. 정확히 일치 → 앞부분 일치 → 포함 순, 같으면 최근 날짜 순.
+         * @description 띄어쓰기는 무시한다.
+         *
+         *     정확히 일치 → 앞부분 일치 → 포함 → 키워드에만 걸림 순, 같으면 최근 날짜 순.
          */
         get: operations["search_api_search_get"];
         put?: never;
@@ -945,6 +984,7 @@ export interface components {
             lead?: components["schemas"]["BillLead"] | null;
             /** Reason Preview */
             reason_preview?: string | null;
+            tally?: components["schemas"]["VoteTally"] | null;
             target?: components["schemas"]["TargetLaw"] | null;
             /**
              * Proposers
@@ -958,6 +998,7 @@ export interface components {
              * @default []
              */
             timeline: components["schemas"]["BillTimelineEntry"][];
+            vote?: components["schemas"]["BillVoteOut"] | null;
         };
         /**
          * BillFact
@@ -1007,6 +1048,7 @@ export interface components {
             lead?: components["schemas"]["BillLead"] | null;
             /** Reason Preview */
             reason_preview?: string | null;
+            tally?: components["schemas"]["VoteTally"] | null;
         };
         /**
          * BillLead
@@ -1035,6 +1077,46 @@ export interface components {
             raw_status?: string | null;
             /** Changed At */
             changed_at?: string | null;
+        };
+        /**
+         * BillVoteOut
+         * @description 의원별 표결은 국회 기록 그대로. 받기 전이면 parties · members 가 비어 있다.
+         */
+        BillVoteOut: {
+            /** Vote Date */
+            vote_date?: string | null;
+            /** Member Total */
+            member_total?: number | null;
+            /**
+             * Yes
+             * @default 0
+             */
+            yes: number;
+            /**
+             * No
+             * @default 0
+             */
+            no: number;
+            /**
+             * Abstain
+             * @default 0
+             */
+            abstain: number;
+            /**
+             * Absent
+             * @default 0
+             */
+            absent: number;
+            /**
+             * Parties
+             * @default []
+             */
+            parties: components["schemas"]["PartyVote"][];
+            /**
+             * Members
+             * @default []
+             */
+            members: components["schemas"]["MemberVote"][];
         };
         /** CalendarDay */
         CalendarDay: {
@@ -1433,6 +1515,17 @@ export interface components {
              */
             is_admin: boolean;
         };
+        /** MemberVote */
+        MemberVote: {
+            /** Name */
+            name: string;
+            /** Party */
+            party?: string | null;
+            /** District */
+            district?: string | null;
+            /** Result */
+            result: string;
+        };
         /**
          * MyReactionOut
          * @description 마이페이지 '내 반응' 목록 — 제목을 붙여 재조회 없이 바로 그린다.
@@ -1490,6 +1583,98 @@ export interface components {
             name: string;
             /** Effective Date */
             effective_date?: string | null;
+        };
+        /**
+         * PartyVote
+         * @description 정당별 표결 — 표결 당시 소속 기준.
+         */
+        PartyVote: {
+            /** Party */
+            party: string;
+            /**
+             * Yes
+             * @default 0
+             */
+            yes: number;
+            /**
+             * No
+             * @default 0
+             */
+            no: number;
+            /**
+             * Abstain
+             * @default 0
+             */
+            abstain: number;
+            /**
+             * Absent
+             * @default 0
+             */
+            absent: number;
+        };
+        /**
+         * PassedOut
+         * @description 통과 법안 — 본회의 처리일별 묶음. `total` 은 대수 전체 통과 건수.
+         */
+        PassedOut: {
+            /** Total */
+            total: number;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["DateGroup"][];
+        };
+        /** PetitionList */
+        PetitionList: {
+            /** Total */
+            total: number;
+            /** Pending */
+            pending: number;
+            /** Done */
+            done: number;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["PetitionOut"][];
+        };
+        /**
+         * PetitionOut
+         * @description 국회 청원. 동의 수는 국민동의청원만 있다.
+         */
+        PetitionOut: {
+            /** Petition Id */
+            petition_id: string;
+            /** Petition No */
+            petition_no?: string | null;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind?: string | null;
+            /** Petitioner */
+            petitioner?: string | null;
+            /** Introducer */
+            introducer?: string | null;
+            /** Agree Count */
+            agree_count?: number | null;
+            /**
+             * Received Date
+             * Format: date
+             */
+            received_date: string;
+            /** Pending */
+            pending: boolean;
+            /** Committee */
+            committee?: string | null;
+            /** Committee Date */
+            committee_date?: string | null;
+            /** Result */
+            result?: string | null;
+            /** Result Date */
+            result_date?: string | null;
+            /** Source Url */
+            source_url?: string | null;
         };
         /** PopularItem */
         PopularItem: {
@@ -1890,6 +2075,36 @@ export interface components {
             target_type: components["schemas"]["ItemType"];
             /** Target Id */
             target_id: string;
+        };
+        /**
+         * VoteTally
+         * @description 본회의 표결 합계. 불참 = 재적 − 투표.
+         */
+        VoteTally: {
+            /** Vote Date */
+            vote_date?: string | null;
+            /** Member Total */
+            member_total?: number | null;
+            /**
+             * Yes
+             * @default 0
+             */
+            yes: number;
+            /**
+             * No
+             * @default 0
+             */
+            no: number;
+            /**
+             * Abstain
+             * @default 0
+             */
+            abstain: number;
+            /**
+             * Absent
+             * @default 0
+             */
+            absent: number;
         };
     };
     responses: never;
@@ -2476,6 +2691,38 @@ export interface operations {
             };
         };
     };
+    passed_api_bills_passed_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     detail_api_bills__bill_id__get: {
         parameters: {
             query?: never;
@@ -2494,6 +2741,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BillDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    petitions_api_petitions_get: {
+        parameters: {
+            query?: {
+                status?: "pending" | "done";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PetitionList"];
                 };
             };
             /** @description Validation Error */

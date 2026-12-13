@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Thread } from "@/components/feed/Post";
 import { PostActions } from "@/components/feed/PostActions";
 import { ConcernsPaper, Paper, TONE, type Tone } from "@/components/ToneCard";
+import { VoteBar } from "@/components/VoteSection";
 import { billStatusView, lawWhen } from "@/lib/format";
 import { billShare, lawPath, lawShare } from "@/lib/share-paths";
 import type { BillItem, LawItem } from "@/lib/types";
@@ -169,6 +170,11 @@ export function BillCard({ item }: { item: BillItem }) {
         <p className="mt-2 truncate text-[14px] text-muted">{fact.official_name}</p>
       )}
       {item.ai?.concerns && <ConcernsPaper className="mt-4" text={item.ai.concerns} />}
+      {item.tally && (
+        <div className="mt-4">
+          <VoteBar tally={item.tally} compact />
+        </div>
+      )}
     </CardShell>
   );
 }

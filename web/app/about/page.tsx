@@ -41,7 +41,7 @@ export default function AboutPage() {
           </div>
           <div className="flex flex-col gap-0.5 px-3.5 py-3">
             <span className="text-[14px] font-bold">열린국회정보 (국회사무처)</span>
-            <span className="text-[13px] text-muted">발의 법안, 발의자, 진행 경과</span>
+            <span className="text-[13px] text-muted">발의 법안, 발의자, 진행 경과, 본회의 표결, 청원</span>
           </div>
         </div>
         <Body>공공데이터는 각 기관의 이용 조건에 따라 출처를 밝혀 사용합니다.</Body>
@@ -76,6 +76,10 @@ export default function AboutPage() {
         <Body>
           목록은 날짜와 법령 위계로만 정렬합니다. 좋아요·싫어요 수로 순서를 바꾸거나 순위를 만들지 않습니다. &lsquo;많이
           보는 법&rsquo;은 누가 봤는지와 무관한 조회수만으로 정합니다. AI 해설은 정당이나 찬반을 평가하지 않습니다.
+        </Body>
+        <Body>
+          본회의 표결은 국회 전자투표 기록 그대로 보여 줍니다. 의원이나 정당에 점수 · 순위 · 평가를 붙이지 않고, AI가 표결을
+          해석하지 않습니다. 정당은 표결 당시 소속입니다.
         </Body>
         <Body>
           텔레그램 채널에서 따로 소개하는 법령은 생활에 영향이 큰 시행 법령을 기준으로 고릅니다. 잘못된 정보는 문의 메일로
