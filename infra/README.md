@@ -14,7 +14,7 @@ Cloud Run(API · 배치 · 웹)이 켜질 때 직접 읽는다. 배포 스크립
 
 1. 도구: `brew install --cask google-cloud-sdk` · `brew install gh jq uv pnpm` · Docker Desktop
 2. 로그인: `gcloud auth login` → `gcloud config set project todaylaw` · `gh auth login`
-3. 저장소: `gh repo clone kjungit/todaylaw` 후 `api/`·`web/` 의존성 설치 (루트 README)
+3. 저장소: `gh repo clone kjungit/todaylaw` 후 `api/`·`web/` 의존성 설치 (DEVELOPMENT.md)
 4. 로컬 개발용 `.env` 는 `.env.example` 를 복사해 채운다 — **운영 값은 넣지 않는다**
 5. 배포: `bash infra/release.sh <버전> <릴리스 PR>`
 
