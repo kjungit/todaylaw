@@ -4,7 +4,8 @@ import { KeywordPromo } from "@/components/aside/Widgets";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { SiteFooter } from "@/components/feed/SiteFooter";
-import { pageMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/JsonLd";
+import { aboutPage, pageMeta } from "@/lib/seo";
 
 export const metadata = pageMeta({
   title: "소개 · 면책",
@@ -19,6 +20,7 @@ export default function AboutPage() {
   return (
     <Columns aside={<KeywordPromo />}>
       <PageHeader title="소개 · 면책" backHref="/" />
+      <JsonLd data={aboutPage()} />
 
       <section className="flex flex-col gap-2.5 border-b border-border px-4 pb-5 pt-6">
         <span className="flex items-center gap-2 text-[22px] font-bold tracking-[-0.02em]">

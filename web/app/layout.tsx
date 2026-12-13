@@ -6,7 +6,7 @@ import { SideRail } from "@/components/feed/SideRail";
 import { HeadScripts } from "@/components/HeadScripts";
 import { THEME_INIT_SCRIPT } from "@/components/ThemeToggle";
 import { FEED_VIEW_INIT_SCRIPT } from "@/lib/feed-view-init";
-import { SITE_DESCRIPTION } from "@/lib/seo";
+import { SITE_DESCRIPTION, verificationMeta } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
 import "./globals.css";
@@ -25,6 +25,7 @@ export const metadata: Metadata = {
   },
   // 트위터(X)는 기본 설정이 없으면 작은 썸네일 카드가 된다. 이미지는 og:image 를 따른다.
   twitter: { card: "summary_large_image" },
+  verification: verificationMeta(),
 };
 
 export const viewport: Viewport = {
@@ -59,6 +60,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {/* 피드 카드/리스트 보기 — 카드는 컬럼이 넓어져서 레이아웃도 먼저 정해 둔다 */}
         <script dangerouslySetInnerHTML={{ __html: FEED_VIEW_INIT_SCRIPT }} />
+        {/* 화면마다 alternates(canonical)를 따로 정해 메타데이터로 두면 덮어써진다 — 모든 화면에 RSS 를 알리려고 직접 둔다 */}
+        <link rel="alternate" type="application/rss+xml" title="오늘의 법" href="/rss.xml" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* 한글 글리프는 unicode-range 로 쪼개져 있어 쓰는 글자 묶음만 받는다 */}
