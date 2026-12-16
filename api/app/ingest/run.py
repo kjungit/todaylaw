@@ -3,6 +3,7 @@
 uv run python -m app.ingest.run --job law_sync
 uv run python -m app.ingest.run --job bill_sync
 uv run python -m app.ingest.run --job bill_refresh      # 주 1회 — 지난 의안 상태 갱신
+uv run python -m app.ingest.run --job assembly_extra    # 처리의안 · 표결 · 청원 (all 에 포함)
 uv run python -m app.ingest.run --job ai_summary
 uv run python -m app.ingest.run --job all
 uv run python -m app.ingest.run --job telegram_digest   # all 에 포함되지 않음 (08:00 별도 실행)
@@ -26,12 +27,15 @@ from app.ingest.factory import make_assembly_client, make_law_client
 from app.ingest.jobs import (
     JobResult,
     ai_summary,
+    bill_processed,
     bill_refresh,
     bill_sync,
     default_bill_since,
     default_law_ranges,
     law_sync,
     live_data_present,
+    petition_sync,
+    vote_sync,
 )
 from app.redact import install_log_redaction
 
@@ -104,7 +108,15 @@ async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="오늘의 법 수집 배치")
     parser.add_argument(
         "--job",
-        choices=["law_sync", "bill_sync", "bill_refresh", "ai_summary", "all", "telegram_digest"],
+        choices=[
+            "law_sync",
+            "bill_sync",
+            "bill_refresh",
+            "assembly_extra",
+            "ai_summary",
+            "all",
+            "telegram_digest",
+        ],
         default="all",
     )
     parser.add_argument(
@@ -130,6 +142,11 @@ async def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--law-budget", type=int, help="AI 요약 법령 최대 건수 (AI_LAW_BUDGET)")
     parser.add_argument("--bill-budget", type=int, help="AI 요약 법안 최대 건수 (AI_BILL_BUDGET)")
+    parser.add_argument(
+        "--vote-budget",
+        type=int,
+        help="의원별 표결을 받을 의안 최대 건수 (기본 300 — 대수 전체를 한 번에 채울 때 크게)",
+    )
     parser.add_argument(
         "--force",
         action="store_true",
@@ -192,7 +209,9 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
             for note in await apply_overrides(session, settings):
                 print(f"  · {note}")
 
-            writes = args.job in ("law_sync", "bill_sync", "bill_refresh", "all")
+            writes = args.job in (
+                "law_sync", "bill_sync", "bill_refresh", "assembly_extra", "all"
+            )
             if writes and settings.data_source == "fixture" and not args.force:
                 if await live_data_present(session):
                     print(
@@ -212,6 +231,20 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                 since = _bill_since(args.since, settings)
                 await _attempt(
                     "bill_sync", bill_sync(session, assembly_client, since), reports, failures
+                )
+
+            # 처리의안(가결·폐기) → 본회의 표결 → 청원. 표결은 의안이 있어야 담기므로 순서대로.
+            if args.job in ("assembly_extra", "all"):
+                assembly_client = assembly_client or make_assembly_client(settings)
+                await _attempt(
+                    "bill_processed", bill_processed(session, assembly_client), reports, failures
+                )
+                budget = {} if args.vote_budget is None else {"member_budget": args.vote_budget}
+                await _attempt(
+                    "vote_sync", vote_sync(session, assembly_client, **budget), reports, failures
+                )
+                await _attempt(
+                    "petition_sync", petition_sync(session, assembly_client), reports, failures
                 )
 
             # 주 1회 — 지난 의안의 가결·폐기 반영. 'all' 에는 넣지 않는다(호출 22회).
@@ -255,7 +288,9 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                     print(f"  · {usage_note}")
 
             # 화면 캐시 무효화 — 데이터를 바꾼 잡이 돈 경우에만. 실패해도 배치는 성공.
-            if args.job in ("law_sync", "bill_sync", "bill_refresh", "ai_summary", "all"):
+            if args.job in (
+                "law_sync", "bill_sync", "bill_refresh", "assembly_extra", "ai_summary", "all"
+            ):
                 from app.notify.db_size import check_db_size
                 from app.notify.revalidate import trigger_revalidate, warm_pages, warm_paths
 

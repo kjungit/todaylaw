@@ -53,6 +53,30 @@ class AssemblyClient(Protocol):
     async def proposers(self, bill_id: str) -> dict[str, Any]:
         ...
 
+    async def processed(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        """처리의안 — 본회의 처리결과(가결·부결·폐기)가 난 의안. 처리일 내림차순."""
+        ...
+
+    async def votes(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        """의안별 본회의 표결 합계(재적·투표·찬성·반대·기권)."""
+        ...
+
+    async def member_votes(self, bill_id: str) -> dict[str, Any]:
+        """의안 하나의 의원별 표결 — 재적 의원 전원(찬성·반대·기권·불참)."""
+        ...
+
+    async def petitions(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        """청원 접수목록 — 국민동의청원은 동의 수(CITZN_AGM_CNT)가 함께 온다."""
+        ...
+
+    async def petitions_pending(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        """청원 계류현황 — 아직 처리되지 않은 청원과 소관 위원회."""
+        ...
+
+    async def petition_detail(self, ptt_id: str) -> dict[str, Any]:
+        """청원 상세 — 위원회 심사결과·본회의 처리·정부 이송."""
+        ...
+
 
 async def close_if_needed(client: object) -> None:
     aclose = getattr(client, "aclose", None)

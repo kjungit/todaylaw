@@ -83,6 +83,30 @@ class FixtureAssemblyClient:
         payload = self._load("assembly_proposers.json")
         return _filter_rows(payload, lambda row: row.get("BILL_ID") == bill_id)
 
+    def _paged(self, name: str, p_index: int) -> dict[str, Any]:
+        payload = self._load(name)
+        return self._empty(payload) if p_index > 1 else payload
+
+    async def processed(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return self._paged("assembly_processed.json", p_index)
+
+    async def votes(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return self._paged("assembly_votes.json", p_index)
+
+    async def member_votes(self, bill_id: str) -> dict[str, Any]:
+        payload = self._load("assembly_member_votes.json")
+        return _filter_rows(payload, lambda row: row.get("BILL_ID") == bill_id)
+
+    async def petitions(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return self._paged("assembly_petitions.json", p_index)
+
+    async def petitions_pending(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return self._paged("assembly_petitions_pending.json", p_index)
+
+    async def petition_detail(self, ptt_id: str) -> dict[str, Any]:
+        payload = self._load("assembly_petition_detail.json")
+        return _filter_rows(payload, lambda row: row.get("PTT_ID") == ptt_id)
+
     @staticmethod
     def _empty(payload: dict[str, Any]) -> dict[str, Any]:
         key = next(iter(payload))

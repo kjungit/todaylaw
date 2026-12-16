@@ -18,6 +18,7 @@ import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { JsonLd } from "@/components/JsonLd";
 import { ViewBeacon } from "@/components/ViewBeacon";
+import { VoteSection } from "@/components/VoteSection";
 import { apiOrNull } from "@/lib/api";
 import { billStatusView, formatDot, formatFull, formatShort } from "@/lib/format";
 import { partyColor } from "@/lib/party";
@@ -64,7 +65,7 @@ const PLENARY: BillStatus[] = ["passed", "rejected", "promulgated"];
 const ENDED: BillStatus[] = ["alternative", "discarded", "withdrawn"];
 const CO_PREVIEW = 3;
 
-/** 법안 상세 (BillFeed / DeskBill) — 대표발의자 히어로 + 스레드(공동발의 → AI 해설 → 제안이유 → 진행 경과). */
+/** 법안 상세 (BillFeed / DeskBill) — 대표발의자 히어로 + 스레드(공동발의 → AI 해설 → 제안이유 → 본회의 표결 → 진행 경과). */
 export default async function BillPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const bill = await getBill(id);
@@ -248,6 +249,12 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
             <p className="text-[14px] text-muted">제안이유가 아직 공개되지 않았어요. 원문을 확인해 주세요.</p>
           )}
         </ThreadSection>
+
+        {bill.vote && (
+          <ThreadSection tone="bill" label="표결" title="본회의 표결" sub={`재적 ${bill.vote.member_total ?? "-"}명`}>
+            <VoteSection vote={bill.vote} />
+          </ThreadSection>
+        )}
 
         <ThreadSection tone="bill" label="경과" title="진행 경과" last>
           <Progress status={fact.status} propose={fact.propose_date} procDate={fact.proc_date ?? null} timeline={bill.timeline ?? []} />

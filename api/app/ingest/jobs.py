@@ -13,6 +13,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,9 +28,11 @@ from app.models import (
     ArticleDiff,
     Bill,
     BillProposer,
+    BillVote,
     Law,
     LawHierarchy,
     LawVersion,
+    Petition,
     SyncRun,
 )
 from app.models.enums import DiffSource, ItemType
@@ -38,8 +41,14 @@ from app.parsers.assembly import (
     AssemblyApiError,
     ParsedBill,
     parse_bill_list,
+    parse_member_votes,
+    parse_pending_petitions,
+    parse_petition_detail,
+    parse_petitions,
     parse_proposers,
     parse_summary,
+    parse_vote_totals,
+    unwrap,
 )
 from app.parsers.effective import ArticleSchedule, effective_on
 from app.parsers.law_article import parse_law_body
@@ -453,6 +462,239 @@ async def _fill_proposers(
             return 0
         raise
     return await repo.upsert_proposers(session, rows)
+
+
+async def _all_rows(fetch, parse, *, page_size: int = 1000, max_pages: int = 20) -> list:
+    """목록 API 를 끝까지 넘긴다. '해당 데이터 없음'(INFO-200)은 빈 쪽이다."""
+    out: list = []
+    for page in range(1, max_pages + 1):
+        try:
+            payload = await fetch(p_index=page, p_size=page_size)
+            raw_rows = len(unwrap(payload).rows)
+        except AssemblyApiError as exc:
+            if not exc.is_no_data:
+                raise
+            break
+        out.extend(parse(payload))
+        if raw_rows < page_size:
+            break
+    return out
+
+
+async def _chunked_scalars(session: AsyncSession, stmt_for, ids: list[str], size: int = 1000):
+    rows: list = []
+    for i in range(0, len(ids), size):
+        rows.extend((await session.execute(stmt_for(ids[i : i + size]))).all())
+    return rows
+
+
+async def bill_processed(session: AsyncSession, client: AssemblyClient) -> JobResult:
+    """처리의안 — 가결 · 부결 · 폐기된 의안의 상태와 처리일을 매일 반영한다.
+
+    `bill_sync` 는 최근 2주 발의분만 다시 보므로 그 전에 발의된 의안이 통과돼도 모른다.
+    처리의안 목록은 대수 전체가 7천 건 남짓이라(1,000건씩 7번 호출) 매일 전부 받고,
+    DB 와 상태 · 처리일이 다른 의안만 고친다. 처음 보는 의안이면 새로 넣는다.
+    """
+    async with run_tracked(session, "bill_processed") as tracker:
+        result = tracker.result
+        rows: list[ParsedBill] = await _all_rows(client.processed, parse_bill_list)
+        result.fetched = len(rows)
+        known = {
+            bill_id: (status, proc_date, raw)
+            for bill_id, status, proc_date, raw in await _chunked_scalars(
+                session,
+                lambda ids: select(
+                    Bill.bill_id, Bill.status, Bill.proc_date, Bill.raw_proc_result
+                ).where(Bill.bill_id.in_(ids)),
+                [r.bill_id for r in rows],
+            )
+        }
+        added = 0
+        for parsed in rows:
+            current = known.get(parsed.bill_id)
+            if current == (parsed.status, parsed.proc_date, parsed.raw_proc_result):
+                continue
+            try:
+                async with session.begin_nested():
+                    await repo.upsert_bill(session, parsed)
+            except Exception as exc:  # noqa: BLE001
+                result.failed += 1
+                log.warning("처리의안 적재 실패 %s: %s", parsed.bill_id, exc)
+                await repo.record_failure(
+                    session,
+                    source="assembly_api",
+                    source_id=parsed.bill_id,
+                    raw_payload=json.dumps(parsed.raw, ensure_ascii=False),
+                    error=exc,
+                )
+                continue
+            result.upserted += 1
+            added += current is None
+        result.notes.append(f"상태 변경 {result.upserted - added} · 새 의안 {added}")
+        await session.commit()
+        return result
+
+
+# 하루에 받는 의원별 표결 의안 수. 대수 전체(약 2천 건)는 일주일쯤에 걸쳐 채워진다.
+VOTE_MEMBER_BUDGET = 300
+# 건별 호출이 연달아 이만큼 실패하면 멈춘다 — API 가 죽었을 때 건마다 재시도 대기(최대 6분)를
+# 쌓지 않게. 남은 건은 다음 배치가 이어 받는다.
+MAX_STRIKES = 3
+
+
+async def _fetch(coro, parse) -> tuple[Any, BaseException | None]:
+    """건별 호출 → (파싱 결과, 오류). '데이터 없음'(INFO-200)은 (None, None) — 장애가 아니다.
+
+    국회 API 는 오류도 HTTP 200 으로 주고 파서(unwrap)에서야 드러나므로 파싱까지 여기서 한다.
+    """
+    try:
+        return parse(await coro), None
+    except AssemblyApiError as exc:
+        return None, (None if exc.is_no_data else exc)
+    except Exception as exc:  # noqa: BLE001 — 한 건 실패로 잡 전체를 죽이지 않는다
+        return None, exc
+
+
+async def vote_sync(
+    session: AsyncSession, client: AssemblyClient, *, member_budget: int = VOTE_MEMBER_BUDGET
+) -> JobResult:
+    """본회의 표결 — 의안별 합계 전부 + 의원별 표결(아직 없는 의안만, 최근 표결부터).
+
+    합계 목록에는 의사일정 변경 동의 · 결산 · 임명동의 같은 안건도 섞여 있다. 이 서비스가
+    가진 의안(bills)의 표결만 담는다 — 처리의안(bill_processed)을 먼저 돌려야 통과 법안이
+    빠지지 않는다.
+    """
+    async with run_tracked(session, "vote_sync") as tracker:
+        result = tracker.result
+        totals = await _all_rows(client.votes, parse_vote_totals)
+        result.fetched = len(totals)
+        ids = [t.bill_id for t in totals]
+        bills = {
+            row[0]
+            for row in await _chunked_scalars(
+                session, lambda chunk: select(Bill.bill_id).where(Bill.bill_id.in_(chunk)), ids
+            )
+        }
+        stored = {
+            row[0]: tuple(row[1:])
+            for row in await _chunked_scalars(
+                session,
+                lambda chunk: select(
+                    BillVote.bill_id,
+                    BillVote.vote_date,
+                    BillVote.member_total,
+                    BillVote.vote_total,
+                    BillVote.yes,
+                    BillVote.no,
+                    BillVote.abstain,
+                ).where(BillVote.bill_id.in_(chunk)),
+                ids,
+            )
+        }
+        changed = [
+            t
+            for t in totals
+            if t.bill_id in bills
+            and stored.get(t.bill_id)
+            != (t.vote_date, t.member_total, t.vote_total, t.yes, t.no, t.abstain)
+        ]
+        await repo.upsert_vote_totals(session, changed)
+        result.upserted = len(changed)
+        await session.commit()
+
+        todo = (
+            await session.execute(
+                select(BillVote.bill_id)
+                .where(BillVote.member_ids.is_(None))
+                .order_by(BillVote.vote_date.desc().nulls_last(), BillVote.bill_id)
+            )
+        ).scalars().all()
+        cache: dict[str, int] = {}
+        filled = strikes = 0
+        for bill_id in todo[:member_budget]:
+            rows, error = await _fetch(client.member_votes(bill_id), parse_member_votes)
+            if error is not None:
+                result.failed += 1
+                strikes += 1
+                log.warning("의원별 표결 실패 %s: %s", bill_id, error)
+                if strikes >= MAX_STRIKES:
+                    result.notes.append(f"의원별 표결 {strikes}회 연속 실패 — 나머지는 다음 배치")
+                    break
+                continue
+            strikes = 0
+            # 데이터 없음 — 전자투표 기록이 없다(이의 없음 가결 등). 다음 배치에서 다시 본다.
+            if not rows:
+                continue
+            async with session.begin_nested():
+                await repo.set_member_votes(session, bill_id, rows, cache)
+            filled += 1
+            if filled % 50 == 0:
+                await session.commit()
+        await session.commit()
+        result.notes.append(
+            f"표결 {len(bills & set(ids))}건(다른 안건 {len(set(ids) - bills)}건 제외) · "
+            f"의원별 +{filled} · 남은 {max(len(todo) - filled, 0)}"
+        )
+        return result
+
+
+# 처리된 청원의 결과를 받는 하루 상한(상세는 청원마다 1회 호출).
+PETITION_DETAIL_BUDGET = 200
+
+
+async def petition_sync(
+    session: AsyncSession,
+    client: AssemblyClient,
+    *,
+    detail_budget: int = PETITION_DETAIL_BUDGET,
+) -> JobResult:
+    """청원 — 접수목록(동의 수 포함) 전부 + 계류현황 → 심사 중 / 처리 완료.
+
+    계류현황에서 빠진 청원은 처리된 것이다. 결과(본회의불부의 · 채택 …)는 상세에서 받는다.
+    동의를 모으는 중인 국민동의청원은 Open API 가 없어 다루지 않는다.
+    """
+    async with run_tracked(session, "petition_sync") as tracker:
+        result = tracker.result
+        petitions = await _all_rows(client.petitions, parse_petitions)
+        pending = {p.petition_id: p for p in await _all_rows(
+            client.petitions_pending, parse_pending_petitions
+        )}
+        result.fetched = len(petitions)
+        for row in petitions:
+            try:
+                async with session.begin_nested():
+                    await repo.upsert_petition(session, row, pending.get(row.petition_id))
+                result.upserted += 1
+            except Exception as exc:  # noqa: BLE001
+                result.failed += 1
+                log.warning("청원 적재 실패 %s: %s", row.petition_id, exc)
+        await session.commit()
+
+        todo = (
+            await session.execute(
+                select(Petition.petition_id)
+                .where(~Petition.pending, ~Petition.detail_loaded)
+                .order_by(Petition.received_date.desc())
+                .limit(detail_budget)
+            )
+        ).scalars().all()
+        details = strikes = 0
+        for petition_id in todo:
+            detail, error = await _fetch(client.petition_detail(petition_id), parse_petition_detail)
+            if error is not None:
+                result.failed += 1
+                strikes += 1
+                result.notes.append(f"청원 상세 실패 {petition_id}: {error}")
+                if strikes >= MAX_STRIKES:
+                    break
+                continue
+            strikes = 0
+            if detail is not None:
+                await repo.apply_petition_detail(session, detail)
+                details += 1
+        await session.commit()
+        result.notes.append(f"심사 중 {len(pending)} · 처리결과 +{details}")
+        return result
 
 
 # --- AI 요약 ---------------------------------------------------------------

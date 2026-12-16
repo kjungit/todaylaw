@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Building2, CalendarDays, FileText, Home, Info, LogIn, Search } from "lucide-react";
+import { Bell, Building2, CalendarDays, FileText, Home, Info, LogIn, Megaphone, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -25,6 +25,7 @@ const NAV = [
   },
   { href: "/dept", label: "부처별", icon: Building2, match: (p: string) => p.startsWith("/dept") },
   { href: "/bills", label: "발의 법안", icon: FileText, match: (p: string) => p.startsWith("/bill") },
+  { href: "/petitions", label: "청원", icon: Megaphone, match: (p: string) => p.startsWith("/petitions") },
   { href: "/keywords", label: "관심 키워드", icon: Bell, match: (p: string) => p.startsWith("/keywords") },
   { href: "/about", label: "소개", icon: Info, match: (p: string) => p.startsWith("/about") },
 ];

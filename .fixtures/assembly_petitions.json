@@ -1,0 +1,57 @@
+{
+ "PTTRCP": [
+  {
+   "head": [
+    {
+     "list_total_count": 3
+    },
+    {
+     "RESULT": {
+      "CODE": "INFO-000",
+      "MESSAGE": "정상 처리되었습니다."
+     }
+    }
+   ]
+  },
+  {
+   "row": [
+    {
+     "CITZN_AGM_CNT": "50,170",
+     "ERACO": "제22대",
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_P1A1A1A1A1A1",
+     "INTD_ASBLM_NM": null,
+     "RCP_DT": "2026-09-20",
+     "PTT_ID": "PRC_P1A1A1A1A1A1",
+     "PTT_NM": "가상 제도 개선에 관한 청원",
+     "PTT_NO": "2200301",
+     "PTTR_NM": "홍가상외 50,170인",
+     "PTT_KIND": "국민동의"
+    },
+    {
+     "CITZN_AGM_CNT": null,
+     "ERACO": "제22대",
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_P2B2B2B2B2B2",
+     "INTD_ASBLM_NM": "김가상의원",
+     "RCP_DT": "2026-09-18",
+     "PTT_ID": "PRC_P2B2B2B2B2B2",
+     "PTT_NM": "가상 시설 설치에 관한 청원",
+     "PTT_NO": "2200300",
+     "PTTR_NM": "서가상",
+     "PTT_KIND": "의원소개"
+    },
+    {
+     "CITZN_AGM_CNT": "62,004",
+     "ERACO": "제22대",
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_P3C3C3C3C3C3",
+     "INTD_ASBLM_NM": null,
+     "RCP_DT": "2026-03-02",
+     "PTT_ID": "PRC_P3C3C3C3C3C3",
+     "PTT_NM": "가상 법률 폐지에 관한 청원",
+     "PTT_NO": "2200120",
+     "PTTR_NM": "오가상외 62,004인",
+     "PTT_KIND": "국민동의"
+    }
+   ]
+  }
+ ]
+}

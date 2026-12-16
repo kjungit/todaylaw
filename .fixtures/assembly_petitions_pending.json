@@ -1,0 +1,47 @@
+{
+ "nvqbafvaajdiqhehi": [
+  {
+   "head": [
+    {
+     "list_total_count": 2
+    },
+    {
+     "RESULT": {
+      "CODE": "INFO-000",
+      "MESSAGE": "정상 처리되었습니다."
+     }
+    }
+   ]
+  },
+  {
+   "row": [
+    {
+     "BILL_NO": "2200301",
+     "BILL_ID": "PRC_P1A1A1A1A1A1",
+     "AGE": "22",
+     "BILL_NAME": "가상 제도 개선에 관한 청원",
+     "PROPOSER": "홍가상외 50,170인",
+     "APPROVER": "국민동의청원",
+     "PROPOSE_DT": "2026-09-20",
+     "CURR_COMMITTEE_ID": "9700479",
+     "CURR_COMMITTEE": "법제사법위원회",
+     "COMMITTEE_DT": "2026-09-22",
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_P1A1A1A1A1A1"
+    },
+    {
+     "BILL_NO": "2200300",
+     "BILL_ID": "PRC_P2B2B2B2B2B2",
+     "AGE": "22",
+     "BILL_NAME": "가상 시설 설치에 관한 청원",
+     "PROPOSER": "서가상",
+     "APPROVER": "김가상의원",
+     "PROPOSE_DT": "2026-09-18",
+     "CURR_COMMITTEE_ID": null,
+     "CURR_COMMITTEE": null,
+     "COMMITTEE_DT": null,
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_P2B2B2B2B2B2"
+    }
+   ]
+  }
+ ]
+}
