@@ -8,7 +8,7 @@ import { SITE_URL } from "@/lib/site";
  */
 export const SITE_VERIFICATION = {
   google: "",
-  naver: "",
+  naver: "14fdf4aee65e04867a516d50876549e690338e75",
   bing: "",
 };
 
