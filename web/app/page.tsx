@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, CalendarX2 } from "lucide-react";
+import { Building2, CalendarDays, CalendarX2, Gavel, Megaphone } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -224,6 +224,12 @@ function NavRows() {
       </AccentRow>
       <AccentRow href="/dept" icon={<Building2 className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
         부처별로 보기
+      </AccentRow>
+      <AccentRow href="/bills?period=passed" icon={<Gavel className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
+        본회의 통과 법안 · 표결 보기
+      </AccentRow>
+      <AccentRow href="/petitions" icon={<Megaphone className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
+        국회 청원 보기
       </AccentRow>
     </>
   );

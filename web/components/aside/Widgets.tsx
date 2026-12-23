@@ -153,3 +153,31 @@ export async function OtherDepts({ exclude }: { exclude?: string }) {
 export function weekRange(today = todayIso()): [string, string] {
   return [addDays(today, -6), today];
 }
+
+const PETITION_STEPS = [
+  ["접수", "국민동의청원은 30일 안에 5만 명이 동의하면, 의원소개청원은 의원 소개로"],
+  ["위원회 심사", "소관 상임위원회가 청원심사소위에서 검토"],
+  ["본회의", "위원회가 부의하기로 하면 본회의에서 의결"],
+  ["정부 이송", "채택된 청원은 정부로 보내 처리 결과를 보고받음"],
+] as const;
+
+/** 청원은 이렇게 처리돼요 — 청원 화면 오른쪽. */
+export function PetitionSteps() {
+  return (
+    <AsideCard title="청원은 이렇게 처리돼요">
+      <ol className="mb-3 flex flex-col gap-3">
+        {PETITION_STEPS.map(([title, sub], i) => (
+          <li key={title} className="flex gap-3">
+            <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-border bg-sunken text-[12px] font-bold">
+              {i + 1}
+            </span>
+            <span className="flex flex-col">
+              <b className="text-[14px] font-bold">{title}</b>
+              <span className="text-[13px] text-muted">{sub}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </AsideCard>
+  );
+}

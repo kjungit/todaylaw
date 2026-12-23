@@ -635,7 +635,14 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
         proposers=proposers,
         proposal_reason=bill.proposal_reason,
         timeline=timeline,
+        vote=await _bill_vote(session, bill_id),
     )
+
+
+async def _bill_vote(session: AsyncSession, bill_id: str):
+    from app.assembly_queries import bill_vote  # 순환 import 회피 (그쪽이 이 모듈을 쓴다)
+
+    return await bill_vote(session, bill_id)
 
 
 async def _bill_target(session: AsyncSession, bill_name: str) -> TargetLaw | None:
@@ -690,12 +697,13 @@ def _contains(q: str, col):
 
 
 def _rank(q: str, *cols):
-    """순위: 0 정확히 일치 · 1 앞부분 일치 · 2 포함."""
+    """순위: 0 정확히 일치 · 1 앞부분 일치 · 2 포함 · 3 이름에는 없고 AI 키워드에만 걸림."""
     term = _escape_like(q)
     return case(
         (or_(*(_squash(c) == q for c in cols)), 0),
         (or_(*(_squash(c).ilike(f"{term}%", escape="\\") for c in cols)), 1),
-        else_=2,
+        (or_(*(_squash(c).ilike(f"%{term}%", escape="\\") for c in cols)), 2),
+        else_=3,
     )
 
 
@@ -703,18 +711,22 @@ TRGM_MIN_LEN = 3  # trigram 인덱스는 세 글자 이상 검색어에만 쓸 �
 
 
 def _match(q: str, id_col, cols, item_type: ItemType):
-    """이름이나 AI 쉬운 이름에 q 가 들어간 항목. AISummary 가 JOIN 된 쿼리에 건다.
+    """이름 · AI 쉬운 이름 · AI 키워드에 q 가 들어간 항목. AISummary 가 JOIN 된 쿼리에 건다.
+
+    키워드(`ai_summaries.keywords`, 쉼표로 이음)는 이름에 그 말이 없는 법도 내용으로 찾게 해 준다
+    — '전세사기' 로 「주택임대차보호법」. 순위는 `_rank` 가 이름에 걸린 것 뒤로 보낸다.
 
     세 글자 이상이면 테이블마다 trigram 인덱스로 id 를 찾아 UNION 한다 — 두 테이블에 걸친 OR 를
     JOIN 뒤에 걸면 인덱스를 못 타고 전체를 읽는다 (5만 건에서 0.35초 → 0.08초).
     더 짧으면 인덱스를 못 쓰고 대부분이 걸리므로, 어차피 전체를 읽는 JOIN 뒤 OR 가 UNION 보다 빠르다
     ('법' 의안 목록 0.25초 → 0.05초).
     """
+    summary_cols = (AISummary.easy_name, AISummary.keywords)
     if len(q) < TRGM_MIN_LEN:
-        return or_(*(_contains(q, c) for c in (*cols, AISummary.easy_name)))
+        return or_(*(_contains(q, c) for c in (*cols, *summary_cols)))
     own = select(id_col).where(or_(*(_contains(q, c) for c in cols)))
     ai = select(AISummary.target_id).where(
-        AISummary.target_type == item_type, _contains(q, AISummary.easy_name)
+        AISummary.target_type == item_type, or_(*(_contains(q, c) for c in summary_cols))
     )
     return id_col.in_(select(union(own, ai).subquery().c[0]))
 

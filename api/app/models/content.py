@@ -50,13 +50,15 @@ class AISummary(Base, TimestampMixin):
     impact: Mapped[str | None] = mapped_column(String(10))
     # 살펴볼 점 (ai.summarizer.SummaryResult.concerns). v6 이전 요약과 우려할 점이 없는 개정은 NULL.
     concerns: Mapped[str | None] = mapped_column(Text)
-    # 내용 키워드(쉼표로 이음) — SNS 해시태그용. 2026-11-24 이전 요약은 NULL (다시 만들지 않는다).
+    # 내용 키워드(쉼표로 이음) — SNS 해시태그 · 검색(queries._match)용.
+    # 2026-11-24 이전 요약은 NULL (다시 만들지 않는다).
     keywords: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         UniqueConstraint("target_type", "target_id", "prompt_version", name="uq_summary"),
         Index("idx_summaries_target", "target_type", "target_id"),
         squash_trgm_index("idx_summaries_easy_name_trgm", "easy_name"),
+        squash_trgm_index("idx_summaries_keywords_trgm", "keywords"),
     )
 
 

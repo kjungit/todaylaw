@@ -213,6 +213,41 @@ class BillLead(BaseModel):
     count: int  # 대표 + 공동 발의자 수
 
 
+class VoteTally(BaseModel):
+    """본회의 표결 합계. 불참 = 재적 − 투표."""
+
+    vote_date: date | None = None
+    member_total: int | None = None
+    yes: int = 0
+    no: int = 0
+    abstain: int = 0
+    absent: int = 0
+
+
+class PartyVote(BaseModel):
+    """정당별 표결 — 표결 당시 소속 기준."""
+
+    party: str
+    yes: int = 0
+    no: int = 0
+    abstain: int = 0
+    absent: int = 0
+
+
+class MemberVote(BaseModel):
+    name: str
+    party: str | None = None
+    district: str | None = None
+    result: str  # yes | no | abstain | absent | unknown
+
+
+class BillVoteOut(VoteTally):
+    """의원별 표결은 국회 기록 그대로. 받기 전이면 parties · members 가 비어 있다."""
+
+    parties: list[PartyVote] = []
+    members: list[MemberVote] = []
+
+
 class BillItem(BaseModel):
     type: ItemType = ItemType.bill
     fact: BillFact
@@ -220,6 +255,7 @@ class BillItem(BaseModel):
     reactions: ReactionCounts = ReactionCounts()
     lead: BillLead | None = None  # 의원 발의만. 정부·위원장 제출은 fact.proposer 로 표시
     reason_preview: str | None = None  # 제안이유 앞부분 (원문 발췌)
+    tally: VoteTally | None = None  # 통과 법안 목록에서만 — 본회의 표결 합계
 
 
 class LawDetail(LawItem):
@@ -250,6 +286,7 @@ class BillDetail(BillItem):
     proposers: list[ProposerOut] = []
     proposal_reason: str | None = None
     timeline: list[BillTimelineEntry] = []
+    vote: BillVoteOut | None = None  # 본회의 표결 (전자투표 기록이 있는 의안만)
 
 
 class DateGroup(BaseModel):
@@ -258,6 +295,39 @@ class DateGroup(BaseModel):
     date: date
     count: int
     items: list[LawItem | BillItem] = []
+
+
+class PassedOut(BaseModel):
+    """통과 법안 — 본회의 처리일별 묶음. `total` 은 대수 전체 통과 건수."""
+
+    total: int
+    groups: list[DateGroup] = []
+
+
+class PetitionOut(BaseModel):
+    """국회 청원. 동의 수는 국민동의청원만 있다."""
+
+    petition_id: str
+    petition_no: str | None = None
+    name: str
+    kind: str | None = None  # 국민동의 | 의원소개
+    petitioner: str | None = None
+    introducer: str | None = None
+    agree_count: int | None = None
+    received_date: date
+    pending: bool
+    committee: str | None = None
+    committee_date: date | None = None
+    result: str | None = None  # 처리 완료면 최종 결과(본회의 결과가 있으면 그것, 없으면 위원회)
+    result_date: date | None = None
+    source_url: str | None = None
+
+
+class PetitionList(BaseModel):
+    total: int
+    pending: int  # 심사 중 전체
+    done: int  # 처리 완료 전체
+    items: list[PetitionOut] = []
 
 
 class CalendarDay(BaseModel):

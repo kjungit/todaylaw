@@ -1,0 +1,45 @@
+{
+ "PTTINFODETAIL": [
+  {
+   "head": [
+    {
+     "list_total_count": 1
+    },
+    {
+     "RESULT": {
+      "CODE": "INFO-000",
+      "MESSAGE": "정상 처리되었습니다."
+     }
+    }
+   ]
+  },
+  {
+   "row": [
+    {
+     "PTT_ID": "PRC_P3C3C3C3C3C3",
+     "PTT_NO": "2200120",
+     "PTT_NM": "가상 법률 폐지에 관한 청원",
+     "PTT_KIND": "국민동의",
+     "PTTR_NM": "오가상외 62,004인",
+     "INTD_ASBLM_NM": null,
+     "CITZN_AGM_CNT": "62,004",
+     "RCP_DT": "2026-03-02",
+     "JRCMIT_NM": "행정안전위원회",
+     "JRCMIT_CMMT_DT": "2026-03-04",
+     "JRCMIT_PRSNT_DT": "2026-05-20",
+     "JRCMIT_PROC_DT": "2026-05-20",
+     "JRCMIT_PROC_RSLT": "본회의불부의",
+     "RGS_PRSNT_DT": null,
+     "RGS_RSLN_DT": null,
+     "RGS_CONF_NM": " ",
+     "RGS_CONF_RSLT": null,
+     "GVRN_TRSF_DT": null,
+     "GVRN_OC_NM": null,
+     "GVRN_RSLT_DT": null,
+     "PROC_NTC_DT": "2026-05-27",
+     "ACHV_RATIO": null
+    }
+   ]
+  }
+ ]
+}

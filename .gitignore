@@ -38,3 +38,6 @@ next-env.d.ts
 
 # cloudflare wrangler (계정 캐시)
 .wrangler/
+
+# 국회 API 실응답 수집본 (api/app/tools/assembly_capture.py) — 실데이터라 올리지 않는다
+.fixtures/capture/

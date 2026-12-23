@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from app.ai.stub import PROMPT_VERSION as STUB_VERSION
 from app.ai.stub import StubSummarizer
@@ -80,3 +81,43 @@ async def test_shorter_name_first_within_same_rank(client):
         "자동차관리법 시행령",
         "자동차관리법 시행규칙",
     ]
+
+
+async def _set_keywords(session, name: str, keywords: str) -> None:
+    """스텁 요약기는 키워드를 만들지 않아, 요약이 있는 법령을 이름으로 골라 직접 심는다."""
+    result = await session.execute(
+        text(
+            "UPDATE ai_summaries SET keywords = :kw WHERE target_type = 'law' "
+            "AND target_id = (SELECT law_id FROM laws WHERE name = :name)"
+        ),
+        {"kw": keywords, "name": name},
+    )
+    assert result.rowcount >= 1
+    await session.flush()
+
+
+async def test_keyword_finds_law_without_the_word_in_its_name(client, session):
+    await _set_keywords(session, "주택임대차보호법", "전세사기,보증금반환")
+    body = await _search(client, "전세사기")
+    assert [x["fact"]["official_name"] for x in body["laws"]] == ["주택임대차보호법"]
+    assert body["law_total"] == 1
+
+
+async def test_short_keyword_query_matches(client, session):
+    """두 글자 검색어는 trigram 인덱스를 못 타는 다른 경로다."""
+    await _set_keywords(session, "주택임대차보호법", "전세사기,깡통")
+    body = await _search(client, "깡통")
+    assert "주택임대차보호법" in [x["fact"]["official_name"] for x in body["laws"]]
+
+
+async def test_keyword_only_match_ranks_after_name_matches(client, session):
+    await _set_keywords(session, "주택임대차보호법", "자동차,보증금반환")
+    body = await _search(client, "자동차")
+    names = [x["fact"]["official_name"] for x in body["laws"]]
+    assert names == [
+        "자동차관리법",
+        "자동차관리법 시행령",
+        "자동차관리법 시행규칙",
+        "주택임대차보호법",
+    ]
+    assert body["law_total"] == 4

@@ -1,3 +1,4 @@
+from app.models.assembly import BillVote, Member, Petition, VoteResult
 from app.models.base import Base
 from app.models.bill import Bill, BillLawLink, BillProposer, BillStatusLog
 from app.models.content import (
@@ -32,6 +33,7 @@ __all__ = [
     "BillProposer",
     "BillStatus",
     "BillStatusLog",
+    "BillVote",
     "ChangeType",
     "DiffSource",
     "IngestFailure",
@@ -40,6 +42,8 @@ __all__ = [
     "LawHierarchy",
     "LawRelation",
     "LawVersion",
+    "Member",
+    "Petition",
     "Reaction",
     "ReactionCount",
     "RevisionType",
@@ -47,5 +51,6 @@ __all__ = [
     "SocialToken",
     "SyncRun",
     "User",
+    "VoteResult",
     "ViewCount",
 ]

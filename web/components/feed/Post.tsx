@@ -7,6 +7,7 @@ import { PostActions } from "@/components/feed/PostActions";
 import { ImpactTag } from "@/components/ImpactTag";
 import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { VoteBar } from "@/components/VoteSection";
 import { initials, shortDept } from "@/lib/avatar";
 import { billStatusView, lawWhen } from "@/lib/format";
 import { billShare, lawPath, lawShare } from "@/lib/share-paths";
@@ -223,10 +224,13 @@ export function BillPost({ item }: { item: BillItem }) {
       href={href}
       title={title}
       body={
-        (item.ai?.one_liner ?? item.reason_preview) && (
+        ((item.ai?.one_liner ?? item.reason_preview) || item.tally) && (
           <span className="flex flex-col gap-1.5">
-            <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
+            {(item.ai?.one_liner ?? item.reason_preview) && (
+              <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
+            )}
             {item.ai?.concerns && <Concerns text={item.ai.concerns} />}
+            {item.tally && <VoteBar tally={item.tally} compact />}
           </span>
         )
       }

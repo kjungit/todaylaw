@@ -142,6 +142,13 @@ class LiveAssemblyClient:
     BILL_SERVICE = "TVBPMBILL11"  # 의안정보 통합 — 의원·위원장·정부 발의 전부
     SUMMARY_SERVICE = "BPMBILLSUMMARY"  # 제안이유 및 주요내용 (BILL_NO 필수)
     PROPOSER_SERVICE = "BILLINFOPPSR"  # 발의자 명단 + 정당 + 대표발의 (BILL_ID)
+    # 2026-12-14 실호출로 확인 (api/app/tools/assembly_capture.py)
+    PROCESSED_SERVICE = "nzpltgfqabtcpsmai"  # 처리의안 — 처리일 내림차순, AGE 필수
+    VOTE_SERVICE = "ncocpgfiaoituanbr"  # 의안별 표결현황 — 합계만
+    MEMBER_VOTE_SERVICE = "nojepdqqaweusdfbi"  # 국회의원 본회의 표결정보 — AGE·BILL_ID 필수
+    PETITION_SERVICE = "PTTRCP"  # 청원 접수목록 — ERACO('제22대')
+    PETITION_PENDING_SERVICE = "nvqbafvaajdiqhehi"  # 청원 계류현황 — AGE
+    PETITION_DETAIL_SERVICE = "PTTINFODETAIL"  # 청원 상세 — PTT_ID
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -176,6 +183,46 @@ class LiveAssemblyClient:
 
     async def proposers(self, bill_id: str) -> dict[str, Any]:
         return await self._get(self.PROPOSER_SERVICE, BILL_ID=bill_id, pSize=1000)
+
+    def _page(self, p_index: int, p_size: int) -> dict[str, Any]:
+        return {"pIndex": p_index, "pSize": min(p_size, 1000)}
+
+    async def processed(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return await self._get(
+            self.PROCESSED_SERVICE, AGE=self.settings.assembly_age, **self._page(p_index, p_size)
+        )
+
+    async def votes(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return await self._get(
+            self.VOTE_SERVICE, AGE=self.settings.assembly_age, **self._page(p_index, p_size)
+        )
+
+    async def member_votes(self, bill_id: str) -> dict[str, Any]:
+        # 재적 300명 안팎 — 한 쪽에 다 받는다.
+        return await self._get(
+            self.MEMBER_VOTE_SERVICE,
+            AGE=self.settings.assembly_age,
+            BILL_ID=bill_id,
+            pIndex=1,
+            pSize=400,
+        )
+
+    async def petitions(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return await self._get(
+            self.PETITION_SERVICE,
+            ERACO=f"제{self.settings.assembly_age}대",
+            **self._page(p_index, p_size),
+        )
+
+    async def petitions_pending(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return await self._get(
+            self.PETITION_PENDING_SERVICE,
+            AGE=self.settings.assembly_age,
+            **self._page(p_index, p_size),
+        )
+
+    async def petition_detail(self, ptt_id: str) -> dict[str, Any]:
+        return await self._get(self.PETITION_DETAIL_SERVICE, PTT_ID=ptt_id)
 
     async def aclose(self) -> None:
         await self._client.aclose()

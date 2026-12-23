@@ -23,7 +23,7 @@ bash infra/monitoring/setup.sh            # 없는 것만 만든다 (이름으�
 bash infra/monitoring/setup.sh --update   # JSON 을 고친 뒤 기존 정책·체크에 반영
 ```
 
-필요: `gcloud` 로그인(프로젝트 todaylaw), `~/todaylaw-prod/alert-relay-password.txt`.
+필요: `gcloud` 로그인(프로젝트 todaylaw), Secret Manager `ALERT_RELAY_PASSWORD`.
 지울 때는 콘솔 → Monitoring → Alerting / Uptime checks.
 
 ## 비용

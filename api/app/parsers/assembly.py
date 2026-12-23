@@ -4,6 +4,7 @@
   · TVBPMBILL11     의안정보 통합 — 목록. 의원·위원장·정부 발의를 모두 담는다.
   · BPMBILLSUMMARY  제안이유 및 주요내용 (BILL_NO 로 1건씩)
   · BILLINFOPPSR    발의자 명단 + 정당 + 대표발의 구분 (BILL_ID 로 1건씩)
+그 밖에 처리의안 · 본회의 표결 · 청원 파서가 아래에 있다 (2026-12-14 실응답 확인).
 
 특이사항 3가지:
   · 함정 3 — 최상위가 배열이다. `[0]` 이 head, `[1]` 이 row. `{data: [...]}` 가 아니다.
@@ -276,3 +277,174 @@ def bill_names_for_law(law_name: str) -> list[str]:
             base = f"{law_name}{sep}{kind}법률안"
             names += [base, f"{base}(대안)"]
     return names
+
+
+# --- 본회의 표결 ---------------------------------------------------------------
+# ncocpgfiaoituanbr(의안별 합계) · nojepdqqaweusdfbi(의원별). 2026-12-14 실응답 확인.
+# 합계에는 '불참'이 없다 — 재적(MEMBER_TCNT) − 투표(VOTE_TCNT) 다.
+
+
+def as_count(value: object) -> int | None:
+    """`"50,170"` · `299` → 정수. 국회 API 는 숫자에 쉼표를 붙여 주기도 한다."""
+    text = clean(value)
+    return as_int(text.replace(",", "")) if text else None
+
+
+@dataclass(slots=True)
+class ParsedVoteTotal:
+    bill_id: str
+    vote_date: date | None
+    member_total: int | None
+    vote_total: int | None
+    yes: int | None
+    no: int | None
+    abstain: int | None
+
+
+def parse_vote_totals(payload: dict[str, Any]) -> list[ParsedVoteTotal]:
+    result: list[ParsedVoteTotal] = []
+    for row in unwrap(payload).rows:
+        bill_id = clean(row.get("BILL_ID"))
+        if not bill_id:
+            continue
+        result.append(
+            ParsedVoteTotal(
+                bill_id=bill_id,
+                vote_date=parse_date(row.get("PROC_DT")),
+                member_total=as_count(row.get("MEMBER_TCNT")),
+                vote_total=as_count(row.get("VOTE_TCNT")),
+                yes=as_count(row.get("YES_TCNT")),
+                no=as_count(row.get("NO_TCNT")),
+                abstain=as_count(row.get("BLANK_TCNT")),
+            )
+        )
+    return result
+
+
+# 의원별 표결(RESULT_VOTE_MOD) → models.assembly.VoteResult 값
+VOTE_CODES: dict[str, int] = {"찬성": 1, "반대": 2, "기권": 3, "불참": 4}
+
+
+@dataclass(slots=True)
+class ParsedMemberVote:
+    bill_id: str
+    member_code: str
+    name: str
+    name_hanja: str | None
+    district: str | None
+    party: str | None
+    result: int  # VoteResult — 모르는 값은 0
+
+
+def parse_member_votes(payload: dict[str, Any]) -> list[ParsedMemberVote]:
+    result: list[ParsedMemberVote] = []
+    for row in unwrap(payload).rows:
+        bill_id = clean(row.get("BILL_ID"))
+        code = clean(row.get("MONA_CD"))
+        name = clean(row.get("HG_NM"))
+        if not bill_id or not code or not name:
+            continue
+        raw = (clean(row.get("RESULT_VOTE_MOD")) or "").replace(" ", "")
+        result.append(
+            ParsedMemberVote(
+                bill_id=bill_id,
+                member_code=code,
+                name=name,
+                name_hanja=clean(row.get("HJ_NM")),
+                district=clean(row.get("ORIG_NM")),
+                party=clean(row.get("POLY_NM")),
+                result=VOTE_CODES.get(raw, 0),
+            )
+        )
+    return result
+
+
+# --- 청원 ----------------------------------------------------------------------
+# PTTRCP(접수목록 · 동의 수) · nvqbafvaajdiqhehi(계류현황) · PTTINFODETAIL(상세).
+# 청원 ID(PTT_ID)는 계류현황의 BILL_ID 와 같은 값이다.
+
+
+@dataclass(slots=True)
+class ParsedPetition:
+    petition_id: str
+    petition_no: str | None
+    name: str
+    kind: str | None
+    petitioner: str | None
+    introducer: str | None
+    agree_count: int | None
+    received_date: date
+    link_url: str | None
+
+
+def parse_petitions(payload: dict[str, Any]) -> list[ParsedPetition]:
+    result: list[ParsedPetition] = []
+    for row in unwrap(payload).rows:
+        petition_id = clean(row.get("PTT_ID"))
+        name = clean(row.get("PTT_NM"))
+        received = parse_date(row.get("RCP_DT"))
+        if not petition_id or not name or received is None:
+            continue
+        result.append(
+            ParsedPetition(
+                petition_id=petition_id,
+                petition_no=clean(row.get("PTT_NO")),
+                name=name,
+                kind=clean(row.get("PTT_KIND")),
+                petitioner=clean(row.get("PTTR_NM")),
+                introducer=clean(row.get("INTD_ASBLM_NM")),
+                agree_count=as_count(row.get("CITZN_AGM_CNT")),
+                received_date=received,
+                link_url=clean(row.get("LINK_URL")),
+            )
+        )
+    return result
+
+
+@dataclass(slots=True)
+class ParsedPendingPetition:
+    petition_id: str
+    committee: str | None
+    committee_date: date | None
+
+
+def parse_pending_petitions(payload: dict[str, Any]) -> list[ParsedPendingPetition]:
+    return [
+        ParsedPendingPetition(
+            petition_id=pid,
+            committee=clean(row.get("CURR_COMMITTEE")),
+            committee_date=parse_date(row.get("COMMITTEE_DT")),
+        )
+        for row in unwrap(payload).rows
+        if (pid := clean(row.get("BILL_ID")))
+    ]
+
+
+@dataclass(slots=True)
+class ParsedPetitionDetail:
+    petition_id: str
+    committee: str | None
+    committee_date: date | None
+    committee_result: str | None
+    committee_result_date: date | None
+    plenary_result: str | None
+    plenary_date: date | None
+    gov_transfer_date: date | None
+
+
+def parse_petition_detail(payload: dict[str, Any]) -> ParsedPetitionDetail | None:
+    for row in unwrap(payload).rows:
+        petition_id = clean(row.get("PTT_ID"))
+        if not petition_id:
+            continue
+        return ParsedPetitionDetail(
+            petition_id=petition_id,
+            committee=clean(row.get("JRCMIT_NM")),
+            committee_date=parse_date(row.get("JRCMIT_CMMT_DT")),
+            committee_result=clean(row.get("JRCMIT_PROC_RSLT")),
+            committee_result_date=parse_date(row.get("JRCMIT_PROC_DT")),
+            plenary_result=clean(row.get("RGS_CONF_RSLT")),
+            plenary_date=parse_date(row.get("RGS_RSLN_DT")),
+            gov_transfer_date=parse_date(row.get("GVRN_TRSF_DT")),
+        )
+    return None
