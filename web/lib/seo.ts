@@ -25,8 +25,8 @@ export const SITE_DESCRIPTION =
 
 const ORG_ID = `${SITE_URL}/#organization`;
 
-/** 사람들이 검색창에 치는 다른 이름 — 붙여쓰기와 도메인. 소개 화면 첫 문장에도 같은 이름을 적어 둔다. */
-const ALTERNATE_NAMES = ["오늘의법", "todaylaw", "todaylaw.site"];
+/** 사람들이 검색창에 치는 다른 이름 — 붙여쓰기 · 도메인 · 로고의 영문(oneullaw). */
+const ALTERNATE_NAMES = ["오늘의법", "todaylaw", "oneullaw", "todaylaw.site"];
 
 /** 화면마다 다른 제목 · 설명 · 대표 주소. `path` 는 검색엔진에 남길 주소(쿼리는 내용이 달라질 때만). */
 export function pageMeta({
