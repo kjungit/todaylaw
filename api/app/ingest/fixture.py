@@ -100,6 +100,9 @@ class FixtureAssemblyClient:
     async def petitions(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
         return self._paged("assembly_petitions.json", p_index)
 
+    async def notices(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return self._paged("assembly_notices.json", p_index)
+
     async def petitions_pending(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
         return self._paged("assembly_petitions_pending.json", p_index)
 

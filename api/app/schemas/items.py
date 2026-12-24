@@ -74,6 +74,8 @@ class BillFact(BaseModel):
     propose_date: date
     committee: str | None = None
     proc_date: date | None = None
+    # 국회 입법예고 의견 마감일 (그날까지 접수). 입법예고를 하지 않았거나 모르면 None.
+    notice_end_date: date | None = None
     status: BillStatus
     # 매핑 실패 시 사후 재매핑이 가능하도록 원본 문자열도 함께 내려준다.
     raw_proc_result: str | None = None
@@ -299,6 +301,13 @@ class DateGroup(BaseModel):
 
 class PassedOut(BaseModel):
     """통과 법안 — 본회의 처리일별 묶음. `total` 은 대수 전체 통과 건수."""
+
+    total: int
+    groups: list[DateGroup] = []
+
+
+class NoticesOut(BaseModel):
+    """의견을 받는 중인 입법예고 — 마감일별 묶음(마감이 가까운 날 먼저). 묶음의 `date` 는 마감일."""
 
     total: int
     groups: list[DateGroup] = []

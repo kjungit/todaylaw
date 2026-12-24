@@ -128,6 +128,13 @@ export function relDay(iso: string, today = todayIso()): string {
   return diff > 0 ? `${diff}일 후` : `${-diff}일 전`;
 }
 
+/** 의견 마감까지 — 오늘 마감 / 내일 마감 / 6일 남음. 마감일 당일까지 받고, 지났으면 null. */
+export function noticeLeft(end: string, today = todayIso()): string | null {
+  const diff = daysBetween(today, end);
+  if (diff < 0) return null;
+  return diff === 0 ? "오늘 마감" : diff === 1 ? "내일 마감" : `${diff}일 남음`;
+}
+
 export function addDays(iso: string, days: number): string {
   const d = parseDate(iso);
   d.setDate(d.getDate() + days);

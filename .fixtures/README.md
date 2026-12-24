@@ -11,6 +11,7 @@ API 키가 없는 동안 수집 파이프라인을 end-to-end로 돌리기 위�
 | `law_service_*.json` | `.docs/03_API명세.md` 2절 + `.docs/04_데이터가공.md` | 구조 확정 / 값은 가공 |
 | `oldandnew_*.json` | `.docs/03_API명세.md` 2-5절 (신구법 비교) — **2026-10 실응답과 구조 대조 완료** (값은 가공) | 구조 확정 |
 | `assembly_*.json` | `.docs/03_API명세.md` 3절 — **2026-10 실응답 모양으로 교체** (값은 가공) | 구조 확정 |
+| `assembly_notices.json` | 2026-12-24 실응답(진행중 입법예고)과 같은 모양 — 발의자 이름은 **가상** | 구조 확정 |
 | `assembly_processed.json` · `assembly_votes.json` · `assembly_member_votes.json` · `assembly_petition*.json` | 2026-12-14 실응답(`api/app/tools/assembly_capture.py`)과 같은 모양 — 의원·청원인 이름은 **가상**(○가상) | 구조 확정 |
 | `assembly_live_sample.json` | 2026-10-02 열린국회정보 **실응답 발췌** (목록 3건 · 제안이유 · 발의자 · 데이터 없음) | 실응답 |
 

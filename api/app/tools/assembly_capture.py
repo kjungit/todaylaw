@@ -29,6 +29,8 @@ SERVICES: list[tuple[str, str, dict[str, Any], str]] = [
     ("vote_by_bill", "ncocpgfiaoituanbr", {"AGE": "22", "pSize": 5}, "의안별 표결현황"),
     ("petition_pending", "nvqbafvaajdiqhehi", {"pSize": 5}, "청원 계류현황"),
     ("petition_list", "PTTRCP", {"ERACO": "제22대", "pSize": 5}, "청원 접수목록"),
+    ("notice_open", "nknalejkafmvgzmpt", {"pSize": 5}, "진행중 입법예고"),
+    ("notice_closed", "nohgwtzsamojdozky", {"AGE": "22", "pSize": 5}, "종료된 입법예고"),
 ]
 
 
@@ -67,6 +69,7 @@ class Capture:
 async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--only", nargs="*", help="이 이름의 서비스만 (예: notice_open)")
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -79,7 +82,11 @@ async def main(argv: list[str] | None = None) -> int:
     try:
         found = {}
         for name, service, params, label in SERVICES:
+            if args.only and name not in args.only:
+                continue
             found[name] = await cap.call(name, service, params, label)
+        if args.only:
+            return 0
 
         # 의원별 표결 — 표결현황 첫 법안으로. 한 법안의 전체 명단(300명 안팎)을 받는다.
         # nwbpacrgavhjryiph 는 이름과 달리 법안 단위 합계만 준다(2026-12-14 확인).

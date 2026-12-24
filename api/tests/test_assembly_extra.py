@@ -7,7 +7,7 @@ from datetime import date
 from sqlalchemy import func, select
 
 from app.ingest.fixture import FixtureAssemblyClient
-from app.ingest.jobs import bill_processed, bill_sync, petition_sync, vote_sync
+from app.ingest.jobs import bill_processed, bill_sync, notice_sync, petition_sync, vote_sync
 from app.models import Bill, BillStatusLog, BillVote, Member, Petition
 from app.models.enums import BillStatus
 from app.parsers.assembly import as_count, parse_member_votes, parse_petitions, parse_vote_totals
@@ -135,6 +135,54 @@ async def test_vote_sync_budget_and_strikes(session, fixtures_dir):
     assert result.notes[-1].endswith("남은 1")
 
 
+async def _ends(session) -> dict[str, date]:
+    rows = await session.execute(
+        select(Bill.bill_id, Bill.notice_end_date).where(Bill.notice_end_date.is_not(None))
+    )
+    return dict(rows.tuples().all())
+
+
+async def test_notice_sync(session, fixtures_dir):
+    client = await _with_bills(session, fixtures_dir)
+    today = date(2026, 9, 28)
+    result = await notice_sync(session, client, today=today)
+    # 목록 3건 중 1건은 이 서비스에 없는 의안
+    assert (result.fetched, result.upserted) == (3, 2)
+    both = {"PRC_G8H2I6J7K9L0": date(2026, 10, 5), "PRC_D5E9F3G4H6I7": date(2026, 9, 30)}
+    assert await _ends(session) == both
+
+    assert (await notice_sync(session, client, today=today)).upserted == 0
+
+    # 의안 수집이 다시 돌아도 마감일은 남는다
+    await bill_sync(session, client)
+    assert await _ends(session) == both
+
+
+async def test_notice_sync_clears_only_withdrawn(session, fixtures_dir):
+    """마감 전에 목록에서 사라지면 지우고, 마감이 지나 빠진 것은 남긴다. 빈 목록은 믿지 않는다."""
+    client = await _with_bills(session, fixtures_dir)
+    await notice_sync(session, client, today=date(2026, 9, 28))
+
+    class Only(_Counting):
+        rows: list = []
+
+        async def notices(self, p_index: int = 1, p_size: int = 1000):
+            payload = await super().notices(p_index, p_size)
+            body = next(iter(payload.values()))
+            if p_index == 1:
+                body[1]["row"] = [r for r in body[1]["row"] if r["BILL_ID"] in self.rows]
+            return payload
+
+    only = Only(fixtures_dir)
+    await notice_sync(session, only, today=date(2026, 9, 28))
+    assert len(await _ends(session)) == 2  # 빈 목록
+
+    only.rows = ["PRC_N0N0N0N0N0N0"]
+    await notice_sync(session, only, today=date(2026, 10, 1))
+    # 9월 30일 마감분은 지났으니 남고, 10월 5일 마감분은 철회로 본다
+    assert await _ends(session) == {"PRC_D5E9F3G4H6I7": date(2026, 9, 30)}
+
+
 async def test_petition_sync(session, fixtures_dir):
     client = _Counting(fixtures_dir)
     result = await petition_sync(session, client)
@@ -169,6 +217,7 @@ from app.main import app  # noqa: E402
 async def api(session, fixtures_dir):
     client = await _with_bills(session, fixtures_dir)
     await bill_processed(session, client)
+    await notice_sync(session, client, today=date(2026, 9, 28))
     await vote_sync(session, client)
     await petition_sync(session, client)
 
@@ -203,6 +252,24 @@ async def test_passed_list(api):
     first = body["groups"][0]["items"][0]
     assert first["fact"]["bill_id"] == "PRC_A2B6C0D1E2F3"
     assert first["tally"]["yes"] == 3
+
+
+async def test_notices_api(api, monkeypatch):
+    monkeypatch.setattr("app.routers.bills.today_kst", lambda: date(2026, 9, 30))
+    body = (await api.get("/api/bills/notices")).json()
+    assert body["total"] == 2
+    # 마감이 가까운 날 먼저, 마감 당일도 포함
+    assert [(g["date"], g["count"]) for g in body["groups"]] == [
+        ("2026-09-30", 1), ("2026-10-05", 1)
+    ]
+    page = (await api.get("/api/bills/notices", params={"offset": 1, "limit": 1})).json()
+    assert page["total"] == 2 and [g["date"] for g in page["groups"]] == ["2026-10-05"]
+
+    monkeypatch.setattr("app.routers.bills.today_kst", lambda: date(2026, 10, 1))
+    assert (await api.get("/api/bills/notices")).json()["total"] == 1
+    # 마감이 지나도 상세에는 마감일이 남는다
+    detail = (await api.get("/api/items/bill/PRC_D5E9F3G4H6I7")).json()
+    assert detail["fact"]["notice_end_date"] == "2026-09-30"
 
 
 async def test_petitions_api(api):
