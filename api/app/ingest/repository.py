@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -263,44 +264,35 @@ async def link_hierarchy(session: AsyncSession) -> int:
 
 # --- 의안 ------------------------------------------------------------------
 
+# 목록에서 다시 읽을 때 덮어쓰는 칸. 제안이유 · 입법예고 · 통과 뒤 경과는 다른 API 에서 오므로 뺀다.
+_BILL_LIST_FIELDS = (
+    "name", "committee", "proc_date", "status", "raw_proc_result", "bill_url",
+    "committee_date", "committee_present_date", "committee_proc_date", "committee_result",
+    "law_submit_date", "law_present_date", "law_proc_date", "law_result",
+    "proposer", "proposer_kind", "raw_extra",
+)
+
+
+def bill_values(parsed: ParsedBill) -> dict[str, Any]:
+    return {name: getattr(parsed, name) for name in _BILL_LIST_FIELDS}
+
+
 async def upsert_bill(session: AsyncSession, parsed: ParsedBill) -> bool:
     """의안 upsert. 상태가 바뀌면 bill_status_log 에 append 한다."""
     existing = await session.get(Bill, parsed.bill_id)
     status_changed = existing is None or existing.status != parsed.status
 
+    values = bill_values(parsed)
     stmt = (
         pg_insert(Bill)
         .values(
             bill_id=parsed.bill_id,
             bill_no=parsed.bill_no,
-            name=parsed.name,
             assembly_term=parsed.assembly_term,
             propose_date=parsed.propose_date,
-            committee=parsed.committee,
-            committee_date=parsed.committee_date,
-            proc_date=parsed.proc_date,
-            status=parsed.status,
-            raw_proc_result=parsed.raw_proc_result,
-            bill_url=parsed.bill_url,
-            proposer=parsed.proposer,
-            proposer_kind=parsed.proposer_kind,
-            raw_extra=parsed.raw_extra,
+            **values,
         )
-        .on_conflict_do_update(
-            index_elements=[Bill.bill_id],
-            set_={
-                "name": parsed.name,
-                "committee": parsed.committee,
-                "committee_date": parsed.committee_date,
-                "proc_date": parsed.proc_date,
-                "status": parsed.status,
-                "raw_proc_result": parsed.raw_proc_result,
-                "bill_url": parsed.bill_url,
-                "proposer": parsed.proposer,
-                "proposer_kind": parsed.proposer_kind,
-                "raw_extra": parsed.raw_extra,
-            },
-        )
+        .on_conflict_do_update(index_elements=[Bill.bill_id], set_=values)
     )
     await session.execute(stmt)
 

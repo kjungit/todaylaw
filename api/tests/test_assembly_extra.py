@@ -1,4 +1,4 @@
-"""처리의안 · 본회의 표결 · 청원 수집."""
+"""심사 경과 · 본회의 표결 · 입법예고 · 청원 수집."""
 
 from __future__ import annotations
 
@@ -7,10 +7,23 @@ from datetime import date
 from sqlalchemy import func, select
 
 from app.ingest.fixture import FixtureAssemblyClient
-from app.ingest.jobs import bill_processed, bill_sync, notice_sync, petition_sync, vote_sync
+from app.ingest.jobs import (
+    bill_refresh,
+    bill_sync,
+    notice_sync,
+    passage_sync,
+    petition_sync,
+    vote_sync,
+)
 from app.models import Bill, BillStatusLog, BillVote, Member, Petition
 from app.models.enums import BillStatus
-from app.parsers.assembly import as_count, parse_member_votes, parse_petitions, parse_vote_totals
+from app.parsers.assembly import (
+    as_count,
+    enacted_name,
+    parse_member_votes,
+    parse_petitions,
+    parse_vote_totals,
+)
 
 
 class _Counting(FixtureAssemblyClient):
@@ -28,6 +41,34 @@ class _Counting(FixtureAssemblyClient):
     async def petition_detail(self, ptt_id: str):
         self.calls.append(f"petition_detail:{ptt_id}")
         return await super().petition_detail(ptt_id)
+
+    async def passage(self, bill_no: str):
+        self.calls.append(f"passage:{bill_no}")
+        if "passage" in self.fail:
+            raise RuntimeError("접속 실패")
+        return await super().passage(bill_no)
+
+
+class _Later(_Counting):
+    """며칠 뒤의 목록 — 주택임대차는 본회의를 통과했고, 정보공개법은 위원회에 상정됐다."""
+
+    CHANGES = {
+        "PRC_A2B6C0D1E2F3": {
+            "PROC_RESULT_CD": "수정가결", "PROC_DT": "2026-09-25",
+            "CMT_PRESENT_DT": "2026-09-23", "CMT_PROC_DT": "2026-09-23",
+            "CMT_PROC_RESULT_CD": "수정가결", "LAW_SUBMIT_DT": "2026-09-23",
+            "LAW_PRESENT_DT": "2026-09-24", "LAW_PROC_DT": "2026-09-24",
+            "LAW_PROC_RESULT_CD": "원안가결",
+        },
+        "PRC_G8H2I6J7K9L0": {"CMT_PRESENT_DT": "2026-09-28"},
+    }
+
+    async def bills(self, p_index: int = 1, p_size: int = 100):
+        payload = await super().bills(p_index, p_size)
+        for block in next(iter(payload.values())):
+            for row in block.get("row", []):
+                row.update(self.CHANGES.get(row["BILL_ID"], {}))
+        return payload
 
 
 async def _with_bills(session, fixtures_dir) -> _Counting:
@@ -63,34 +104,97 @@ def test_parsers(fixtures_dir):
     assert agree["PRC_P2B2B2B2B2B2"] is None  # 의원소개청원은 동의 수가 없다
 
 
-async def test_processed_updates_changed_bills_only(session, fixtures_dir):
+async def _bill(session, bill_id: str) -> Bill:
+    bill = await session.get(Bill, bill_id)
+    await session.refresh(bill)
+    return bill
+
+
+async def test_refresh_updates_changed_bills_only(session, fixtures_dir):
+    """목록 전체를 받되 바뀐 의안만 쓴다. 상태가 바뀐 것만 이력을 남긴다."""
     client = await _with_bills(session, fixtures_dir)
+    assert (await bill_refresh(session, client)).upserted == 0
+    await notice_sync(session, client, today=date(2026, 9, 28))
     logs_before = await session.scalar(select(func.count()).select_from(BillStatusLog))
 
-    result = await bill_processed(session, client)
-    assert result.fetched == 3
-    # 주택임대차(계류 → 수정가결) 1건만 바뀐다. 자동차관리법 · 최저임금법은 이미 같은 상태.
-    bill = await session.get(Bill, "PRC_A2B6C0D1E2F3")
-    await session.refresh(bill)
-    assert bill.status == BillStatus.passed
-    assert bill.proc_date == date(2026, 9, 25)
+    result = await bill_refresh(session, _Later(fixtures_dir))
+    assert (result.fetched, result.upserted) == (6, 2)
+    assert result.notes[-1] == "상태 변경 1 · 단계만 변경 1 · 새 의안 0"
+
+    passed = await _bill(session, "PRC_A2B6C0D1E2F3")
+    assert passed.status == BillStatus.passed
+    assert passed.proc_date == date(2026, 9, 25)
+    assert (passed.committee_result, passed.law_result) == ("수정가결", "원안가결")
+    assert passed.law_proc_date == date(2026, 9, 24)
+
+    moved = await _bill(session, "PRC_G8H2I6J7K9L0")
+    assert moved.status == BillStatus.in_committee
+    assert moved.committee_present_date == date(2026, 9, 28)
+    # 다른 API 에서 온 값은 건드리지 않는다
+    assert moved.notice_end_date == date(2026, 10, 5)
+    assert moved.proposal_reason
+
     logs_after = await session.scalar(select(func.count()).select_from(BillStatusLog))
     assert logs_after == logs_before + 1
-
-    again = await bill_processed(session, client)
-    assert again.upserted == 0  # 바뀐 게 없으면 쓰지 않는다
+    assert (await bill_refresh(session, _Later(fixtures_dir))).upserted == 0
 
 
-async def test_processed_inserts_unknown_bill(session, fixtures_dir):
-    """2주보다 전에 발의돼 아직 없는 의안이 처리되면 새로 넣는다."""
-    result = await bill_processed(session, _Counting(fixtures_dir))
-    assert result.upserted == 3
-    assert result.notes[-1] == "상태 변경 0 · 새 의안 3"
+async def test_refresh_inserts_unknown_bill(session, fixtures_dir):
+    result = await bill_refresh(session, _Counting(fixtures_dir))
+    assert result.upserted == 6
+    assert result.notes[-1] == "상태 변경 0 · 단계만 변경 0 · 새 의안 6"
+
+
+async def test_passage_sync(session, fixtures_dir):
+    client = _Later(fixtures_dir)
+    await bill_refresh(session, client)
+    result = await passage_sync(session, client)
+    # 통과한 의안만, 최근 처리분부터
+    assert client.calls == ["passage:2204871", "passage:2203115"]
+    assert (result.fetched, result.upserted, result.failed) == (2, 2, 0)
+    assert result.notes[-1] == "공포 +1 · 재표결 부결 +1 · 공포 기록 없음 0"
+
+    law = await _bill(session, "PRC_C4D8E2F3G5H6")
+    assert law.gov_transfer_date == date(2025, 12, 26)
+    assert (law.promulgation_date, law.promulgation_no) == (date(2026, 1, 14), "20702")
+    assert law.revote_date is None
+
+    # 목록은 계속 '수정가결'이라고 하지만 다시 표결해 부결됐다. ALLBILL 의 의안 ID 는 달라도 된다.
+    vetoed = await _bill(session, "PRC_A2B6C0D1E2F3")
+    assert (vetoed.revote_date, vetoed.revote_result) == (date(2026, 10, 20), "부결")
+    assert vetoed.raw_proc_result == "수정가결"
+
+    # 끝난 의안은 다시 부르지 않고, 목록 갱신이 지우지도 않는다
+    client.calls.clear()
+    assert (await bill_refresh(session, client)).upserted == 0
+    await passage_sync(session, client)
+    assert client.calls == []
+
+
+async def test_passage_sync_stops_when_api_is_down(session, fixtures_dir):
+    await bill_refresh(session, _Later(fixtures_dir))
+    for i in range(6):
+        session.add(
+            Bill(
+                bill_id=f"PRC_DOWN{i}", bill_no=f"99{i}", name="가상법안",
+                propose_date=date(2026, 9, 1), proc_date=date(2026, 9, 2), status=BillStatus.passed,
+            )
+        )
+    await session.flush()
+    broken = _Later(fixtures_dir, fail={"passage"})
+    result = await passage_sync(session, broken)
+    assert len(broken.calls) == result.failed == 4  # 첫 묶음에서 멈춘다
+    assert "연속 실패" in result.notes[0]
+
+
+def test_enacted_name():
+    assert enacted_name("간호법안(대안)") == "간호법"
+    assert enacted_name("푸드테크산업 육성에 관한 법률안(대안)") == "푸드테크산업 육성에 관한 법률"
+    assert enacted_name("자동차관리법 일부개정법률안(대안)") == "자동차관리법"
 
 
 async def test_vote_sync_totals_and_members(session, fixtures_dir):
     client = await _with_bills(session, fixtures_dir)
-    await bill_processed(session, client)
     result = await vote_sync(session, client)
 
     # 의사일정 변경동의(PRC_ZZ9…)는 이 서비스의 의안이 아니라 담지 않는다
@@ -120,7 +224,6 @@ async def test_vote_sync_totals_and_members(session, fixtures_dir):
 
 async def test_vote_sync_budget_and_strikes(session, fixtures_dir):
     client = await _with_bills(session, fixtures_dir)
-    await bill_processed(session, client)
     await vote_sync(session, client, member_budget=1)
     filled = await session.scalar(
         select(func.count()).select_from(BillVote).where(BillVote.member_ids.is_not(None))
@@ -215,8 +318,9 @@ from app.main import app  # noqa: E402
 
 @pytest_asyncio.fixture
 async def api(session, fixtures_dir):
-    client = await _with_bills(session, fixtures_dir)
-    await bill_processed(session, client)
+    await _with_bills(session, fixtures_dir)
+    client = _Later(fixtures_dir)
+    await bill_refresh(session, client)
     await notice_sync(session, client, today=date(2026, 9, 28))
     await vote_sync(session, client)
     await petition_sync(session, client)
@@ -248,10 +352,33 @@ async def test_passed_list(api):
     body = (await api.get("/api/bills/passed")).json()
     assert body["total"] == 2
     days = [g["date"] for g in body["groups"]]
-    assert days == ["2026-09-25", "2026-03-12"]  # 처리일 최신순
+    assert days == ["2026-09-25", "2025-12-10"]  # 처리일 최신순
     first = body["groups"][0]["items"][0]
     assert first["fact"]["bill_id"] == "PRC_A2B6C0D1E2F3"
     assert first["tally"]["yes"] == 3
+
+
+async def test_bill_progress_and_revote(api, session, fixtures_dir):
+    from app.ingest.fixture import FixtureLawClient
+    from app.ingest.jobs import law_sync, month_range
+
+    await law_sync(session, FixtureLawClient(fixtures_dir), [month_range(2026, 9)])
+    await passage_sync(session, _Later(fixtures_dir))
+
+    law = (await api.get("/api/items/bill/PRC_C4D8E2F3G5H6")).json()
+    p = law["progress"]
+    assert (p["committee_date"], p["law_submit_date"]) == ("2025-11-06", "2025-11-21")
+    assert (p["promulgation_date"], p["promulgation_no"]) == ("2026-01-14", "20702")
+    assert (p["law_id"], p["effective_date"]) == ("901766", "2026-09-21")
+    assert p["law_url"].endswith("/(20702,20260114)")
+
+    # 다시 표결해 부결된 법안은 통과 목록에서 빠지고 '부결'로 나온다
+    vetoed = (await api.get("/api/items/bill/PRC_A2B6C0D1E2F3")).json()
+    assert vetoed["fact"]["status"] == "rejected"
+    assert vetoed["fact"]["raw_proc_result"] == "수정가결"
+    assert vetoed["progress"]["revote_date"] == "2026-10-20"
+    assert vetoed["progress"]["law_url"] is None
+    assert (await api.get("/api/bills/passed")).json()["total"] == 1
 
 
 async def test_notices_api(api, monkeypatch):

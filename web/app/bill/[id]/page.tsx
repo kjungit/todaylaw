@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { BillSteps } from "@/components/aside/Widgets";
+import { BillProgress } from "@/components/BillProgress";
 import { InitialAvatar } from "@/components/feed/Avatar";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
@@ -21,13 +22,13 @@ import { JsonLd } from "@/components/JsonLd";
 import { ViewBeacon } from "@/components/ViewBeacon";
 import { VoteSection } from "@/components/VoteSection";
 import { apiOrNull } from "@/lib/api";
-import { billStatusView, formatDot, formatFull, formatMonthDay, formatShort, noticeLeft } from "@/lib/format";
+import { billStatusView, formatDot, formatFull } from "@/lib/format";
 import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
 import { billShare } from "@/lib/share-paths";
 import { breadcrumb } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
-import type { BillDetail, BillStatus, BillTimelineEntry, TargetLaw } from "@/lib/types";
+import type { BillDetail, TargetLaw } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
@@ -60,10 +61,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   };
 }
 
-const COMMITTEE: BillStatus[] = ["in_committee", "in_legislation"];
-const PLENARY: BillStatus[] = ["passed", "rejected", "promulgated"];
-// 본회의까지 가지 않고 끝나는 상태. '대안반영폐기'는 실패가 아니라 다른 법안에 흡수된 것이다.
-const ENDED: BillStatus[] = ["alternative", "discarded", "withdrawn"];
 const CO_PREVIEW = 3;
 
 /** 법안 상세 (BillFeed / DeskBill) — 대표발의자 히어로 + 스레드(공동발의 → AI 해설 → 제안이유 → 본회의 표결 → 진행 경과). */
@@ -253,16 +250,13 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
         </ThreadSection>
 
         {bill.vote && (
-          <ThreadSection tone="bill" label="표결" title="본회의 표결" sub={`재적 ${bill.vote.member_total ?? "-"}명`}>
+          <ThreadSection tone="bill" label="표결" title={bill.progress.revote_date ? "본회의 첫 표결" : "본회의 표결"} sub={`재적 ${bill.vote.member_total ?? "-"}명`}>
             <VoteSection vote={bill.vote} />
           </ThreadSection>
         )}
 
         <ThreadSection tone="bill" label="경과" title="진행 경과" last>
-          <Progress status={fact.status} propose={fact.propose_date} procDate={fact.proc_date ?? null} timeline={bill.timeline ?? []} />
-          {fact.notice_end_date && !noticeLeft(fact.notice_end_date) && (
-            <p className="tnum text-[13px] text-muted">국회 입법예고 의견 접수 · {formatMonthDay(fact.notice_end_date)} 마감</p>
-          )}
+          <BillProgress bill={bill} />
         </ThreadSection>
       </div>
 
@@ -314,51 +308,5 @@ function TargetCard({ target }: { target: TargetLaw }) {
     <a href={`https://www.law.go.kr/법령/${encodeURIComponent(target.name)}`} target="_blank" rel="noreferrer" className={cls}>
       {body}
     </a>
-  );
-}
-
-/** 3단 진행 막대 — 발의 → 위원회 심사 → 본회의. 상태 이력(bill_status_log)에서 날짜를 찾는다. */
-function Progress({
-  status,
-  propose,
-  procDate,
-  timeline,
-}: {
-  status: BillStatus;
-  propose: string;
-  procDate: string | null;
-  timeline: BillTimelineEntry[];
-}) {
-  const dateOf = (statuses: BillStatus[]) =>
-    timeline.find((e) => statuses.includes(e.status) && e.changed_at)?.changed_at ?? null;
-  const atPlenary = PLENARY.includes(status);
-  const atCommittee = atPlenary || COMMITTEE.includes(status) || !!dateOf(COMMITTEE);
-  const steps = [
-    { label: "발의", date: propose, on: true },
-    { label: "위원회 심사", date: dateOf(COMMITTEE), on: atCommittee },
-    {
-      label: atPlenary ? `본회의 · ${billStatusView(status).label}` : "본회의",
-      date: dateOf(PLENARY) ?? (atPlenary ? procDate : null),
-      on: atPlenary,
-    },
-  ];
-  return (
-    <>
-      <div className="flex gap-1">
-        {steps.map((s) => (
-          <div key={s.label} className="flex flex-1 flex-col gap-1.5">
-            <span className={cn("h-1 rounded-full", s.on ? "bg-proposed" : "bg-border")} />
-            <span className={cn("text-[13px]", s.on ? "font-bold" : "text-muted")}>{s.label}</span>
-            {s.date && <span className="tnum text-[12px] text-muted">{formatShort(s.date)}</span>}
-          </div>
-        ))}
-      </div>
-      {ENDED.includes(status) && (
-        <p className="text-[13px] text-muted">
-          {billStatusView(status).label}
-          {procDate && ` · ${formatDot(procDate)}`}
-        </p>
-      )}
-    </>
   );
 }

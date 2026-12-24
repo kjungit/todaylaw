@@ -1013,11 +1013,7 @@ export interface components {
             proposers: components["schemas"]["ProposerOut"][];
             /** Proposal Reason */
             proposal_reason?: string | null;
-            /**
-             * Timeline
-             * @default []
-             */
-            timeline: components["schemas"]["BillTimelineEntry"][];
+            progress: components["schemas"]["BillProgress"];
             vote?: components["schemas"]["BillVoteOut"] | null;
         };
         /**
@@ -1085,21 +1081,48 @@ export interface components {
             count: number;
         };
         /**
+         * BillProgress
+         * @description 심사 경과 — 국회 원본 날짜와 결과 문자열. 본회의 처리일 · 결과는 `fact` 에 있다.
+         */
+        BillProgress: {
+            /** Committee Date */
+            committee_date?: string | null;
+            /** Committee Present Date */
+            committee_present_date?: string | null;
+            /** Committee Proc Date */
+            committee_proc_date?: string | null;
+            /** Committee Result */
+            committee_result?: string | null;
+            /** Law Submit Date */
+            law_submit_date?: string | null;
+            /** Law Present Date */
+            law_present_date?: string | null;
+            /** Law Proc Date */
+            law_proc_date?: string | null;
+            /** Law Result */
+            law_result?: string | null;
+            /** Revote Date */
+            revote_date?: string | null;
+            /** Revote Result */
+            revote_result?: string | null;
+            /** Gov Transfer Date */
+            gov_transfer_date?: string | null;
+            /** Promulgation Date */
+            promulgation_date?: string | null;
+            /** Promulgation No */
+            promulgation_no?: string | null;
+            /** Law Id */
+            law_id?: string | null;
+            /** Law Url */
+            law_url?: string | null;
+            /** Effective Date */
+            effective_date?: string | null;
+        };
+        /**
          * BillStatus
          * @enum {string}
          */
         BillStatus: "received" | "in_committee" | "in_legislation" | "passed" | "rejected" | "alternative" | "discarded" | "withdrawn" | "promulgated" | "unknown";
-        /**
-         * BillTimelineEntry
-         * @description 진행 경과 한 줄 — 상태가 바뀔 때마다 append 된 기록.
-         */
-        BillTimelineEntry: {
-            status: components["schemas"]["BillStatus"];
-            /** Raw Status */
-            raw_status?: string | null;
-            /** Changed At */
-            changed_at?: string | null;
-        };
         /**
          * BillVoteOut
          * @description 의원별 표결은 국회 기록 그대로. 받기 전이면 parties · members 가 비어 있다.

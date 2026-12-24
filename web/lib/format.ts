@@ -24,12 +24,6 @@ export function formatDot(iso: string): string {
   return iso.replaceAll("-", ".");
 }
 
-/** `2026-09-21` → `9.21` (카드 한 줄 등 좁은 자리) */
-export function formatShort(iso: string): string {
-  const d = parseDate(iso);
-  return `${d.getMonth() + 1}.${d.getDate()}`;
-}
-
 /** `2026-09-21` → `9월 21일` */
 export function formatMonthDay(iso: string): string {
   const d = parseDate(iso);
