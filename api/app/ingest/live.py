@@ -143,13 +143,13 @@ class LiveAssemblyClient:
     SUMMARY_SERVICE = "BPMBILLSUMMARY"  # 제안이유 및 주요내용 (BILL_NO 필수)
     PROPOSER_SERVICE = "BILLINFOPPSR"  # 발의자 명단 + 정당 + 대표발의 (BILL_ID)
     # 2026-12-14 실호출로 확인 (api/app/tools/assembly_capture.py)
-    PROCESSED_SERVICE = "nzpltgfqabtcpsmai"  # 처리의안 — 처리일 내림차순, AGE 필수
     VOTE_SERVICE = "ncocpgfiaoituanbr"  # 의안별 표결현황 — 합계만
     MEMBER_VOTE_SERVICE = "nojepdqqaweusdfbi"  # 국회의원 본회의 표결정보 — AGE·BILL_ID 필수
     PETITION_SERVICE = "PTTRCP"  # 청원 접수목록 — ERACO('제22대')
     PETITION_PENDING_SERVICE = "nvqbafvaajdiqhehi"  # 청원 계류현황 — AGE
     PETITION_DETAIL_SERVICE = "PTTINFODETAIL"  # 청원 상세 — PTT_ID
     NOTICE_SERVICE = "nknalejkafmvgzmpt"  # 진행중 입법예고 — 2026-12-24 실호출 확인(272건)
+    PASSAGE_SERVICE = "ALLBILL"  # 의안정보 통합 — BILL_NO 필수, 목록 조회는 안 된다
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -188,10 +188,8 @@ class LiveAssemblyClient:
     def _page(self, p_index: int, p_size: int) -> dict[str, Any]:
         return {"pIndex": p_index, "pSize": min(p_size, 1000)}
 
-    async def processed(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
-        return await self._get(
-            self.PROCESSED_SERVICE, AGE=self.settings.assembly_age, **self._page(p_index, p_size)
-        )
+    async def passage(self, bill_no: str) -> dict[str, Any]:
+        return await self._get(self.PASSAGE_SERVICE, BILL_NO=bill_no)
 
     async def votes(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
         return await self._get(

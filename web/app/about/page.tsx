@@ -28,7 +28,8 @@ export default function AboutPage() {
           오늘의 법
         </span>
         <p className="text-[15px] leading-[1.65]">
-          오늘부터 바뀌는 법을 쉬운 말로 알려드려요. 매일 아침 시행되는 법령과 새로 발의된 법안을 정리합니다.
+          오늘의 법(오늘의법, todaylaw)은 오늘부터 바뀌는 법을 쉬운 말로 알려드리는 서비스예요. 매일 아침 시행되는 법령과
+          새로 발의된 법안을 정리합니다.
         </p>
         <span className="text-[13px] text-muted">매일 오전 6시경 업데이트</span>
       </section>

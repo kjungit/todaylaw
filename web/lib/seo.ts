@@ -25,6 +25,9 @@ export const SITE_DESCRIPTION =
 
 const ORG_ID = `${SITE_URL}/#organization`;
 
+/** 사람들이 검색창에 치는 다른 이름 — 붙여쓰기 · 도메인 · 로고의 영문(oneullaw). */
+const ALTERNATE_NAMES = ["오늘의법", "todaylaw", "oneullaw", "todaylaw.site"];
+
 /** 화면마다 다른 제목 · 설명 · 대표 주소. `path` 는 검색엔진에 남길 주소(쿼리는 내용이 달라질 때만). */
 export function pageMeta({
   title,
@@ -69,6 +72,7 @@ export function siteGraph(): Record<string, unknown> {
         "@type": "Organization",
         "@id": org,
         name: "오늘의 법",
+        alternateName: ALTERNATE_NAMES,
         url: `${SITE_URL}/`,
         logo: `${SITE_URL}/images/logo-light.png`,
       },
@@ -76,6 +80,7 @@ export function siteGraph(): Record<string, unknown> {
         "@type": "WebSite",
         "@id": `${SITE_URL}/#website`,
         name: "오늘의 법",
+        alternateName: ALTERNATE_NAMES,
         url: `${SITE_URL}/`,
         description: SITE_DESCRIPTION,
         inLanguage: "ko-KR",

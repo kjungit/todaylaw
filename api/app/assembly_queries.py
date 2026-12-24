@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Bill, BillVote, Member, Petition
 from app.models.enums import BillStatus
+from app.parsers.assembly import REVOTE_FAILED
 from app.queries import _attach_leads, _bill_select, _to_bill_item
 from app.schemas.items import (
     BillItem,
@@ -113,8 +114,12 @@ async def _bills_by_day(
 async def passed_bills(
     session: AsyncSession, *, offset: int = 0, limit: int | None = None
 ) -> PassedOut:
-    """본회의를 통과한 법안 — 처리일 최신순, 날짜별로 묶는다."""
-    where = (Bill.status.in_(PASSED), Bill.proc_date.is_not(None))
+    """본회의를 통과한 법안 — 처리일 최신순. 다시 표결해 부결된 법안은 뺀다."""
+    where = (
+        Bill.status.in_(PASSED),
+        Bill.proc_date.is_not(None),
+        Bill.revote_result.is_distinct_from(REVOTE_FAILED),
+    )
     total, groups = await _bills_by_day(
         session, Bill.proc_date, where, newest=True, offset=offset, limit=limit
     )

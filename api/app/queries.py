@@ -31,15 +31,14 @@ from app.models import (
     ArticleDiff,
     Bill,
     BillProposer,
-    BillStatusLog,
     Law,
     LawHierarchy,
     LawVersion,
     ReactionCount,
 )
-from app.models.enums import DiffSource, ItemType
+from app.models.enums import BillStatus, DiffSource, ItemType
 from app.parsers.amendment import is_boilerplate
-from app.parsers.assembly import bill_names_for_law, bill_target
+from app.parsers.assembly import REVOTE_FAILED, bill_names_for_law, bill_target, enacted_name
 from app.parsers.law_list import build_public_law_url
 from app.schemas.items import (
     AIBrief,
@@ -48,7 +47,7 @@ from app.schemas.items import (
     BillFact,
     BillItem,
     BillLead,
-    BillTimelineEntry,
+    BillProgress,
     ChangeInfo,
     ChangePreview,
     DeptLaw,
@@ -526,6 +525,11 @@ def _bill_select() -> Select:
     )
 
 
+def _bill_status(bill: Bill) -> BillStatus:
+    """목록 API 는 첫 표결 결과만 준다 — 다시 표결해 부결된 법안을 '통과'로 보여 주지 않는다."""
+    return BillStatus.rejected if bill.revote_result == REVOTE_FAILED else bill.status
+
+
 def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
     return BillItem(
         fact=BillFact(
@@ -537,7 +541,7 @@ def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
             committee=bill.committee,
             proc_date=bill.proc_date,
             notice_end_date=bill.notice_end_date,
-            status=bill.status,
+            status=_bill_status(bill),
             raw_proc_result=bill.raw_proc_result,
             source_url=bill.bill_url,
             proposer=bill.proposer,
@@ -620,24 +624,43 @@ async def bill_detail(session: AsyncSession, bill_id: str) -> BillDetail | None:
         ProposerOut(member_name=p.member_name, party=p.party, is_primary=p.is_primary)
         for p in proposer_rows.scalars()
     ]
-    log_rows = await session.execute(
-        select(BillStatusLog)
-        .where(BillStatusLog.bill_id == bill_id)
-        .order_by(BillStatusLog.detected_at, BillStatusLog.id)
-    )
-    timeline = [
-        BillTimelineEntry(status=e.status, raw_status=e.raw_status, changed_at=e.changed_at)
-        for e in log_rows.scalars()
-    ]
     return BillDetail(
         **base.model_dump(exclude={"ai"}),
         ai=_ai_fields(summary),
         target=await _bill_target(session, bill.name),
         proposers=proposers,
         proposal_reason=bill.proposal_reason,
-        timeline=timeline,
+        progress=await _bill_progress(session, bill),
         vote=await _bill_vote(session, bill_id),
     )
+
+
+_NAME_NOISE = re.compile(r"[\s·ㆍ・‧]")  # 가운뎃점은 국회 '·' · 법제처 'ㆍ' 로 다르게 온다
+
+
+async def _bill_progress(session: AsyncSession, bill: Bill) -> BillProgress:
+    out = BillProgress.model_validate(bill)
+    if not (bill.promulgation_date and bill.promulgation_no):
+        return out
+    enacted = bill.promulgated_law or enacted_name(bill.name)
+    out.law_url = build_public_law_url(enacted, bill.promulgation_no, bill.promulgation_date)
+    # 공포번호 하나에 여러 법령이 딸려 온다(부칙의 타법개정) — 이름까지 같아야 이 법안의 법이다.
+    # 조문마다 시행일이 다르면 같은 공포로 버전이 여럿이다. 가장 이른 시행일을 보여 준다.
+    rows = await session.execute(
+        select(Law.law_id, Law.name, LawVersion.effective_date)
+        .join(LawVersion, LawVersion.law_id == Law.law_id)
+        .where(
+            LawVersion.promulgation_no == bill.promulgation_no,
+            LawVersion.promulgation_date == bill.promulgation_date,
+        )
+        .order_by(LawVersion.effective_date)
+    )
+    name = _NAME_NOISE.sub("", enacted)
+    for law_id, law_name, effective_date in rows:
+        if _NAME_NOISE.sub("", law_name) == name:
+            out.law_id, out.effective_date = law_id, effective_date
+            break
+    return out
 
 
 async def _bill_vote(session: AsyncSession, bill_id: str):
