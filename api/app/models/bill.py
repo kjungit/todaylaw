@@ -36,6 +36,8 @@ class Bill(Base, TimestampMixin):
     committee: Mapped[str | None] = mapped_column(String(200))
     committee_date: Mapped[date | None] = mapped_column(Date)
     proc_date: Mapped[date | None] = mapped_column(Date)
+    # 국회 입법예고 의견 마감일(그날까지 접수). 진행중 목록에서 본 의안만 값이 있다.
+    notice_end_date: Mapped[date | None] = mapped_column(Date)
     status: Mapped[BillStatus] = mapped_column(
         Enum(BillStatus, name="bill_status", values_callable=lambda e: [m.value for m in e]),
         nullable=False,
@@ -61,6 +63,11 @@ class Bill(Base, TimestampMixin):
         Index("idx_bills_propose_date", text("propose_date DESC")),
         Index("idx_bills_status", "status"),
         Index("idx_bills_committee", "committee"),
+        Index(
+            "idx_bills_notice_end",
+            "notice_end_date",
+            postgresql_where=text("notice_end_date IS NOT NULL"),
+        ),
         squash_trgm_index("idx_bills_name_trgm", "name"),
     )
 

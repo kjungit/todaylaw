@@ -374,6 +374,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bills/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notices
+         * @description 국회가 의견을 받는 중인 입법예고 — 마감일별 묶음 (가까운 마감 먼저).
+         */
+        get: operations["notices_api_bills_notices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bills/{bill_id}": {
         parameters: {
             query?: never;
@@ -1022,6 +1042,8 @@ export interface components {
             committee?: string | null;
             /** Proc Date */
             proc_date?: string | null;
+            /** Notice End Date */
+            notice_end_date?: string | null;
             status: components["schemas"]["BillStatus"];
             /** Raw Proc Result */
             raw_proc_result?: string | null;
@@ -1544,6 +1566,19 @@ export interface components {
              * Format: date-time
              */
             reacted_at: string;
+        };
+        /**
+         * NoticesOut
+         * @description 의견을 받는 중인 입법예고 — 마감일별 묶음(마감이 가까운 날 먼저). 묶음의 `date` 는 마감일.
+         */
+        NoticesOut: {
+            /** Total */
+            total: number;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["DateGroup"][];
         };
         /** OverviewOut */
         OverviewOut: {
@@ -2710,6 +2745,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PassedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notices_api_bills_notices_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesOut"];
                 };
             };
             /** @description Validation Error */

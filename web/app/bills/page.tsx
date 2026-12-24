@@ -13,15 +13,15 @@ import { FeedSkeleton } from "@/components/feed/Skeletons";
 import { SiteFooter } from "@/components/feed/SiteFooter";
 import { TabBar } from "@/components/feed/TabBar";
 import { apiSafe } from "@/lib/api";
-import { formatDayHeader, formatMonthDay, todayIso } from "@/lib/format";
+import { formatDayHeader, formatMonthDay, noticeLeft, todayIso } from "@/lib/format";
 import { BILL_PERIODS, billWindow, type BillPeriod } from "@/lib/periods";
 import { pageMeta } from "@/lib/seo";
-import type { BillCounts, BillItem, DateGroup, PassedOut } from "@/lib/types";
+import type { BillCounts, BillItem, DateGroup, NoticesOut, PassedOut } from "@/lib/types";
 
 export const revalidate = 3600;
 
-/** 발의 기간 탭 + 본회의 통과 탭. */
-type BillTab = BillPeriod | "passed";
+/** 발의 기간 탭 + 입법예고(의견 접수 중) · 본회의 통과 탭. */
+type BillTab = BillPeriod | "notice" | "passed";
 
 /** 기간 · 쪽마다 내용이 달라 주소를 그대로 대표 주소로 쓴다. */
 function billsHref(period: BillTab, n: number): string {
@@ -33,7 +33,7 @@ function billsHref(period: BillTab, n: number): string {
 }
 
 const periodOf = (raw?: string): BillTab =>
-  raw === "passed" || BILL_PERIODS.some((p) => p.value === raw) ? (raw as BillTab) : "today";
+  raw === "passed" || raw === "notice" || BILL_PERIODS.some((p) => p.value === raw) ? (raw as BillTab) : "today";
 
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
   const params = await searchParams;
@@ -44,6 +44,14 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
       title: `본회의 통과 법안${page > 1 ? ` ${page}쪽` : ""}`,
       description:
         "국회 본회의를 통과한 법안을 처리일 순으로 정리했습니다. 찬성 · 반대 · 기권 · 불참 표결 결과와 정당별 · 의원별 표결을 국회 공개 기록 그대로 확인하세요.",
+      path: billsHref(period, page),
+    });
+  }
+  if (period === "notice") {
+    return pageMeta({
+      title: `의견 받는 중인 입법예고${page > 1 ? ` ${page}쪽` : ""}`,
+      description:
+        "국회가 지금 국민 의견을 받고 있는 법안을 마감이 가까운 순으로 정리했습니다. 쉬운 요약을 읽고 국회 입법예고 사이트에서 바로 의견을 낼 수 있습니다.",
       path: billsHref(period, page),
     });
   }
@@ -58,7 +66,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
 type SearchParams = Promise<{ period?: string; page?: string }>;
 
 
-/** 발의 법안 (BillsFeed / DeskBills) — 오늘 · 이번주 · 이번달. */
+/** 발의 법안 (BillsFeed / DeskBills) — 오늘 · 이번주 · 이번달 · 입법예고 · 통과. */
 export default async function BillsPage({
   searchParams,
 }: {
@@ -71,19 +79,23 @@ export default async function BillsPage({
   const today = todayIso();
 
   // PAGE_SIZE 건씩 받는다 — 한 달이면 700건이 넘는다. 전체 건수는 따로(counts) 받는다.
-  const [groups, counts, passed] = await Promise.all([
-    period === "passed"
+  // 입법예고 · 통과는 발의일이 아니라 마감일 · 처리일로 묶여 온다.
+  const listed = period === "passed" ? "passed" : period === "notice" ? "notices" : null;
+  const [groups, counts, list] = await Promise.all([
+    listed
       ? Promise.resolve([] as DateGroup[])
       : period === "today"
         ? apiSafe<DateGroup | null>(`/api/bills/latest?${slice}`, null).then((g) => (g ? [g] : []))
         : apiSafe<DateGroup[]>(`/api/bills/grouped?period=${period}&${slice}`, []),
     apiSafe<BillCounts | null>(`/api/bills/counts`, null),
-    period === "passed" ? apiSafe<PassedOut | null>(`/api/bills/passed?${slice}`, null) : Promise.resolve(null),
+    listed
+      ? apiSafe<PassedOut | NoticesOut | null>(`/api/bills/${listed}?${slice}`, null)
+      : Promise.resolve(null),
   ]);
-  if (passed) groups.push(...passed.groups);
+  if (list) groups.push(...list.groups);
   const total =
-    period === "passed"
-      ? (passed?.total ?? 0)
+    listed
+      ? (list?.total ?? 0)
       : period === "today"
         ? (groups[0]?.count ?? 0)
         : period === "week"
@@ -95,6 +107,8 @@ export default async function BillsPage({
   const subtitle =
     period === "passed"
       ? "본회의 통과"
+      : period === "notice"
+      ? "의견 받는 중"
       : period === "today"
       ? groups[0]
         ? `${formatMonthDay(groups[0].date)} 발의`
@@ -121,15 +135,25 @@ export default async function BillsPage({
               label: billWindow(p.value, anchor, today).title,
               href: p.value === "today" ? "/bills" : `/bills?period=${p.value}`,
             })),
+            { key: "notice", label: "입법예고", href: "/bills?period=notice" },
             { key: "passed", label: "통과", href: "/bills?period=passed" },
           ]}
         />
       </PageHeader>
 
       <PendingSwap top={100} fallback={<FeedSkeleton tone="bill" />}>
+        {period === "notice" && groups.length > 0 && (
+          <p className="px-4 pb-1 pt-4 text-[14px] leading-relaxed text-muted">
+            국회가 법안을 심사하기 전에 국민 의견을 받는 기간이에요. 법안을 누르면 의견을 내는 곳으로 갈 수 있어요.
+          </p>
+        )}
         {groups.length === 0 ? (
           <p className="px-6 py-16 text-center text-[15px] text-muted">
-            {period === "passed" ? "아직 통과 법안을 불러오지 못했어요." : "해당 기간에 발의된 법안이 없어요."}
+            {period === "passed"
+              ? "아직 통과 법안을 불러오지 못했어요."
+              : period === "notice"
+                ? "지금 의견을 받는 입법예고가 없어요."
+                : "해당 기간에 발의된 법안이 없어요."}
           </p>
         ) : (
           groups.map((group, i) => (
@@ -140,6 +164,7 @@ export default async function BillsPage({
                   <span className="text-[15px] font-bold">
                     {formatDayHeader(group.date)}
                     {period === "passed" && " 본회의"}
+                    {period === "notice" && ` · ${noticeLeft(group.date) ?? "마감"}`}
                   </span>
                 }
                 right={<span className="tnum">{group.count}건</span>}
@@ -148,10 +173,10 @@ export default async function BillsPage({
               <FeedViewSwitch
                 note={i === groups.length - 1 ? "AI 요약은 참고용이며 법적 효력이 없습니다 · 출처 열린국회정보" : undefined}
                 card={(group.items as BillItem[]).map((item) => (
-                  <BillCard key={item.fact.bill_id} item={item} />
+                  <BillCard key={item.fact.bill_id} item={item} showNotice={period !== "notice"} />
                 ))}
                 list={(group.items as BillItem[]).map((item) => (
-                  <BillPost key={item.fact.bill_id} item={item} />
+                  <BillPost key={item.fact.bill_id} item={item} showNotice={period !== "notice"} />
                 ))}
               />
             </section>

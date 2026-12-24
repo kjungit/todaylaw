@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { NoticeChip } from "@/components/Notice";
 import { Thread } from "@/components/feed/Post";
 import { PostActions } from "@/components/feed/PostActions";
 import { ConcernsPaper, Paper, TONE, type Tone } from "@/components/ToneCard";
@@ -138,7 +139,7 @@ export function LawCard({
 }
 
 /** 발의 법안 카드 — 라벨은 진행 단계, 메타는 대표발의자. 발의일은 목록의 날짜 머리에 이미 있어 카드에서 뺀다. */
-export function BillCard({ item }: { item: BillItem }) {
+export function BillCard({ item, showNotice = true }: { item: BillItem; showNotice?: boolean }) {
   const { fact, lead } = item;
   const href = `/bill/${fact.bill_id}`;
   const who = lead
@@ -170,6 +171,11 @@ export function BillCard({ item }: { item: BillItem }) {
         <p className="mt-2 truncate text-[14px] text-muted">{fact.official_name}</p>
       )}
       {item.ai?.concerns && <ConcernsPaper className="mt-4" text={item.ai.concerns} />}
+      {showNotice && fact.notice_end_date && (
+        <div className="mt-3 flex empty:hidden">
+          <NoticeChip end={fact.notice_end_date} />
+        </div>
+      )}
       {item.tally && (
         <div className="mt-4">
           <VoteBar tally={item.tally} compact />

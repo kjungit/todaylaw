@@ -5,6 +5,7 @@ import { InitialAvatar } from "@/components/feed/Avatar";
 import { ChangePreview } from "@/components/feed/ChangePreview";
 import { PostActions } from "@/components/feed/PostActions";
 import { ImpactTag } from "@/components/ImpactTag";
+import { NoticeChip } from "@/components/Notice";
 import { PartyBadge } from "@/components/PartyBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { VoteBar } from "@/components/VoteSection";
@@ -204,7 +205,7 @@ export function Thread({ items }: { items: LawItem[] }) {
 }
 
 /** 발의 게시물 — 작성자 자리에 대표발의자. 정부·위원장 제출은 목록 표기로. */
-export function BillPost({ item }: { item: BillItem }) {
+export function BillPost({ item, showNotice = true }: { item: BillItem; showNotice?: boolean }) {
   const { fact, lead } = item;
   const href = `/bill/${fact.bill_id}`;
   const title = item.ai?.easy_name ?? fact.official_name;
@@ -224,12 +225,13 @@ export function BillPost({ item }: { item: BillItem }) {
       href={href}
       title={title}
       body={
-        ((item.ai?.one_liner ?? item.reason_preview) || item.tally) && (
+        ((item.ai?.one_liner ?? item.reason_preview) || item.tally || (showNotice && fact.notice_end_date)) && (
           <span className="flex flex-col gap-1.5">
             {(item.ai?.one_liner ?? item.reason_preview) && (
               <span className="line-clamp-3 text-[15px] leading-[1.55]">{item.ai?.one_liner ?? item.reason_preview}</span>
             )}
             {item.ai?.concerns && <Concerns text={item.ai.concerns} />}
+            {showNotice && <NoticeChip end={fact.notice_end_date} />}
             {item.tally && <VoteBar tally={item.tally} compact />}
           </span>
         )

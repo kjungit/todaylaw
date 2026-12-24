@@ -13,6 +13,7 @@ import { ConcernsPaper, TONE } from "@/components/ToneCard";
 import { BigButton, ThreadSection } from "@/components/feed/Thread";
 import { ExpandText } from "@/components/ExpandText";
 import { ImpactTag } from "@/components/ImpactTag";
+import { NoticeBox } from "@/components/Notice";
 import { PartyBadge } from "@/components/PartyBadge";
 import { SharePanel } from "@/components/ShareSheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -20,7 +21,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { ViewBeacon } from "@/components/ViewBeacon";
 import { VoteSection } from "@/components/VoteSection";
 import { apiOrNull } from "@/lib/api";
-import { billStatusView, formatDot, formatFull, formatShort } from "@/lib/format";
+import { billStatusView, formatDot, formatFull, formatMonthDay, formatShort, noticeLeft } from "@/lib/format";
 import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
 import { billShare } from "@/lib/share-paths";
@@ -170,6 +171,7 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
           sourceUrl={fact.source_url}
           sourceLabel="의안 원문"
         />
+        <NoticeBox billId={fact.bill_id} end={fact.notice_end_date} />
       </article>
 
       {fact.status === "alternative" && (
@@ -258,6 +260,9 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
 
         <ThreadSection tone="bill" label="경과" title="진행 경과" last>
           <Progress status={fact.status} propose={fact.propose_date} procDate={fact.proc_date ?? null} timeline={bill.timeline ?? []} />
+          {fact.notice_end_date && !noticeLeft(fact.notice_end_date) && (
+            <p className="tnum text-[13px] text-muted">국회 입법예고 의견 접수 · {formatMonthDay(fact.notice_end_date)} 마감</p>
+          )}
         </ThreadSection>
       </div>
 

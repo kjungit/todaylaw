@@ -69,6 +69,10 @@ class AssemblyClient(Protocol):
         """청원 접수목록 — 국민동의청원은 동의 수(CITZN_AGM_CNT)가 함께 온다."""
         ...
 
+    async def notices(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        """진행중 입법예고 — 지금 의견을 받는 의안과 마감일."""
+        ...
+
     async def petitions_pending(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
         """청원 계류현황 — 아직 처리되지 않은 청원과 소관 위원회."""
         ...

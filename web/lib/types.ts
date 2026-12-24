@@ -49,6 +49,7 @@ export type BillVoteOut = S["BillVoteOut"];
 export type PartyVote = S["PartyVote"];
 export type MemberVote = S["MemberVote"];
 export type PassedOut = S["PassedOut"];
+export type NoticesOut = S["NoticesOut"];
 export type PetitionOut = S["PetitionOut"];
 export type PetitionList = S["PetitionList"];
 export type MeOut = S["MeOut"];
