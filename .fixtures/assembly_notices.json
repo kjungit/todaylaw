@@ -1,0 +1,57 @@
+{
+ "nknalejkafmvgzmpt": [
+  {
+   "head": [
+    {
+     "list_total_count": 3
+    },
+    {
+     "RESULT": {
+      "CODE": "INFO-000",
+      "MESSAGE": "정상 처리되었습니다."
+     }
+    }
+   ]
+  },
+  {
+   "row": [
+    {
+     "BILL_ID": "PRC_G8H2I6J7K9L0",
+     "BILL_NO": "2212345",
+     "BILL_NAME": "공공기관의 정보공개에 관한 법률 일부개정법률안",
+     "AGE": "22",
+     "PROPOSER_KIND_CD": "의원",
+     "CURR_COMMITTEE": "행정안전위원회",
+     "NOTI_ED_DT": "2026-10-05",
+     "LINK_URL": "https://pal.assembly.go.kr/napal/lgsltpa/lgsltpaOngoing/view.do?lgsltPaId=PRC_G8H2I6J7K9L0",
+     "PROPOSER": "김가상의원 등 10인",
+     "CURR_COMMITTEE_ID": "9700479"
+    },
+    {
+     "BILL_ID": "PRC_D5E9F3G4H6I7",
+     "BILL_NO": "2212348",
+     "BILL_NAME": "아동복지법 일부개정법률안",
+     "AGE": "22",
+     "PROPOSER_KIND_CD": "의원",
+     "CURR_COMMITTEE": "보건복지위원회",
+     "NOTI_ED_DT": "2026-09-30",
+     "LINK_URL": "https://pal.assembly.go.kr/napal/lgsltpa/lgsltpaOngoing/view.do?lgsltPaId=PRC_D5E9F3G4H6I7",
+     "PROPOSER": "김가상의원 등 10인",
+     "CURR_COMMITTEE_ID": "9700479"
+    },
+    {
+     "BILL_ID": "PRC_N0N0N0N0N0N0",
+     "BILL_NO": "2299999",
+     "BILL_NAME": "이 서비스에 없는 가상 법률안",
+     "AGE": "22",
+     "PROPOSER_KIND_CD": "의원",
+     "CURR_COMMITTEE": "법제사법위원회",
+     "NOTI_ED_DT": "2026-10-05",
+     "LINK_URL": "https://pal.assembly.go.kr/napal/lgsltpa/lgsltpaOngoing/view.do?lgsltPaId=PRC_N0N0N0N0N0N0",
+     "PROPOSER": "김가상의원 등 10인",
+     "CURR_COMMITTEE_ID": "9700479"
+    }
+   ]
+  }
+ ]
+}

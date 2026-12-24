@@ -1,9 +1,11 @@
-"""통과 법안 · 본회의 표결 · 청원 조회.
+"""통과 법안 · 입법예고 · 본회의 표결 · 청원 조회.
 
 표결은 국회 공개 기록을 그대로 보여 준다. 순위 · 점수 · 평가 문구를 만들지 않는다.
 """
 
 from __future__ import annotations
+
+from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +18,7 @@ from app.schemas.items import (
     BillVoteOut,
     DateGroup,
     MemberVote,
+    NoticesOut,
     PartyVote,
     PassedOut,
     PetitionList,
@@ -74,16 +77,15 @@ async def bill_vote(session: AsyncSession, bill_id: str) -> BillVoteOut | None:
     return out
 
 
-async def passed_bills(
-    session: AsyncSession, *, offset: int = 0, limit: int | None = None
-) -> PassedOut:
-    """본회의를 통과한 법안 — 처리일 최신순, 날짜별로 묶는다."""
-    where = (Bill.status.in_(PASSED), Bill.proc_date.is_not(None))
+async def _bills_by_day(
+    session: AsyncSession, day, where: tuple, *, newest: bool, offset: int, limit: int | None
+) -> tuple[int, list[DateGroup]]:
+    """의안을 `day` 칸(처리일 · 의견 마감일)으로 묶는다 → (전체 건수, 날짜별 묶음)."""
     total = await session.scalar(select(func.count()).select_from(Bill).where(*where)) or 0
     stmt = (
         _bill_select()
         .where(*where)
-        .order_by(Bill.proc_date.desc(), Bill.bill_no.desc(), Bill.bill_id)
+        .order_by(day.desc() if newest else day.asc(), Bill.bill_no.desc(), Bill.bill_id)
         .offset(offset)
     )
     if limit is not None:
@@ -93,27 +95,45 @@ async def passed_bills(
     await _attach_leads(session, items)
     await _attach_tallies(session, items)
 
-    proc_dates = {row[0].bill_id: row[0].proc_date for row in bills}
-    days = sorted(set(proc_dates.values()), reverse=True)
+    grouped: dict = {}  # 이미 날짜순으로 왔으므로 넣은 순서가 곧 묶음 순서다
+    for row, item in zip(bills, items, strict=True):
+        grouped.setdefault(getattr(row[0], day.key), []).append(item)
     counts = dict(
         (
             await session.execute(
-                select(Bill.proc_date, func.count())
-                .where(*where, Bill.proc_date.in_(days))
-                .group_by(Bill.proc_date)
+                select(day, func.count()).where(*where, day.in_(list(grouped))).group_by(day)
             )
         ).tuples().all()
-    ) if days else {}
-    grouped: dict = {}
-    for item in items:
-        grouped.setdefault(proc_dates[item.fact.bill_id], []).append(item)
-    return PassedOut(
-        total=total,
-        groups=[
-            DateGroup(date=day, count=counts.get(day, len(rows)), items=rows)
-            for day, rows in sorted(grouped.items(), reverse=True)
-        ],
+    ) if grouped else {}
+    return total, [
+        DateGroup(date=d, count=counts.get(d, len(rows)), items=rows) for d, rows in grouped.items()
+    ]
+
+
+async def passed_bills(
+    session: AsyncSession, *, offset: int = 0, limit: int | None = None
+) -> PassedOut:
+    """본회의를 통과한 법안 — 처리일 최신순, 날짜별로 묶는다."""
+    where = (Bill.status.in_(PASSED), Bill.proc_date.is_not(None))
+    total, groups = await _bills_by_day(
+        session, Bill.proc_date, where, newest=True, offset=offset, limit=limit
     )
+    return PassedOut(total=total, groups=groups)
+
+
+async def open_notices(
+    session: AsyncSession, today: date, *, offset: int = 0, limit: int | None = None
+) -> NoticesOut:
+    """의견을 받는 중인 입법예고 — 마감이 가까운 순. 마감일 당일까지 포함한다."""
+    total, groups = await _bills_by_day(
+        session,
+        Bill.notice_end_date,
+        (Bill.notice_end_date >= today,),
+        newest=False,
+        offset=offset,
+        limit=limit,
+    )
+    return NoticesOut(total=total, groups=groups)
 
 
 async def _attach_tallies(session: AsyncSession, items: list[BillItem]) -> None:

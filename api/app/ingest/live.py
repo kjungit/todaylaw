@@ -149,6 +149,7 @@ class LiveAssemblyClient:
     PETITION_SERVICE = "PTTRCP"  # 청원 접수목록 — ERACO('제22대')
     PETITION_PENDING_SERVICE = "nvqbafvaajdiqhehi"  # 청원 계류현황 — AGE
     PETITION_DETAIL_SERVICE = "PTTINFODETAIL"  # 청원 상세 — PTT_ID
+    NOTICE_SERVICE = "nknalejkafmvgzmpt"  # 진행중 입법예고 — 2026-12-24 실호출 확인(272건)
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -213,6 +214,9 @@ class LiveAssemblyClient:
             ERACO=f"제{self.settings.assembly_age}대",
             **self._page(p_index, p_size),
         )
+
+    async def notices(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
+        return await self._get(self.NOTICE_SERVICE, **self._page(p_index, p_size))
 
     async def petitions_pending(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
         return await self._get(

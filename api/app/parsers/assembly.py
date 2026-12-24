@@ -402,6 +402,21 @@ def parse_petitions(payload: dict[str, Any]) -> list[ParsedPetition]:
 
 
 @dataclass(slots=True)
+class ParsedNotice:
+    bill_id: str
+    end_date: date
+
+
+def parse_notices(payload: dict[str, Any]) -> list[ParsedNotice]:
+    """진행중 입법예고. 마감일이 없으면 보여 줄 것이 없어 뺀다."""
+    return [
+        ParsedNotice(bill_id=bill_id, end_date=end)
+        for row in unwrap(payload).rows
+        if (bill_id := clean(row.get("BILL_ID"))) and (end := parse_date(row.get("NOTI_ED_DT")))
+    ]
+
+
+@dataclass(slots=True)
 class ParsedPendingPetition:
     petition_id: str
     committee: str | None

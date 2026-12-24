@@ -536,6 +536,7 @@ def _to_bill_item(bill: Bill, summary, counts) -> BillItem:
             propose_date=bill.propose_date,
             committee=bill.committee,
             proc_date=bill.proc_date,
+            notice_end_date=bill.notice_end_date,
             status=bill.status,
             raw_proc_result=bill.raw_proc_result,
             source_url=bill.bill_url,

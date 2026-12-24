@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
@@ -42,6 +42,7 @@ from app.parsers.assembly import (
     ParsedBill,
     parse_bill_list,
     parse_member_votes,
+    parse_notices,
     parse_pending_petitions,
     parse_petition_detail,
     parse_petitions,
@@ -531,6 +532,49 @@ async def bill_processed(session: AsyncSession, client: AssemblyClient) -> JobRe
             result.upserted += 1
             added += current is None
         result.notes.append(f"상태 변경 {result.upserted - added} · 새 의안 {added}")
+        await session.commit()
+        return result
+
+
+async def notice_sync(
+    session: AsyncSession, client: AssemblyClient, *, today: date | None = None
+) -> JobResult:
+    """진행중 입법예고 — 의견 마감일을 의안에 적는다.
+
+    목록은 수백 건이라 매일 전부 받는다. 마감이 지난 의안은 목록에서 빠지지만 마감일은 남겨
+    '언제까지 받았는지' 보여 준다. 마감 전인데 목록에서 사라졌으면(철회 등) 지운다.
+    """
+    today = today or today_kst()
+    async with run_tracked(session, "notice_sync") as tracker:
+        result = tracker.result
+        ends = {n.bill_id: n.end_date for n in await _all_rows(client.notices, parse_notices)}
+        result.fetched = len(ends)
+        known = dict(
+            await _chunked_scalars(
+                session,
+                lambda ids: select(Bill.bill_id, Bill.notice_end_date).where(Bill.bill_id.in_(ids)),
+                list(ends),
+            )
+        )
+        for bill_id, current in known.items():
+            if current != ends[bill_id]:
+                await session.execute(
+                    update(Bill)
+                    .where(Bill.bill_id == bill_id)
+                    .values(notice_end_date=ends[bill_id])
+                )
+                result.upserted += 1
+        cleared = 0
+        if ends:  # 빈 목록은 API 이상일 수 있다 — 그걸 근거로 지우지 않는다
+            gone = await session.execute(
+                update(Bill)
+                .where(Bill.notice_end_date >= today, Bill.bill_id.not_in(list(ends)))
+                .values(notice_end_date=None)
+            )
+            cleared = gone.rowcount
+        result.notes.append(
+            f"의견 접수 중 {len(known)} · 없는 의안 {len(ends) - len(known)} · 취소 {cleared}"
+        )
         await session.commit()
         return result
 

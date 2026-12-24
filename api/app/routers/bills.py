@@ -8,7 +8,14 @@ from app import assembly_queries, queries
 from app.clock import today_kst
 from app.db import SessionDep
 from app.routers.common import Period, check_range, resolve_period
-from app.schemas.items import BillCounts, BillDetail, BillItem, DateGroup, PassedOut
+from app.schemas.items import (
+    BillCounts,
+    BillDetail,
+    BillItem,
+    DateGroup,
+    NoticesOut,
+    PassedOut,
+)
 
 router = APIRouter(prefix="/api/bills", tags=["bills"])
 
@@ -118,6 +125,16 @@ async def passed(
 ) -> PassedOut:
     """본회의를 통과한 법안 — 처리일별 묶음 (최신 먼저), 표결 합계 포함."""
     return await assembly_queries.passed_bills(session, offset=offset, limit=limit)
+
+
+@router.get("/notices", response_model=NoticesOut)
+async def notices(
+    session: SessionDep,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=200),
+) -> NoticesOut:
+    """국회가 의견을 받는 중인 입법예고 — 마감일별 묶음 (가까운 마감 먼저)."""
+    return await assembly_queries.open_notices(session, today_kst(), offset=offset, limit=limit)
 
 
 @router.get("/{bill_id}", response_model=BillDetail)
