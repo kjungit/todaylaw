@@ -18,7 +18,6 @@ export type Shortcut = S["Shortcut"];
 export type ParentRef = S["ParentRef"];
 export type RelatedLaw = S["RelatedLaw"];
 export type ProposerOut = S["ProposerOut"];
-export type BillTimelineEntry = S["BillTimelineEntry"];
 export type LawItem = S["LawItem"];
 export type BillItem = S["BillItem"];
 export type LawDetail = S["LawDetail"];
