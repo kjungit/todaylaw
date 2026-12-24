@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import json
 import logging
@@ -35,14 +36,16 @@ from app.models import (
     Petition,
     SyncRun,
 )
-from app.models.enums import DiffSource, ItemType
+from app.models.enums import BillStatus, DiffSource, ItemType
 from app.parsers.amendment import is_boilerplate
 from app.parsers.assembly import (
+    REVOTE_FAILED,
     AssemblyApiError,
     ParsedBill,
     parse_bill_list,
     parse_member_votes,
     parse_notices,
+    parse_passage,
     parse_pending_petitions,
     parse_petition_detail,
     parse_petitions,
@@ -362,19 +365,16 @@ async def bill_sync(
     *,
     page_size: int = 1000,
     max_pages: int = 30,
-    with_extras: bool = True,
-    job_name: str = "bill_sync",
 ) -> JobResult:
     """의안 동기화.
 
     목록 API 에 발의일 필터가 없다(파라미터를 넣어도 무시된다). 대신 발의일 내림차순이라
     `since` 보다 오래된 건이 나오는 페이지에서 멈춘다. `since` 가 없으면 끝까지 돈다(백필).
-    `with_extras=False` 면 목록만 반영한다 — 지난 의안의 상태 갱신용 (`bill_refresh`).
 
     제안이유·발의자 명단은 의안마다 따로 부른다 — **아직 없는 의안만** 부르므로
     매일 배치의 추가 호출은 그날 새로 들어온 의안 수 × 2 정도다.
     """
-    async with run_tracked(session, job_name) as tracker:
+    async with run_tracked(session, "bill_sync") as tracker:
         result = tracker.result
         bills = []
         for page in range(1, max_pages + 1):
@@ -391,22 +391,7 @@ async def bill_sync(
         result.fetched = len(bills)
         reasons = proposers = 0
         for parsed in bills:
-            try:
-                async with session.begin_nested():
-                    await repo.upsert_bill(session, parsed)
-                result.upserted += 1
-            except Exception as exc:  # noqa: BLE001
-                result.failed += 1
-                log.warning("의안 적재 실패 %s: %s", parsed.bill_id, exc)
-                await repo.record_failure(
-                    session,
-                    source="assembly_api",
-                    source_id=parsed.bill_id,
-                    raw_payload=json.dumps(parsed.raw, ensure_ascii=False),
-                    error=exc,
-                )
-                continue
-            if not with_extras:
+            if not await _store_bill(session, parsed, result):
                 continue
             try:
                 reasons += await _fill_reason(session, client, parsed)
@@ -415,21 +400,29 @@ async def bill_sync(
                 log.warning("의안 부가정보 실패 %s: %s", parsed.bill_id, exc)
                 result.notes.append(f"부가정보 실패 {parsed.bill_id}: {exc}")
 
-        if with_extras:
-            result.notes.append(f"제안이유+={reasons} 발의자+={proposers}")
+        result.notes.append(f"제안이유+={reasons} 발의자+={proposers}")
         await session.commit()
         return result
 
 
-async def bill_refresh(session: AsyncSession, client: AssemblyClient) -> JobResult:
-    """지난 의안 상태 갱신 (주 1회).
-
-    매일 배치(`bill_sync`)는 최근 2주 발의분만 다시 보므로, 그 전 의안이 가결·폐기돼도 모른다.
-    대수 전체 목록(1,000건씩 약 22회 호출)을 훑어 상태·단계만 반영한다.
-    제안이유·명단은 부르지 않는다 — 처음 보는 의안이면 다음 bill_sync 가 채운다.
-    상태가 바뀐 의안은 upsert_bill 이 bill_status_log 에 남긴다.
-    """
-    return await bill_sync(session, client, None, with_extras=False, job_name="bill_refresh")
+async def _store_bill(session: AsyncSession, parsed: ParsedBill, result: JobResult) -> bool:
+    """의안 하나를 넣는다. 실패는 격리하고 False."""
+    try:
+        async with session.begin_nested():
+            await repo.upsert_bill(session, parsed)
+    except Exception as exc:  # noqa: BLE001
+        result.failed += 1
+        log.warning("의안 적재 실패 %s: %s", parsed.bill_id, exc)
+        await repo.record_failure(
+            session,
+            source="assembly_api",
+            source_id=parsed.bill_id,
+            raw_payload=json.dumps(parsed.raw, ensure_ascii=False),
+            error=exc,
+        )
+        return False
+    result.upserted += 1
+    return True
 
 
 async def _fill_reason(session: AsyncSession, client: AssemblyClient, parsed: ParsedBill) -> int:
@@ -489,50 +482,139 @@ async def _chunked_scalars(session: AsyncSession, stmt_for, ids: list[str], size
     return rows
 
 
-async def bill_processed(session: AsyncSession, client: AssemblyClient) -> JobResult:
-    """처리의안 — 가결 · 부결 · 폐기된 의안의 상태와 처리일을 매일 반영한다.
+# 바뀌었는지 비교하는 칸. 상태가 맨 앞 — 상태가 바뀐 의안만 이력(bill_status_log)을 남긴다.
+_REFRESH_FIELDS = (
+    "status", "raw_proc_result", "proc_date", "committee",
+    "committee_date", "committee_present_date", "committee_proc_date", "committee_result",
+    "law_submit_date", "law_present_date", "law_proc_date", "law_result",
+)
+REFRESH_CHUNK = 1000
 
-    `bill_sync` 는 최근 2주 발의분만 다시 보므로 그 전에 발의된 의안이 통과돼도 모른다.
-    처리의안 목록은 대수 전체가 7천 건 남짓이라(1,000건씩 7번 호출) 매일 전부 받고,
-    DB 와 상태 · 처리일이 다른 의안만 고친다. 처음 보는 의안이면 새로 넣는다.
+
+async def bill_refresh(session: AsyncSession, client: AssemblyClient) -> JobResult:
+    """의안 전체의 심사 단계 · 처리 결과를 매일 맞춘다.
+
+    `bill_sync` 는 최근 2주 발의분만 다시 보므로, 그 전 의안이 위원회에 오르거나 통과돼도 모른다.
+    대수 전체 목록(1,000건씩 24번, 10초 남짓)을 받아 DB 와 다른 의안만 고친다.
+    제안이유 · 명단은 부르지 않는다. 처음 보는 의안이면 새로 넣는다.
     """
-    async with run_tracked(session, "bill_processed") as tracker:
+    async with run_tracked(session, "bill_refresh") as tracker:
         result = tracker.result
-        rows: list[ParsedBill] = await _all_rows(client.processed, parse_bill_list)
+        # 넘기는 사이 새 의안이 끼면 쪽 경계의 의안이 두 번 온다 — 하나로 모은다
+        rows = {b.bill_id: b for b in await _all_rows(client.bills, parse_bill_list, max_pages=60)}
         result.fetched = len(rows)
+        columns = [getattr(Bill, name) for name in _REFRESH_FIELDS]
         known = {
-            bill_id: (status, proc_date, raw)
-            for bill_id, status, proc_date, raw in await _chunked_scalars(
+            row[0]: tuple(row[1:])
+            for row in await _chunked_scalars(
                 session,
-                lambda ids: select(
-                    Bill.bill_id, Bill.status, Bill.proc_date, Bill.raw_proc_result
-                ).where(Bill.bill_id.in_(ids)),
-                [r.bill_id for r in rows],
+                lambda ids: select(Bill.bill_id, *columns).where(Bill.bill_id.in_(ids)),
+                list(rows),
             )
         }
-        added = 0
-        for parsed in rows:
-            current = known.get(parsed.bill_id)
-            if current == (parsed.status, parsed.proc_date, parsed.raw_proc_result):
+        added = moved = 0
+        same_status: list[ParsedBill] = []
+        for bill_id, parsed in rows.items():
+            current = known.get(bill_id)
+            if current == tuple(getattr(parsed, name) for name in _REFRESH_FIELDS):
                 continue
-            try:
-                async with session.begin_nested():
-                    await repo.upsert_bill(session, parsed)
-            except Exception as exc:  # noqa: BLE001
-                result.failed += 1
-                log.warning("처리의안 적재 실패 %s: %s", parsed.bill_id, exc)
-                await repo.record_failure(
-                    session,
-                    source="assembly_api",
-                    source_id=parsed.bill_id,
-                    raw_payload=json.dumps(parsed.raw, ensure_ascii=False),
-                    error=exc,
-                )
-                continue
-            result.upserted += 1
-            added += current is None
-        result.notes.append(f"상태 변경 {result.upserted - added} · 새 의안 {added}")
+            if current is not None and current[0] == parsed.status:
+                same_status.append(parsed)
+            elif await _store_bill(session, parsed, result):
+                added += current is None
+                moved += current is not None
+        for i in range(0, len(same_status), REFRESH_CHUNK):
+            chunk = same_status[i : i + REFRESH_CHUNK]
+            await session.execute(
+                update(Bill), [{"bill_id": p.bill_id, **repo.bill_values(p)} for p in chunk]
+            )
+            result.upserted += len(chunk)
+        result.notes.append(
+            f"상태 변경 {moved} · 단계만 변경 {len(same_status)} · 새 의안 {added}"
+        )
         await session.commit()
+        return result
+
+
+# 한 번에 같이 부르는 수. 통과 법안 1,774건을 처음 채울 때 30초쯤 걸린다.
+PASSAGE_BATCH = 4
+
+
+async def passage_sync(session: AsyncSession, client: AssemblyClient) -> JobResult:
+    """통과 법안의 그 뒤 — 재표결 · 정부 이송 · 공포.
+
+    공포됐거나 재표결에서 부결된 의안은 끝난 것이라 다시 부르지 않는다. 남는 것은 최근 통과분과
+    재의 요구 뒤 표결하지 않은 몇십 건뿐이다. 목록 API 는 첫 표결 결과만 주므로('원안가결'),
+    의결일이 처리일보다 늦으면 다시 표결한 것으로 본다.
+    """
+    async with run_tracked(session, "passage_sync") as tracker:
+        result = tracker.result
+        todo = (
+            await session.execute(
+                select(
+                    Bill.bill_id, Bill.bill_no, Bill.proc_date,
+                    Bill.gov_transfer_date, Bill.revote_date,
+                )
+                .where(
+                    Bill.status == BillStatus.passed,
+                    Bill.bill_no.is_not(None),
+                    Bill.promulgation_date.is_(None),
+                    Bill.revote_result.is_distinct_from(REVOTE_FAILED),
+                )
+                .order_by(Bill.proc_date.desc().nulls_last(), Bill.bill_id)
+            )
+        ).all()
+        promulgated = rejected = strikes = 0
+        for i in range(0, len(todo), PASSAGE_BATCH):
+            batch = todo[i : i + PASSAGE_BATCH]
+            answers = await asyncio.gather(
+                *(_fetch(client.passage(row.bill_no), parse_passage) for row in batch)
+            )
+            changes = []
+            for row, (found, error) in zip(batch, answers, strict=True):
+                if error is not None:
+                    result.failed += 1
+                    strikes += 1
+                    log.warning("통과 뒤 경과 실패 %s: %s", row.bill_no, error)
+                    continue
+                strikes = 0
+                if found is None:
+                    continue
+                result.fetched += 1
+                revoted = bool(
+                    found.plenary_date and row.proc_date and found.plenary_date > row.proc_date
+                )
+                revote_date = found.plenary_date if revoted else None
+                if (
+                    found.promulgation_date is None
+                    and found.gov_transfer_date == row.gov_transfer_date
+                    and revote_date == row.revote_date
+                ):
+                    continue
+                promulgated += found.promulgation_date is not None
+                rejected += revoted and found.plenary_result == REVOTE_FAILED
+                changes.append(
+                    {
+                        "bill_id": row.bill_id,
+                        "revote_date": revote_date,
+                        "revote_result": found.plenary_result if revoted else None,
+                        "gov_transfer_date": found.gov_transfer_date,
+                        "promulgation_date": found.promulgation_date,
+                        "promulgation_no": found.promulgation_no,
+                        "promulgated_law": found.promulgated_law,
+                    }
+                )
+            if changes:
+                await session.execute(update(Bill), changes)
+                result.upserted += len(changes)
+            if strikes >= MAX_STRIKES:
+                result.notes.append(f"{strikes}회 연속 실패 — 나머지는 다음 배치")
+                break
+        await session.commit()
+        result.notes.append(
+            f"공포 +{promulgated} · 재표결 부결 +{rejected} · 공포 기록 없음 "
+            f"{len(todo) - promulgated - rejected}"
+        )
         return result
 
 
@@ -605,8 +687,7 @@ async def vote_sync(
     """본회의 표결 — 의안별 합계 전부 + 의원별 표결(아직 없는 의안만, 최근 표결부터).
 
     합계 목록에는 의사일정 변경 동의 · 결산 · 임명동의 같은 안건도 섞여 있다. 이 서비스가
-    가진 의안(bills)의 표결만 담는다 — 처리의안(bill_processed)을 먼저 돌려야 통과 법안이
-    빠지지 않는다.
+    가진 의안(bills)의 표결만 담는다 — bill_refresh 를 먼저 돌려야 새 의안이 빠지지 않는다.
     """
     async with run_tracked(session, "vote_sync") as tracker:
         result = tracker.result

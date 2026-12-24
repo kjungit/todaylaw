@@ -87,8 +87,9 @@ class FixtureAssemblyClient:
         payload = self._load(name)
         return self._empty(payload) if p_index > 1 else payload
 
-    async def processed(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
-        return self._paged("assembly_processed.json", p_index)
+    async def passage(self, bill_no: str) -> dict[str, Any]:
+        payload = self._load("assembly_passage.json")
+        return _filter_rows(payload, lambda row: row.get("BILL_NO") == bill_no)
 
     async def votes(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
         return self._paged("assembly_votes.json", p_index)

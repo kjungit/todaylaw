@@ -4,7 +4,7 @@
   · TVBPMBILL11     의안정보 통합 — 목록. 의원·위원장·정부 발의를 모두 담는다.
   · BPMBILLSUMMARY  제안이유 및 주요내용 (BILL_NO 로 1건씩)
   · BILLINFOPPSR    발의자 명단 + 정당 + 대표발의 구분 (BILL_ID 로 1건씩)
-그 밖에 처리의안 · 본회의 표결 · 청원 파서가 아래에 있다 (2026-12-14 실응답 확인).
+그 밖에 통과 뒤 경과 · 본회의 표결 · 입법예고 · 청원 파서가 아래에 있다.
 
 특이사항 3가지:
   · 함정 3 — 최상위가 배열이다. `[0]` 이 head, `[1]` 이 row. `{data: [...]}` 가 아니다.
@@ -145,6 +145,14 @@ class ParsedBill:
     status: BillStatus
     raw_proc_result: str | None
     bill_url: str | None
+    # 심사 단계 (회부일은 위 committee_date · law_submit_date)
+    committee_present_date: date | None = None
+    committee_proc_date: date | None = None
+    committee_result: str | None = None
+    law_submit_date: date | None = None
+    law_present_date: date | None = None
+    law_proc_date: date | None = None
+    law_result: str | None = None
     # "홍길동의원 등 12인" / "정부" / "국토교통위원장" — 명단을 못 받았을 때의 표시용
     proposer: str | None = None
     proposer_kind: str | None = None  # 의원 | 위원장 | 정부
@@ -162,6 +170,8 @@ class ParsedBill:
 _BILL_USED = (
     "BILL_ID", "BILL_NAME", "BILL_NO", "AGE", "PROPOSE_DT", "CURR_COMMITTEE",
     "COMMITTEE_DT", "PROC_DT", "PROC_RESULT_CD", "LINK_URL", "PROPOSER", "PROPOSER_KIND",
+    "CMT_PRESENT_DT", "CMT_PROC_DT", "CMT_PROC_RESULT_CD",
+    "LAW_SUBMIT_DT", "LAW_PRESENT_DT", "LAW_PROC_DT", "LAW_PROC_RESULT_CD",
 )
 
 
@@ -189,6 +199,13 @@ def parse_bill(item: dict[str, Any]) -> ParsedBill:
         ),
         raw_proc_result=raw_result,
         bill_url=clean(item.get("LINK_URL")),
+        committee_present_date=parse_date(item.get("CMT_PRESENT_DT")),
+        committee_proc_date=parse_date(item.get("CMT_PROC_DT")),
+        committee_result=clean(item.get("CMT_PROC_RESULT_CD")),
+        law_submit_date=parse_date(item.get("LAW_SUBMIT_DT")),
+        law_present_date=parse_date(item.get("LAW_PRESENT_DT")),
+        law_proc_date=parse_date(item.get("LAW_PROC_DT")),
+        law_result=clean(item.get("LAW_PROC_RESULT_CD")),
         proposer=clean(item.get("PROPOSER")),
         proposer_kind=clean(item.get("PROPOSER_KIND")),
         raw=item,
@@ -198,6 +215,36 @@ def parse_bill(item: dict[str, Any]) -> ParsedBill:
 
 def parse_bill_list(payload: dict[str, Any]) -> list[ParsedBill]:
     return [parse_bill(row) for row in unwrap(payload).rows]
+
+
+# --- 본회의 통과 뒤 -------------------------------------------------------------
+# ALLBILL(의안정보 통합) — BILL_NO 필수라 의안마다 1회. 2026-12-25 실응답 확인(통과 1,774건 전부).
+# BILL_ID 는 목록과 다른 값이 올 때가 있다(11건) — 의안번호로만 맞춘다.
+
+REVOTE_FAILED = "부결"
+
+
+@dataclass(slots=True)
+class ParsedPassage:
+    plenary_date: date | None  # 마지막 본회의 의결. 재표결했으면 그 날짜와 결과다.
+    plenary_result: str | None
+    gov_transfer_date: date | None
+    promulgation_date: date | None
+    promulgation_no: str | None
+    promulgated_law: str | None
+
+
+def parse_passage(payload: dict[str, Any]) -> ParsedPassage | None:
+    for row in unwrap(payload).rows:
+        return ParsedPassage(
+            plenary_date=parse_date(row.get("RGS_RSLN_DT")),
+            plenary_result=clean(row.get("RGS_CONF_RSLT")),
+            gov_transfer_date=parse_date(row.get("GVRN_TRSF_DT")),
+            promulgation_date=parse_date(row.get("PROM_DT")),
+            promulgation_no=clean(row.get("PROM_NO")),
+            promulgated_law=clean(row.get("PROM_LAW_NM")),
+        )
+    return None
 
 
 _SUMMARY_HEAD = re.compile(r"^\s*제안이유\s*및\s*주요내용\s*")
@@ -267,6 +314,12 @@ def bill_target(bill_name: str) -> tuple[str, str] | None:
     if not m:
         return None
     return m.group("name").strip(), m.group("kind")
+
+
+def enacted_name(bill_name: str) -> str:
+    """통과된 의안명 → 법률 이름. `간호법안(대안)` → `간호법`. 공포 자료에 법령명이 빌 때 쓴다."""
+    target = bill_target(bill_name)
+    return target[0] if target else re.sub(r"안\s*(\(대안\))?$", "", bill_name.strip())
 
 
 def bill_names_for_law(law_name: str) -> list[str]:

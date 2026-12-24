@@ -25,6 +25,7 @@ OUT = Path(__file__).resolve().parents[3] / ".fixtures" / "capture"
 # (파일 이름, 서비스 코드, 인자, 설명)
 SERVICES: list[tuple[str, str, dict[str, Any], str]] = [
     ("processed", "nzpltgfqabtcpsmai", {"AGE": "22", "pSize": 5}, "처리의안"),
+    ("passage", "ALLBILL", {"BILL_NO": "2214902"}, "의안정보 통합 (통과 뒤 이송 · 공포)"),
     ("plenary_law", "nkalemivaqmoibxro", {"AGE": "22", "pSize": 5}, "본회의 처리안건_법률안"),
     ("vote_by_bill", "ncocpgfiaoituanbr", {"AGE": "22", "pSize": 5}, "의안별 표결현황"),
     ("petition_pending", "nvqbafvaajdiqhehi", {"pSize": 5}, "청원 계류현황"),

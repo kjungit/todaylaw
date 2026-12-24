@@ -53,8 +53,8 @@ class AssemblyClient(Protocol):
     async def proposers(self, bill_id: str) -> dict[str, Any]:
         ...
 
-    async def processed(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:
-        """처리의안 — 본회의 처리결과(가결·부결·폐기)가 난 의안. 처리일 내림차순."""
+    async def passage(self, bill_no: str) -> dict[str, Any]:
+        """본회의를 통과한 의안 하나의 그 뒤 — 재표결 · 정부 이송 · 공포."""
         ...
 
     async def votes(self, p_index: int = 1, p_size: int = 1000) -> dict[str, Any]:

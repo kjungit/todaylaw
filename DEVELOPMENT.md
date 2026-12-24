@@ -90,7 +90,7 @@ API 응답 원본도 매핑하지 않은 필드만 `raw_extra` 에 둡니다 (Su
 ```bash
 uv run python -m app.ingest.run --job law_sync     # 시행일 목록 · 신구법 비교표 · 법령 위계
 uv run python -m app.ingest.run --job bill_sync    # 의안·제안이유·발의자 (live 기본: 최근 14일, --since 로 조정)
-uv run python -m app.ingest.run --job assembly_extra  # 처리의안(가결·폐기) · 입법예고 · 본회의 표결 · 청원 (--vote-budget 로 의원별 표결 건수)
+uv run python -m app.ingest.run --job assembly_extra  # 의안 전체의 심사 단계 · 통과 뒤 공포 · 입법예고 · 본회의 표결 · 청원 (--vote-budget 로 의원별 표결 건수)
 uv run python -m app.ingest.run --job ai_summary   # 요약 생성 (신규만)
 uv run python -m app.ingest.run --job all          # 전부
 

@@ -1,0 +1,79 @@
+{
+ "ALLBILL": [
+  {
+   "head": [
+    {
+     "list_total_count": 2
+    },
+    {
+     "RESULT": {
+      "CODE": "INFO-000",
+      "MESSAGE": "정상 처리되었습니다."
+     }
+    }
+   ]
+  },
+  {
+   "row": [
+    {
+     "ERACO": "제22대",
+     "BILL_ID": "PRC_C4D8E2F3G5H6",
+     "BILL_NO": "2203115",
+     "BILL_KND": "법률안",
+     "BILL_NM": "자동차관리법 일부개정법률안",
+     "PPSR_KND": "의원",
+     "PPSR_NM": "이가상의원 등 10인",
+     "PPSL_SESS": "429",
+     "PPSL_DT": "2025-11-04",
+     "JRCMIT_NM": "국토교통위원회",
+     "JRCMIT_CMMT_DT": "2025-11-06",
+     "JRCMIT_PRSNT_DT": null,
+     "JRCMIT_PROC_DT": "2025-11-20",
+     "JRCMIT_PROC_RSLT": null,
+     "LAW_CMMT_DT": "2025-11-21",
+     "LAW_PRSNT_DT": null,
+     "LAW_PROC_DT": "2025-12-02",
+     "LAW_PROC_RSLT": "원안가결",
+     "RGS_PRSNT_DT": "2025-12-10",
+     "RGS_RSLN_DT": "2025-12-10",
+     "RGS_CONF_NM": "제430회 국회(임시회) 제1차 본회의",
+     "RGS_CONF_RSLT": "원안가결",
+     "GVRN_TRSF_DT": "2025-12-26",
+     "PROM_LAW_NM": "자동차관리법",
+     "PROM_DT": "2026-01-14",
+     "PROM_NO": "20702",
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_C4D8E2F3G5H6"
+    },
+    {
+     "ERACO": "제22대",
+     "BILL_ID": "GOV_A2B6C0D1E2F3",
+     "BILL_NO": "2204871",
+     "BILL_KND": "법률안",
+     "BILL_NM": "주택임대차보호법 일부개정법률안",
+     "PPSR_KND": "의원",
+     "PPSR_NM": "김가상의원 등 11인",
+     "PPSL_SESS": "437",
+     "PPSL_DT": "2026-09-21",
+     "JRCMIT_NM": "법제사법위원회",
+     "JRCMIT_CMMT_DT": "2026-09-22",
+     "JRCMIT_PRSNT_DT": "2026-09-23",
+     "JRCMIT_PROC_DT": "2026-09-23",
+     "JRCMIT_PROC_RSLT": "수정가결",
+     "LAW_CMMT_DT": null,
+     "LAW_PRSNT_DT": null,
+     "LAW_PROC_DT": null,
+     "LAW_PROC_RSLT": null,
+     "RGS_PRSNT_DT": "2026-10-20",
+     "RGS_RSLN_DT": "2026-10-20",
+     "RGS_CONF_NM": null,
+     "RGS_CONF_RSLT": "부결",
+     "GVRN_TRSF_DT": null,
+     "PROM_LAW_NM": null,
+     "PROM_DT": null,
+     "PROM_NO": null,
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=GOV_A2B6C0D1E2F3"
+    }
+   ]
+  }
+ ]
+}

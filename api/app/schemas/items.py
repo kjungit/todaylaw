@@ -128,12 +128,30 @@ class RelatedLaws(BaseModel):
     children: list[RelatedLaw] = []  # ↓ 하위 법령
 
 
-class BillTimelineEntry(BaseModel):
-    """진행 경과 한 줄 — 상태가 바뀔 때마다 append 된 기록."""
+class BillProgress(BaseModel):
+    """심사 경과 — 국회 원본 날짜와 결과 문자열. 본회의 처리일 · 결과는 `fact` 에 있다."""
 
-    status: BillStatus
-    raw_status: str | None = None
-    changed_at: date | None = None
+    model_config = ConfigDict(from_attributes=True)
+
+    committee_date: date | None = None  # 회부
+    committee_present_date: date | None = None  # 상정
+    committee_proc_date: date | None = None  # 처리
+    committee_result: str | None = None
+    # 법제사법위원회 체계·자구 심사
+    law_submit_date: date | None = None
+    law_present_date: date | None = None
+    law_proc_date: date | None = None
+    law_result: str | None = None
+    # 재의 요구로 다시 한 본회의 표결
+    revote_date: date | None = None
+    revote_result: str | None = None
+    gov_transfer_date: date | None = None
+    promulgation_date: date | None = None
+    promulgation_no: str | None = None
+    # 공포된 법령 — 이 서비스에 있으면 law_id 와 시행일, 없으면 법제처 주소만
+    law_id: str | None = None
+    law_url: str | None = None
+    effective_date: date | None = None
 
 
 class ParentRef(BaseModel):
@@ -287,7 +305,7 @@ class BillDetail(BillItem):
     target: TargetLaw | None = None  # 제정법률안이면 없음
     proposers: list[ProposerOut] = []
     proposal_reason: str | None = None
-    timeline: list[BillTimelineEntry] = []
+    progress: BillProgress
     vote: BillVoteOut | None = None  # 본회의 표결 (전자투표 기록이 있는 의안만)
 
 

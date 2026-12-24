@@ -2,8 +2,8 @@
 
 uv run python -m app.ingest.run --job law_sync
 uv run python -m app.ingest.run --job bill_sync
-uv run python -m app.ingest.run --job bill_refresh      # 주 1회 — 지난 의안 상태 갱신
-uv run python -m app.ingest.run --job assembly_extra    # 처리의안·입법예고·표결·청원 (all 에 포함)
+uv run python -m app.ingest.run --job bill_refresh      # 의안 전체의 심사 단계만
+uv run python -m app.ingest.run --job assembly_extra    # 심사 단계·공포·입법예고·표결·청원
 uv run python -m app.ingest.run --job ai_summary
 uv run python -m app.ingest.run --job all
 uv run python -m app.ingest.run --job telegram_digest   # all 에 포함되지 않음 (08:00 별도 실행)
@@ -27,7 +27,6 @@ from app.ingest.factory import make_assembly_client, make_law_client
 from app.ingest.jobs import (
     JobResult,
     ai_summary,
-    bill_processed,
     bill_refresh,
     bill_sync,
     default_bill_since,
@@ -35,6 +34,7 @@ from app.ingest.jobs import (
     law_sync,
     live_data_present,
     notice_sync,
+    passage_sync,
     petition_sync,
     vote_sync,
 )
@@ -234,12 +234,15 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                     "bill_sync", bill_sync(session, assembly_client, since), reports, failures
                 )
 
-            # 처리의안(가결·폐기) → 입법예고 → 본회의 표결 → 청원.
-            # 입법예고 · 표결은 의안이 있어야 담기므로 순서대로.
+            # 심사 단계 → 통과 뒤 경과 → 입법예고 → 본회의 표결 → 청원.
+            # 뒤의 것은 의안과 그 상태가 있어야 담기므로 순서대로.
             if args.job in ("assembly_extra", "all"):
                 assembly_client = assembly_client or make_assembly_client(settings)
                 await _attempt(
-                    "bill_processed", bill_processed(session, assembly_client), reports, failures
+                    "bill_refresh", bill_refresh(session, assembly_client), reports, failures
+                )
+                await _attempt(
+                    "passage_sync", passage_sync(session, assembly_client), reports, failures
                 )
                 await _attempt(
                     "notice_sync", notice_sync(session, assembly_client), reports, failures
@@ -252,7 +255,6 @@ async def _run(args, settings, reports: Reports, warnings: list[str]) -> int:
                     "petition_sync", petition_sync(session, assembly_client), reports, failures
                 )
 
-            # 주 1회 — 지난 의안의 가결·폐기 반영. 'all' 에는 넣지 않는다(호출 22회).
             if args.job == "bill_refresh":
                 assembly_client = make_assembly_client(settings)
                 await _attempt(

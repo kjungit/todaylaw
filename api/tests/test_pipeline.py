@@ -362,7 +362,7 @@ async def test_live_data_guard(session, fixtures_dir):
 
 
 async def test_bill_refresh_updates_status_only(session, fixtures_dir):
-    """지난 의안이 가결되면 주간 갱신이 상태만 반영하고, 제안이유·명단은 다시 부르지 않는다."""
+    """지난 의안이 가결되면 상태만 반영하고, 제안이유·명단은 다시 부르지 않는다."""
     from app.ingest.jobs import bill_refresh
     from app.models import BillStatusLog
     from app.models.enums import BillStatus
@@ -381,7 +381,7 @@ async def test_bill_refresh_updates_status_only(session, fixtures_dir):
 
     client = _Passed(fixtures_dir)
     result = await bill_refresh(session, client)
-    assert result.upserted == 6
+    assert result.upserted == 1
     assert set(client.calls) == {"bills"}  # 목록만
     bill = await session.get(Bill, "PRC_A2B6C0D1E2F3")
     await session.refresh(bill)

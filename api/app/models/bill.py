@@ -34,8 +34,25 @@ class Bill(Base, TimestampMixin):
     assembly_term: Mapped[int | None] = mapped_column(Integer)
     propose_date: Mapped[date] = mapped_column(Date, nullable=False)
     committee: Mapped[str | None] = mapped_column(String(200))
+    # 심사 단계 — 목록 API 의 날짜 · 결과 문자열 그대로. 회부 → 상정 → 처리 순.
     committee_date: Mapped[date | None] = mapped_column(Date)
+    committee_present_date: Mapped[date | None] = mapped_column(Date)
+    committee_proc_date: Mapped[date | None] = mapped_column(Date)
+    committee_result: Mapped[str | None] = mapped_column(String(30))
+    # 법제사법위원회 체계·자구 심사. 소관위가 법사위면 비어 있다.
+    law_submit_date: Mapped[date | None] = mapped_column(Date)
+    law_present_date: Mapped[date | None] = mapped_column(Date)
+    law_proc_date: Mapped[date | None] = mapped_column(Date)
+    law_result: Mapped[str | None] = mapped_column(String(30))
     proc_date: Mapped[date | None] = mapped_column(Date)
+    # 본회의 통과 뒤 — 의안정보 통합(ALLBILL)에서 통과 법안만 채운다(ingest.jobs.passage_sync).
+    # 목록 API 는 첫 표결 결과만 주므로, 재의 요구로 다시 표결한 결과는 따로 둔다.
+    revote_date: Mapped[date | None] = mapped_column(Date)
+    revote_result: Mapped[str | None] = mapped_column(String(30))
+    gov_transfer_date: Mapped[date | None] = mapped_column(Date)
+    promulgation_date: Mapped[date | None] = mapped_column(Date)
+    promulgation_no: Mapped[str | None] = mapped_column(String(30))
+    promulgated_law: Mapped[str | None] = mapped_column(Text)
     # 국회 입법예고 의견 마감일(그날까지 접수). 진행중 목록에서 본 의안만 값이 있다.
     notice_end_date: Mapped[date | None] = mapped_column(Date)
     status: Mapped[BillStatus] = mapped_column(
