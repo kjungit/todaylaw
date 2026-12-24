@@ -41,7 +41,7 @@ export default function AboutPage() {
           </div>
           <div className="flex flex-col gap-0.5 px-3.5 py-3">
             <span className="text-[14px] font-bold">열린국회정보 (국회사무처)</span>
-            <span className="text-[13px] text-muted">발의 법안, 발의자, 진행 경과, 본회의 표결, 청원</span>
+            <span className="text-[13px] text-muted">발의 법안, 발의자, 진행 경과, 입법예고, 본회의 표결, 청원</span>
           </div>
         </div>
         <Body>공공데이터는 각 기관의 이용 조건에 따라 출처를 밝혀 사용합니다.</Body>
@@ -82,8 +82,7 @@ export default function AboutPage() {
           해석하지 않습니다. 정당은 표결 당시 소속입니다.
         </Body>
         <Body>
-          텔레그램 채널에서 따로 소개하는 법령은 생활에 영향이 큰 시행 법령을 기준으로 고릅니다. 잘못된 정보는 문의 메일로
-          알려주시면 원본과 대조해 영업일 3일 안에 고칩니다.
+          잘못된 정보는 문의 메일로 알려주시면 원본과 대조해 영업일 3일 안에 고칩니다.
         </Body>
       </Block>
 
