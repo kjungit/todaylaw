@@ -9,6 +9,12 @@ import type { BillDetail, BillStatus } from "@/lib/types";
  */
 type Bill = Pick<BillDetail, "fact" | "progress">;
 
+/**
+ * AI 해설이 있는 범위 — 이날 이후 발의됐거나, 이날 이후 본회의에서 표결한 법안.
+ * vote 는 API app/ingest/jobs.py 의 VOTE_SUMMARY_SINCE 와 같은 날이어야 한다.
+ */
+export const AI_SINCE = { propose: "2026-09-01", vote: "2026-12-25" };
+
 const LAW_COMMITTEE = "법제사법위원회";
 const PASS = ["원안가결", "수정가결", "대안가결", "위원회안가결", "번안가결", "가결"];
 const MERGED = ["대안반영폐기", "수정안반영폐기"];

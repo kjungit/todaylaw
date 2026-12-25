@@ -4,7 +4,7 @@ import { CardMaker } from "@/components/CardMaker";
 import { Columns } from "@/components/feed/Columns";
 import { PageHeader } from "@/components/feed/PageHeader";
 import { apiOrNull } from "@/lib/api";
-import { CARD_KINDS } from "@/lib/cards";
+import { cardKinds } from "@/lib/cards";
 import { isIsoDate } from "@/lib/format";
 import { cardImagePath, imageFileName, lawVersion } from "@/lib/share-paths";
 import type { LawDetail } from "@/lib/types";
@@ -37,7 +37,7 @@ export default async function CardPage({ params, searchParams }: Props) {
           <span className="text-[18px] font-bold tracking-[-0.02em]">{title}</span>
         </div>
         <CardMaker
-          cards={CARD_KINDS.law.map((n) => cardImagePath("law", fact.law_id, n, on))}
+          cards={cardKinds("law").map((n) => cardImagePath("law", fact.law_id, n, on))}
           summary={cardImagePath("law", fact.law_id, "summary", on)}
           fileBase={imageFileName(fact.official_name, fact.effective_date).replace(/\.png$/, "")}
           title={title}

@@ -31,7 +31,7 @@ PASSED = (BillStatus.passed, BillStatus.promulgated)
 RESULT_KEYS = {1: "yes", 2: "no", 3: "abstain", 4: "absent"}
 
 
-def _tally(vote: BillVote) -> VoteTally:
+def vote_tally(vote: BillVote) -> VoteTally:
     absent = 0
     if vote.member_total is not None and vote.vote_total is not None:
         absent = max(vote.member_total - vote.vote_total, 0)
@@ -49,7 +49,7 @@ async def bill_vote(session: AsyncSession, bill_id: str) -> BillVoteOut | None:
     vote = await session.get(BillVote, bill_id)
     if vote is None:
         return None
-    out = BillVoteOut(**_tally(vote).model_dump())
+    out = BillVoteOut(**vote_tally(vote).model_dump())
     if not vote.member_ids:
         return out
 
@@ -146,7 +146,7 @@ async def _attach_tallies(session: AsyncSession, items: list[BillItem]) -> None:
     if not ids:
         return
     rows = await session.execute(select(BillVote).where(BillVote.bill_id.in_(ids)))
-    tallies = {vote.bill_id: _tally(vote) for vote in rows.scalars()}
+    tallies = {vote.bill_id: vote_tally(vote) for vote in rows.scalars()}
     for item in items:
         item.tally = tallies.get(item.fact.bill_id)
 

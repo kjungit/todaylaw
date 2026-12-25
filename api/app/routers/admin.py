@@ -26,6 +26,7 @@ from app.db import SessionDep
 from app.models import (
     AISummary,
     Bill,
+    BillVote,
     IngestFailure,
     Law,
     LawVersion,
@@ -39,15 +40,18 @@ from app.notify.digest import (
     TELEGRAM,
     load_bill_items,
     load_items,
+    load_vote_items,
     pending_channels,
     posted_channels,
     publish,
     resolve_stuck,
+    vote_days,
 )
 from app.notify.social import LABELS, SPECS, load_posters
 from app.notify.telegram import (
+    VOTE_KEY,
     Telegram,
-    item_capture_url,
+    item_images,
     item_url,
     social_caption,
     telegram_dependency,
@@ -67,8 +71,8 @@ CHANNEL_LABELS = {TELEGRAM: "텔레그램", "threads": "스레드", "instagram":
 
 
 class AdminPostItem(BaseModel):
-    kind: str  # law 시행 법령 / bill 발의 의안
-    key: str  # publish 대상 식별자 — 법령: version_id, 의안: bill_id
+    kind: str  # law 시행 법령 / bill 발의 의안 / vote 본회의 표결
+    key: str  # publish 대상 식별자 — 법령: version_id, 발의: bill_id, 표결: "vote:" + bill_id
     version_id: int | None  # 법령만
     law_id: str | None  # 법령만
     bill_id: str | None  # 의안만
@@ -77,12 +81,15 @@ class AdminPostItem(BaseModel):
     dept_name: str | None  # 법령만
     proposer: str | None  # 의안만 — "홍길동 의원 외 9인"
     committee: str | None  # 의안만 — 소관위 (회부 전이면 None)
-    effective_date: date  # 법령 시행일 / 의안 발의일
+    effective_date: date  # 법령 시행일 / 의안 발의일 / 표결일
+    vote_result: str | None  # 표결만 — "본회의 통과" · "본회의 부결" · "재표결 부결"
+    vote_counts: str | None  # 표결만 — "찬성 174 · 반대 84 · 기권 7 · 불참 34"
     easy_name: str | None
     one_liner: str | None
     impact: str | None  # life/business/public/formal — "생활 밀접만 보기" 필터
     url: str  # 사이트 상세
     image_url: str  # 카드 이미지(PNG) — 미리보기와 텔레그램·스레드가 같은 그림
+    extra_image_url: str | None  # 함께 묶어 올릴 수 있는 둘째 장 (정당별 표결)
     caption: str  # SNS 기본 캡션(평문). 관리자가 고쳐서 보낼 수 있다
     posted: dict[str, datetime]  # {채널: 게시 시각} — 나간 채널만
     pending: dict[str, bool]  # 결과를 못 적은 채널 — True 확인 필요(끊김) / False 올리는 중
@@ -95,7 +102,9 @@ class AdminChannel(BaseModel):
 
 class AdminPostsOut(BaseModel):
     day: date
-    kind: str  # law | bill — items 가 그날 시행분인지 발의분인지
+    kind: str  # law | bill | vote — items 가 그날 시행분 · 발의분 · 표결분인지
+    prev_day: date | None = None  # 표결만 — 바로 전 · 다음 표결일 (본회의는 가끔 열린다)
+    next_day: date | None = None
     channels: list[AdminChannel]  # 지금 올릴 수 있는 채널 (토큰이 있는 SNS 만)
     items: list[AdminPostItem]
 
@@ -103,6 +112,7 @@ class AdminPostsOut(BaseModel):
 class PublishIn(BaseModel):
     channels: list[str] = Field(min_length=1)
     caption: str | None = Field(None, max_length=2200)  # 비우면 기본 캡션
+    album: bool = True  # 둘째 장이 있으면 묶어 올린다
 
 
 class PublishOut(BaseModel):
@@ -132,12 +142,20 @@ async def _enabled_channels(session) -> list[AdminChannel]:
 async def list_posts(
     session: SessionDep,
     day: Annotated[date | None, Query()] = None,
-    kind: Annotated[Literal["law", "bill"], Query()] = "law",
+    kind: Annotated[Literal["law", "bill", "vote"], Query()] = "law",
 ) -> AdminPostsOut:
-    """그날 시행분(law) 또는 발의분(bill) 전부 + 채널별 게시 상태. 기본은 오늘 시행분."""
+    """그날 시행분(law) · 발의분(bill) · 본회의 표결분(vote) 전부 + 채널별 게시 상태.
+
+    날짜를 안 주면 오늘, 표결은 가장 최근 표결일.
+    """
     settings = get_settings()
+    before = after = None
+    if kind == "vote":
+        day, before, after = await vote_days(session, day)
     day = day or today_kst()
-    if kind == "bill":
+    if kind == "vote":
+        items = await load_vote_items(session, day=day)
+    elif kind == "bill":
         items = await load_bill_items(session, day=day)
     else:
         items = await load_items(session, day=day)
@@ -147,6 +165,8 @@ async def list_posts(
     return AdminPostsOut(
         day=day,
         kind=kind,
+        prev_day=before,
+        next_day=after,
         channels=await _enabled_channels(session),
         items=[
             AdminPostItem(
@@ -161,16 +181,20 @@ async def list_posts(
                 proposer=i.proposer,
                 committee=i.committee,
                 effective_date=i.effective_date,
+                vote_result=i.vote.result if i.vote else None,
+                vote_counts=i.vote.counts if i.vote else None,
                 easy_name=i.easy_name,
                 one_liner=i.one_liner,
                 impact=i.impact,
                 url=item_url(settings.site_url, i),
-                image_url=item_capture_url(settings.site_url, i),
+                image_url=images[0],
+                extra_image_url=images[1] if len(images) > 1 else None,
                 caption=social_caption(i, today, settings.site_url),
                 posted=done.get(i.key, {}),
                 pending=pending.get(i.key, {}),
             )
             for i in items
+            for images in [item_images(settings.site_url, i)]
         ],
     )
 
@@ -182,7 +206,7 @@ async def publish_post(
     session: SessionDep,
     telegram: Annotated[Telegram, Depends(telegram_dependency)],
 ) -> PublishOut:
-    """`target` 은 목록의 `key` — 법령은 version_id, 의안은 bill_id."""
+    """`target` 은 목록의 `key` — 법령은 version_id, 발의는 bill_id, 표결은 "vote:" + bill_id."""
     settings = get_settings()
     unknown = [c for c in body.channels if c not in (TELEGRAM, *SPECS)]
     if unknown:
@@ -192,7 +216,13 @@ async def publish_post(
 
     caption = (body.caption or "").strip() or None
     result = await publish(
-        session, telegram, settings, target, channels=set(body.channels), caption=caption
+        session,
+        telegram,
+        settings,
+        target,
+        channels=set(body.channels),
+        caption=caption,
+        album=body.album,
     )
     if result.status == "not_found":
         raise HTTPException(404, "대상을 찾을 수 없어요.")
@@ -387,14 +417,14 @@ async def overview(session: SessionDep) -> OverviewOut:
 # --- 게시 이력 -------------------------------------------------------------------
 
 class HistoryItem(BaseModel):
-    kind: str  # law | bill
-    key: str  # 법령: version_id, 의안: bill_id
+    kind: str  # law | bill | vote
+    key: str  # PostItem.key — 법령: version_id, 발의: bill_id, 표결: "vote:" + bill_id
     version_id: int | None
     law_id: str | None
     bill_id: str | None
     official_name: str
     law_type: str | None  # 법령만
-    effective_date: date  # 법령 시행일 / 의안 발의일
+    effective_date: date  # 법령 시행일 / 의안 발의일 / 표결일
     channel: str
     post_id: str | None
     posted_at: datetime
@@ -410,10 +440,11 @@ async def history(
     settings = get_settings()
     # 법령 버전이든 의안이든 한 목록에 — 대상 열이 둘이라 outer join 으로 붙인다
     stmt = (
-        select(SocialPost, LawVersion, Law, Bill)
+        select(SocialPost, LawVersion, Law, Bill, BillVote.vote_date)
         .outerjoin(LawVersion, LawVersion.id == SocialPost.version_id)
         .outerjoin(Law, Law.law_id == LawVersion.law_id)
         .outerjoin(Bill, Bill.bill_id == SocialPost.bill_id)
+        .outerjoin(BillVote, BillVote.bill_id == SocialPost.bill_id)
         .where(SocialPost.pending.is_(False))
         .order_by(SocialPost.posted_at.desc())
         .limit(limit)
@@ -422,18 +453,19 @@ async def history(
         stmt = stmt.where(SocialPost.channel == channel)
     out = []
     site = settings.site_url.rstrip("/")
-    for post, version, law, bill in await session.execute(stmt):
+    for post, version, law, bill, vote_date in await session.execute(stmt):
         if bill is not None:
+            voted = (bill.revote_date or vote_date) if post.is_vote else None
             out.append(
                 HistoryItem(
-                    kind="bill",
-                    key=bill.bill_id,
+                    kind="vote" if post.is_vote else "bill",
+                    key=f"{VOTE_KEY}{bill.bill_id}" if post.is_vote else bill.bill_id,
                     version_id=None,
                     law_id=None,
                     bill_id=bill.bill_id,
                     official_name=bill.name,
                     law_type=None,
-                    effective_date=bill.propose_date,
+                    effective_date=voted or bill.propose_date,
                     channel=post.channel,
                     post_id=post.post_id,
                     posted_at=post.posted_at,

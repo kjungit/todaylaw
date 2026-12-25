@@ -60,16 +60,16 @@ export function History() {
               <span className="w-[64px] shrink-0 font-semibold">{CHANNEL_LABEL[r.channel] ?? r.channel}</span>
               <span
                 className={`hidden shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold sm:inline ${
-                  r.kind === "bill" ? "border border-point text-point" : r.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken text-muted"
+                  r.kind !== "law" ? "border border-point text-point" : r.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken text-muted"
                 }`}
               >
-                {r.kind === "bill" ? "법안" : (r.law_type ?? "법령")}
+                {r.kind === "vote" ? "표결" : r.kind === "bill" ? "법안" : (r.law_type ?? "법령")}
               </span>
               <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline">
                 {r.official_name}
               </a>
               <span className="tnum hidden shrink-0 text-muted md:inline">
-                {r.kind === "bill" ? "발의" : "시행"} {r.effective_date.slice(5).replace("-", "/")}
+                {r.kind === "vote" ? "표결" : r.kind === "bill" ? "발의" : "시행"} {r.effective_date.slice(5).replace("-", "/")}
               </span>
               <a href={r.url} target="_blank" rel="noreferrer" className="shrink-0 text-muted" aria-label="상세">
                 <ExternalLink className="h-3.5 w-3.5" />

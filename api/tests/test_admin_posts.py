@@ -12,7 +12,7 @@ from app.auth import upsert_user
 from app.config import get_settings
 from app.db import get_session
 from app.ingest.fixture import FixtureAssemblyClient, FixtureLawClient
-from app.ingest.jobs import bill_sync, law_sync
+from app.ingest.jobs import bill_sync, law_sync, vote_sync
 from app.main import app
 from app.models import Bill, LawVersion, SocialPost
 from app.notify.digest import telegram_digest
@@ -172,6 +172,10 @@ async def test_unknown_channel_and_missing_item(client):
 
 # --- 발의 의안 ------------------------------------------------------------------
 
+def _propose_image(bill_id: str) -> str:
+    return f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}&stage=propose"
+
+
 async def _bill_id(session) -> str:
     """픽스처 의안 중 DAY(2026-09-21) 에 발의된 것 하나."""
     await bill_sync(session, FixtureAssemblyClient(get_settings().fixtures_dir))
@@ -191,7 +195,8 @@ async def test_bills_are_listed_by_propose_date_with_bill_caption(client):
     assert item["effective_date"] == DAY.isoformat()  # 의안은 발의일
     assert item["proposer"] and item["posted"] == {}
     assert item["url"] == f"https://todaylaw.kr/bill/{bill_id}"
-    assert item["image_url"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
+    assert item["image_url"] == _propose_image(bill_id) and item["extra_image_url"] is None
+    assert item["vote_result"] is None and body["prev_day"] is None
     assert item["caption"].startswith("📝 9월 21일 발의")
     assert f"/bill/{bill_id}" not in item["caption"]
     # 대표발의 의원 · 발의자 정당이 해시태그로 붙는다 (픽스처: 홍길동 · 가나당 · 다라당)
@@ -216,9 +221,9 @@ async def test_publish_bill_per_channel_and_history(client):
     assert body["status"] == "posted" and body["channels"] == {"telegram": True, "threads": True}
     assert sorted(body["posted"]) == ["telegram", "threads"]
     sent = telegram.sent[-1]
-    assert sent["photo"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
+    assert sent["photo"] == _propose_image(bill_id)
     assert sent["caption"].startswith("📝 9월 21일 발의")
-    assert threads.sent[-1]["image_url"] == f"https://todaylaw.kr/api/capture?type=bill&id={bill_id}"
+    assert threads.sent[-1]["image_url"] == _propose_image(bill_id)
 
     rows = (
         await session.execute(select(SocialPost).where(SocialPost.bill_id == bill_id))
@@ -239,6 +244,110 @@ async def test_publish_bill_per_channel_and_history(client):
     assert {(r["kind"], r["key"]) for r in history} == {("bill", bill_id)}
     assert history[0]["url"] == f"https://todaylaw.kr/bill/{bill_id}"
     assert history[0]["effective_date"] == DAY.isoformat()
+
+
+# --- 본회의 표결 ----------------------------------------------------------------
+
+VOTED = "PRC_A2B6C0D1E2F3"  # 2026-09-25 수정가결 (찬성 3 · 반대 1 · 기권 1 · 불참 1)
+
+
+async def _votes(session) -> None:
+    assembly = FixtureAssemblyClient(get_settings().fixtures_dir)
+    await bill_sync(session, assembly)
+    await vote_sync(session, assembly)
+
+
+async def test_vote_tab_opens_latest_vote_day_and_walks_between_days(client):
+    c, *_, session = client
+    empty = (await c.get("/api/admin/posts?kind=vote", headers=_as("boss"))).json()
+    assert empty["items"] == [] and empty["prev_day"] is None  # 표결이 하나도 없어도 열린다
+
+    await _votes(session)
+    body = (await c.get("/api/admin/posts?kind=vote", headers=_as("boss"))).json()
+    assert body["day"] == "2026-09-25" and body["next_day"] is None
+    assert [i["key"] for i in body["items"]] == [f"vote:{VOTED}"]
+    item = body["items"][0]
+    assert item["kind"] == "vote" and item["effective_date"] == "2026-09-25"
+    assert item["vote_result"] == "본회의 통과"
+    assert item["vote_counts"] == "찬성 3 · 반대 1 · 기권 1 · 불참 1"
+    assert item["caption"].startswith("🗳️ 9월 25일 본회의 통과\n찬성 3 · 반대 1")
+    image = f"https://todaylaw.kr/api/capture?type=bill&id={VOTED}"
+    assert (item["image_url"], item["extra_image_url"]) == (image, f"{image}&n=vote")
+
+    older = (
+        await c.get(f"/api/admin/posts?kind=vote&day={body['prev_day']}", headers=_as("boss"))
+    ).json()
+    assert older["day"] == "2026-03-12" and older["next_day"] == "2026-09-25"
+    # 표결이 없는 날을 골라도 앞뒤 표결일은 알려 준다
+    between = (await c.get("/api/admin/posts?kind=vote&day=2026-05-01", headers=_as("boss"))).json()
+    assert between["items"] == []
+    assert (between["prev_day"], between["next_day"]) == ("2026-03-12", "2026-09-25")
+
+
+async def test_same_bill_posts_once_for_propose_and_once_for_vote(client):
+    c, telegram, threads, session = client
+    await _votes(session)
+    proposed = await session.scalar(select(Bill.propose_date).where(Bill.bill_id == VOTED))
+
+    async def post(key, **body):
+        url = f"/api/admin/posts/{key}/publish"
+        return (await c.post(url, headers=_as("boss"), json=body)).json()
+
+    both = ["telegram", "threads"]
+    assert (await post(VOTED, channels=both))["status"] == "posted"
+    body = await post(f"vote:{VOTED}", channels=both)
+    assert body["status"] == "posted" and sorted(body["posted"]) == both
+    assert (await post(f"vote:{VOTED}", channels=both))["status"] == "already_posted"
+    assert (await post(VOTED, channels=both))["status"] == "already_posted"
+
+    # 발의는 한 장, 표결은 두 장 묶음
+    assert [m["method"] for m in telegram.sent] == ["sendPhoto", "sendMediaGroup"]
+    assert [m["kind"] for m in threads.sent] == ["image", "album"]
+    assert telegram.sent[0]["caption"].startswith("📝")
+    assert telegram.sent[1]["caption"].startswith("🗳️")
+    assert telegram.sent[1]["photos"][1].endswith("&n=vote")
+
+    history = (await c.get("/api/admin/history", headers=_as("boss"))).json()
+    assert {(r["kind"], r["key"], r["effective_date"]) for r in history} == {
+        ("bill", VOTED, proposed.isoformat()),
+        ("vote", f"vote:{VOTED}", "2026-09-25"),
+    }
+    # 각 탭은 자기 소식의 게시 상태만 보여 준다
+    bills = (
+        await c.get(f"/api/admin/posts?kind=bill&day={proposed}", headers=_as("boss"))
+    ).json()
+    votes = (await c.get("/api/admin/posts?kind=vote", headers=_as("boss"))).json()
+    assert sorted(next(i for i in bills["items"] if i["key"] == VOTED)["posted"]) == both
+    assert sorted(votes["items"][0]["posted"]) == both
+
+
+async def test_vote_post_can_send_only_the_first_image(client):
+    c, telegram, threads, session = client
+    await _votes(session)
+    await c.post(
+        f"/api/admin/posts/vote:{VOTED}/publish",
+        headers=_as("boss"),
+        json={"channels": ["telegram", "threads"], "album": False},
+    )
+    assert telegram.sent[-1]["method"] == "sendPhoto"
+    assert threads.sent[-1]["kind"] == "image"
+
+
+async def test_failed_vote_post_keeps_the_propose_record(client):
+    """표결 게시가 실패해 선점을 풀 때 같은 법안의 발의 기록까지 지우면 안 된다."""
+    c, telegram, threads, session = client
+    await _votes(session)
+    url = f"/api/admin/posts/{VOTED}/publish"
+    await c.post(url, headers=_as("boss"), json={"channels": ["threads"]})
+    threads.fail = True
+    res = await c.post(
+        f"/api/admin/posts/vote:{VOTED}/publish",
+        headers=_as("boss"),
+        json={"channels": ["threads"]},
+    )
+    assert res.json()["status"] == "failed" and res.json()["posted"] == {}
+    rows = (await session.scalars(select(SocialPost).where(SocialPost.bill_id == VOTED))).all()
+    assert [(r.is_vote, r.pending) for r in rows] == [(False, False)]
 
 
 async def test_interrupted_post_needs_check_then_retry_or_done(client):

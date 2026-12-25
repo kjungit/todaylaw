@@ -164,6 +164,7 @@ class SocialPost(Base):
     """채널별 게시 기록 — 한 법령 버전(또는 의안)이 텔레그램·스레드·인스타 각각에 언제 나갔는지.
 
     대상은 둘 중 하나다: 법령은 version_id, 의안은 bill_id (CHECK 로 정확히 하나만).
+    의안은 발의 소식과 본회의 표결 소식(is_vote)을 따로 한 번씩 올린다.
     (대상, channel) 유일 제약이 선점 역할을 한다: 발송 직전에 INSERT 해 두고 실패하면 지운다.
     law_versions.posted_at 은 텔레그램 발송 시각을 그대로 비추는 열로 남긴다(선별 DM 목록·인덱스).
     """
@@ -177,6 +178,7 @@ class SocialPost(Base):
     bill_id: Mapped[str | None] = mapped_column(
         String(50), ForeignKey("bills.bill_id", ondelete="CASCADE")
     )
+    is_vote: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     channel: Mapped[str] = mapped_column(String(20), nullable=False)  # telegram|threads|instagram
     post_id: Mapped[str | None] = mapped_column(String(100))  # 플랫폼이 준 게시물 ID (있으면)
     posted_at: Mapped[datetime] = mapped_column(
@@ -187,7 +189,7 @@ class SocialPost(Base):
 
     __table_args__ = (
         UniqueConstraint("version_id", "channel", name="uq_social_post"),
-        UniqueConstraint("bill_id", "channel", name="uq_social_post_bill"),
+        UniqueConstraint("bill_id", "is_vote", "channel", name="uq_social_post_bill"),
         CheckConstraint(
             "(version_id IS NULL) <> (bill_id IS NULL)", name="ck_social_post_target"
         ),

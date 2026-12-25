@@ -203,8 +203,9 @@ uv run python -m app.ingest.run --job telegram_digest   # 08:00. 'all' 에는 �
 | `/api/og?type=law&id=901766` | 1200×630 | `og:image` / `twitter:image` (상세 페이지 메타에 연결됨) |
 | `/api/og?type=law&id=901766&variant=kakao` | 800×400 | 카카오 SDK 공유용 (앱키 발급 후) |
 | `/api/card?type=law&id=901766&n=1..4` | 1080×1350 | 카드뉴스 4장 (표지 · 전후 비교 · 해설 · 정리) — `/law/[id]/card` 에서 저장·공유 |
+| `/api/card?type=bill&id=PRC_…&n=1..4` | 1080×1350 | 법안 카드뉴스 3장 (표지 · 해설 · 정리), 본회의 표결을 마쳤으면 정리 앞에 표결까지 4장 |
 | `/api/card?type=law&id=901766&n=summary` | 1080×1350 | 요약 1장 (카톡·스토리용, 법안도 지원) |
-| `/api/capture?type=law&id=901766` | 1080×1350 | 요약 1장과 같은 이미지 (텔레그램 채널이 쓰는 예전 주소) |
+| `/api/capture?type=law&id=901766` | 1080×1350 | 요약 1장과 같은 이미지 (SNS 게시가 쓰는 주소). 법안은 `&stage=propose` 발의 카드로 고정 · `&n=vote` 정당별 표결 |
 
 `next/og` 는 woff2 를 못 읽으므로 `web/assets/fonts/` 의 Pretendard OTF(SIL OFL)를 직접 로드합니다.
 하단 도메인 표기는 `NEXT_PUBLIC_SITE_DOMAIN`(기본 `todaylaw.site`).
