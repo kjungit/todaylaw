@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.summarizer import DiffPair, Summarizer, SummaryContext
@@ -394,7 +394,7 @@ async def bill_sync(
             if not await _store_bill(session, parsed, result):
                 continue
             try:
-                reasons += await _fill_reason(session, client, parsed)
+                reasons += await _fill_reason(session, client, parsed.bill_id)
                 proposers += await _fill_proposers(session, client, parsed)
             except Exception as exc:  # noqa: BLE001 — 부가 정보 실패로 의안 자체를 버리지 않는다
                 log.warning("의안 부가정보 실패 %s: %s", parsed.bill_id, exc)
@@ -425,17 +425,17 @@ async def _store_bill(session: AsyncSession, parsed: ParsedBill, result: JobResu
     return True
 
 
-async def _fill_reason(session: AsyncSession, client: AssemblyClient, parsed: ParsedBill) -> int:
-    bill = await session.get(Bill, parsed.bill_id)
-    if bill is None or bill.proposal_reason or not parsed.bill_no:
+async def _fill_reason(session: AsyncSession, client: AssemblyClient, bill_id: str) -> int:
+    bill = await session.get(Bill, bill_id)
+    if bill is None or bill.proposal_reason or not bill.bill_no:
         return 0
     try:
-        text = parse_summary(await client.summary(parsed.bill_no))
+        text = parse_summary(await client.summary(bill.bill_no))
     except AssemblyApiError as exc:
         if exc.is_no_data:
             return 0  # 막 접수된 의안은 아직 제안이유가 없다 — 다음 배치에서 다시 본다.
         raise
-    await repo.set_proposal_reason(session, parsed.bill_id, text)
+    await repo.set_proposal_reason(session, bill_id, text)
     return 1 if text else 0
 
 
@@ -681,6 +681,28 @@ async def _fetch(coro, parse) -> tuple[Any, BaseException | None]:
         return None, exc
 
 
+# 이날 이후 본회의에서 표결한 법안은 언제 발의됐든 요약한다 (그 전 표결분은 채우지 않는다).
+# 웹 lib/bill-progress.ts 의 AI_SINCE 와 같은 날 — 화면에 "언제부터" 를 이 날짜로 적는다.
+VOTE_SUMMARY_SINCE = date(2026, 12, 25)
+
+
+async def _fill_voted_reasons(session: AsyncSession, client: AssemblyClient) -> int:
+    """오래전에 발의돼 이제 표결된 법안의 제안이유(요약 재료). bill_sync 는 최근 발의분만 받는다."""
+    todo = await session.scalars(
+        select(BillVote.bill_id)
+        .join(Bill, Bill.bill_id == BillVote.bill_id)
+        .where(BillVote.vote_date >= VOTE_SUMMARY_SINCE, Bill.proposal_reason.is_(None))
+    )
+    filled = 0
+    for bill_id in todo.all():
+        try:
+            filled += await _fill_reason(session, client, bill_id)
+        except Exception as exc:  # noqa: BLE001 — 부가 정보. 다음 배치에서 다시 본다
+            log.warning("표결 법안 제안이유 실패 %s: %s", bill_id, exc)
+    await session.commit()
+    return filled
+
+
 async def vote_sync(
     session: AsyncSession, client: AssemblyClient, *, member_budget: int = VOTE_MEMBER_BUDGET
 ) -> JobResult:
@@ -756,6 +778,8 @@ async def vote_sync(
             if filled % 50 == 0:
                 await session.commit()
         await session.commit()
+        if reasons := await _fill_voted_reasons(session, client):
+            result.notes.append(f"표결 법안 제안이유 +{reasons}")
         result.notes.append(
             f"표결 {len(bills & set(ids))}건(다른 안건 {len(set(ids) - bills)}건 제외) · "
             f"의원별 +{filled} · 남은 {max(len(todo) - filled, 0)}"
@@ -1071,10 +1095,12 @@ async def _bill_contexts(session: AsyncSession, since: date | None) -> list[Summ
     """최신 발의순. 제안이유가 있는 것만 (없으면 요약할 근거가 없다).
 
     `since` 이전 의안은 요약하지 않는다 — 22대 전체(2만 건)를 다 요약할 이유가 없다.
+    다만 새로 본회의 표결을 한 법안은 오래전에 발의됐어도 요약한다(VOTE_SUMMARY_SINCE).
     """
     stmt = select(Bill).where(Bill.proposal_reason.is_not(None))
     if since is not None:
-        stmt = stmt.where(Bill.propose_date >= since)
+        voted = select(BillVote.bill_id).where(BillVote.vote_date >= VOTE_SUMMARY_SINCE)
+        stmt = stmt.where(or_(Bill.propose_date >= since, Bill.bill_id.in_(voted)))
     rows = await session.execute(stmt.order_by(Bill.propose_date.desc(), Bill.bill_no.desc()))
     return [
         SummaryContext(

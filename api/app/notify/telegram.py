@@ -35,6 +35,10 @@ class Telegram(Protocol):
 
     async def send_photo(self, chat_id: str | int, photo_url: str, caption: str) -> dict | None: ...
 
+    async def send_album(
+        self, chat_id: str | int, photo_urls: list[str], caption: str
+    ) -> dict | None: ...
+
     async def edit_reply_markup(
         self, chat_id: str | int, message_id: int, reply_markup: dict
     ) -> dict | None: ...
@@ -64,6 +68,11 @@ class StubTelegram:
     async def send_photo(self, chat_id, photo_url, caption):
         return await self._record("sendPhoto", chat_id=chat_id, photo=photo_url, caption=caption)
 
+    async def send_album(self, chat_id, photo_urls, caption):
+        return await self._record(
+            "sendMediaGroup", chat_id=chat_id, photos=photo_urls, caption=caption
+        )
+
     async def edit_reply_markup(self, chat_id, message_id, reply_markup):
         return await self._record(
             "editMessageReplyMarkup",
@@ -81,12 +90,14 @@ class LiveTelegram:
 
     def __init__(self, token: str) -> None:
         self._client = httpx.AsyncClient(
-            base_url=f"https://api.telegram.org/bot{token}", timeout=httpx.Timeout(15.0)
+            base_url=f"https://api.telegram.org/bot{token}"
         )
 
-    async def _call(self, method: str, payload: dict[str, Any]) -> dict | None:
+    async def _call(
+        self, method: str, payload: dict[str, Any], timeout: float = 15.0
+    ) -> dict | None:
         try:
-            response = await self._client.post(f"/{method}", json=payload)
+            response = await self._client.post(f"/{method}", json=payload, timeout=timeout)
             body = response.json()
             if not body.get("ok"):
                 log.warning("telegram %s 실패: %s", method, body.get("description"))
@@ -112,6 +123,13 @@ class LiveTelegram:
             "sendPhoto",
             {"chat_id": chat_id, "photo": photo_url, "caption": caption, "parse_mode": "HTML"},
         )
+
+    async def send_album(self, chat_id, photo_urls, caption):
+        """여러 장을 한 묶음으로 (2~10장). 캡션은 첫 장에만 달아야 묶음의 글로 보인다."""
+        media: list[dict[str, Any]] = [{"type": "photo", "media": url} for url in photo_urls]
+        media[0] |= {"caption": caption, "parse_mode": "HTML"}
+        # 텔레그램이 그림을 전부 받아 간 뒤에 답한다 — 늦은 답을 실패로 알고 두 번 올리지 않게 길게
+        return await self._call("sendMediaGroup", {"chat_id": chat_id, "media": media}, timeout=45)
 
     async def edit_reply_markup(self, chat_id, message_id, reply_markup):
         return await self._call(
@@ -152,13 +170,38 @@ def telegram_dependency() -> Telegram:
 
 # --- 메시지 ---------------------------------------------------------------
 
+@dataclass(frozen=True, slots=True)
+class VoteNews:
+    """본회의 표결 소식 — 숫자는 국회 기록 그대로. 다시 표결했으면 숫자는 첫 표결의 것이다."""
+
+    first_date: date
+    yes: int
+    no: int
+    abstain: int
+    absent: int
+    passed: bool  # 마지막 결과
+    revoted: bool = False
+    amended: bool = False  # 내용을 고쳐 통과(수정가결)
+    has_parties: bool = False  # 정당별 집계가 있어 표결 이미지를 그릴 수 있나
+    promulgated: bool = False
+    starts: date | None = None  # 공포된 법의 시행일 (알 때만)
+
+    @property
+    def result(self) -> str:
+        return f"{'재표결' if self.revoted else '본회의'} {'통과' if self.passed else '부결'}"
+
+    @property
+    def counts(self) -> str:
+        return f"찬성 {self.yes} · 반대 {self.no} · 기권 {self.abstain} · 불참 {self.absent}"
+
+
 @dataclass(slots=True)
 class PostItem:
-    """발송 후보 한 건 — 시행 법령 버전(kind="law") 또는 발의 의안(kind="bill").
+    """발송 후보 한 건 — 시행 법령 버전(law) · 발의 의안(bill) · 본회의 표결(vote).
 
     법령은 version_id·law_id, 의안은 bill_id 가 채워진다. `effective_date` 는 기준일 — 법령은
-    시행일, 의안은 발의일. `key` 는 관리자 API 가 쓰는 대상 식별자
-    (법령: 버전 id 숫자, 의안: bill_id).
+    시행일, 발의는 발의일, 표결은 (마지막) 표결일. `key` 는 관리자 API 가 쓰는 대상 식별자
+    (법령: 버전 id 숫자, 발의: bill_id, 표결: "vote:" + bill_id).
     """
 
     version_id: int | None
@@ -172,7 +215,8 @@ class PostItem:
     impact: str | None = None  # 영향도 (ai.summarizer.IMPACTS). 관리자 "생활 밀접만" 필터용
     # 현행(그 법령의 마지막 버전)이 아니면 링크가 그날 버전을 가리켜야 한다 (?on=)
     is_current: bool = True
-    kind: str = "law"  # law | bill
+    kind: str = "law"  # law | bill | vote
+    vote: VoteNews | None = None  # kind="vote" 만
     bill_id: str | None = None
     proposer: str | None = None  # 의안: "홍길동 의원 외 9인"
     committee: str | None = None  # 의안: 소관위 (회부 전이면 None)
@@ -183,12 +227,12 @@ class PostItem:
 
     @property
     def key(self) -> str:
+        if self.kind == "vote":
+            return f"{VOTE_KEY}{self.bill_id}"
         return self.bill_id if self.kind == "bill" else str(self.version_id)
 
 
-def is_bill_key(key: str) -> bool:
-    """관리자 API 의 대상 식별자 — 숫자면 법령 버전 id, 아니면 bill_id (PRC_… 꼴)."""
-    return not key.isdigit()
+VOTE_KEY = "vote:"  # 본회의 표결 소식의 대상 식별자 앞머리
 
 
 def _e(text: str) -> str:
@@ -210,14 +254,15 @@ def bill_url(site_url: str, bill_id: str) -> str:
 
 
 def item_url(site_url: str, item: PostItem) -> str:
-    if item.kind == "bill":
+    if item.kind != "law":
         return bill_url(site_url, item.bill_id or "")
     return law_url(site_url, item.law_id or "", None if item.is_current else item.effective_date)
 
 
 def _bill_meta(item: PostItem) -> str:
-    """의안 캡션 꼬리 — 정식명칭 · 발의자 · 소관위."""
-    return " · ".join(x for x in (item.official_name, item.proposer, item.committee) if x)
+    """의안 캡션 꼬리 — 정식명칭 · 발의자 · 소관위. 쉬운 이름이 없으면 제목과 같아 뺀다."""
+    name = item.official_name if item.easy_name else None
+    return " · ".join(x for x in (name, item.proposer, item.committee) if x)
 
 
 def pick_digest(items: list[PostItem]) -> list[PostItem]:
@@ -279,7 +324,12 @@ def candidates_message(day: date, items: list[PostItem]) -> tuple[str, dict]:
 
 
 def _head(item: PostItem, today: date) -> str:
-    """캡션 첫 줄 — 법령 "오늘부터 시행" / 의안 "11월 4일 발의" (의안은 '오늘'을 따지지 않는다)."""
+    """캡션 첫 줄 — 법령 "오늘부터 시행" / 의안 "11월 4일 발의" · "12월 2일 본회의 통과".
+
+    의안은 '오늘'을 따지지 않는다.
+    """
+    if item.vote:
+        return f"🗳️ {_day(item.effective_date)} {item.vote.result}"
     if item.kind == "bill":
         return f"📝 {_day(item.effective_date)} 발의"
     if item.effective_date == today:
@@ -287,13 +337,37 @@ def _head(item: PostItem, today: date) -> str:
     return f"💡 {_day(item.effective_date)} 시행"
 
 
+def _vote_counts(vote: VoteNews) -> str:
+    return f"첫 표결({_day(vote.first_date)}) {vote.counts}" if vote.revoted else vote.counts
+
+
+def _vote_notes(item: PostItem) -> list[str]:
+    """요약 아래 붙는 안내 — 고쳐서 통과했는지, 언제부터 시행되는지."""
+    vote = item.vote
+    if vote is None or not vote.passed:
+        return []
+    notes = []
+    if vote.amended:
+        # AI 요약은 제안이유로 만든다 — 고쳐진 최종 내용과 다를 수 있다
+        tail = " 위 요약은 발의 때 내용이에요." if item.one_liner else ""
+        notes.append(f"국회에서 내용을 고쳐 통과했어요.{tail}")
+    if vote.starts:
+        notes.append(f"{vote.starts.year}년 {_day(vote.starts)}부터 시행돼요.")
+    elif not vote.promulgated:
+        notes.append("아직 공포 전이에요.")
+    return ["", *notes] if notes else []
+
+
 def post_caption(item: PostItem, today: date, site_url: str) -> str:
     """개별 포스팅 캡션 — 캡처 이미지와 함께 간다."""
-    lines = [_head(item, today), ""]
-    lines.append(f"<b>{_e(item.easy_name or item.official_name)}</b>")
+    lines = [_head(item, today)]
+    if item.vote:
+        lines.append(_vote_counts(item.vote))
+    lines += ["", f"<b>{_e(item.easy_name or item.official_name)}</b>"]
     if item.one_liner:
         lines.append(_e(item.one_liner))
-    if item.kind == "bill":
+    lines += _vote_notes(item)
+    if item.kind != "law":
         meta = _bill_meta(item)
     else:
         meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
@@ -324,13 +398,17 @@ def social_caption(item: PostItem, today: date, site_url: str) -> str:
 
     링크 줄은 넣지 않는다 — 인스타 캡션 링크는 눌리지 않고, 긴 주소가 본문을 어지럽힌다.
     """
-    lines = [_head(item, today), "", item.easy_name or item.official_name]
+    lines = [_head(item, today)]
+    if item.vote:
+        lines.append(_vote_counts(item.vote))
+    lines += ["", item.easy_name or item.official_name]
     if item.one_liner:
         lines.append(item.one_liner)
+    lines += _vote_notes(item)
     name_tag = law_name_tag(item.official_name)
-    if item.kind == "bill":
+    if item.kind != "law":
         meta = _bill_meta(item)
-        base = ["#오늘의법", "#법안", "#국회"]
+        base = ["#오늘의법", "#법안", "#국회", *(["#본회의"] if item.vote else [])]
         words = (*item.keywords, *item.members, *item.parties)
     else:
         meta = " · ".join(x for x in (item.official_name, item.dept_name) if x)
@@ -361,10 +439,21 @@ def capture_url(
 
 def item_capture_url(site_url: str, item: PostItem, fmt: str | None = None) -> str:
     if item.kind == "bill":
+        # 표결을 마친 뒤에 올려도 발의 소식은 발의 카드로 — 글과 그림이 어긋나지 않게
+        return capture_url(site_url, item.bill_id or "", None, fmt, type_="bill") + "&stage=propose"
+    if item.kind == "vote":
         return capture_url(site_url, item.bill_id or "", None, fmt, type_="bill")
     return capture_url(
         site_url, item.law_id or "", None if item.is_current else item.effective_date, fmt
     )
+
+
+def item_images(site_url: str, item: PostItem, fmt: str | None = None) -> list[str]:
+    """올라가는 그림들 — 요약 카드, 그리고 표결 소식이면 정당별 표결 카드까지 두 장."""
+    first = item_capture_url(site_url, item, fmt)
+    if item.vote and item.vote.has_parties:
+        return [first, f"{first}&n=vote"]
+    return [first]
 
 
 def mark_posted(reply_markup: dict | None, callback_data: str) -> dict:

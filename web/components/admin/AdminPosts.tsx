@@ -1,23 +1,25 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, ExternalLink, Loader2, Send, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ImpactTag, isCloseToLife } from "@/components/ImpactTag";
 import { adminFetch } from "@/lib/admin";
-import { todayIso } from "@/lib/format";
+import { AI_SINCE } from "@/lib/bill-progress";
+import { formatMonthDay, todayIso } from "@/lib/format";
 import type { AdminPostItem, AdminPostsOut, AdminPublishOut } from "@/lib/types";
 
 import { AdminHeading } from "./AdminShell";
 
-// law 그날 시행 법령 · bill 그날 발의 의안
-type Kind = "law" | "bill";
+// law 그날 시행 법령 · bill 그날 발의 의안 · vote 그날 본회의 표결
+type Kind = "law" | "bill" | "vote";
 // laws 법률만(법령 탭) · life 생활 밀접(생활·사업자 영향도) · all 전부
 type Filter = "laws" | "life" | "all";
 
-const KIND_LABEL: Record<Kind, string> = { law: "시행 법령", bill: "발의 법안" };
-const DEFAULT_FILTER: Record<Kind, Filter> = { law: "laws", bill: "all" };
+const KIND_LABEL: Record<Kind, string> = { law: "시행 법령", bill: "발의 법안", vote: "본회의 표결" };
+const DAY_LABEL: Record<Kind, string> = { law: "시행일", bill: "발의일", vote: "표결일" };
+const DEFAULT_FILTER: Record<Kind, Filter> = { law: "laws", bill: "all", vote: "all" };
 
 function matches(filter: Filter, item: AdminPostItem): boolean {
   if (filter === "all") return true;
@@ -44,19 +46,20 @@ function openChannels(item: AdminPostItem, channels: Channel[]): Channel[] {
   return channels.filter((c) => !item.posted[c.name] && !(c.name in item.pending));
 }
 
-/** 관리자 게시 관리 — 날짜별 시행 법령·발의 의안을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
+/** 관리자 게시 관리 — 날짜별 시행 법령·발의 의안·본회의 표결을 보고 텔레그램·스레드·인스타에 채널별로 올린다. */
 export function AdminPosts() {
-  const [day, setDay] = useState(todayIso());
+  // null 이면 서버가 고른 날 — 본회의는 가끔 열려서 표결 탭은 가장 최근 표결일로 연다
+  const [day, setDay] = useState<string | null>(todayIso());
   const [kind, setKind] = useState<Kind>("law");
   const [data, setData] = useState<AdminPostsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("laws");
 
-  const load = useCallback(async (target: string, which: Kind) => {
+  const load = useCallback(async (target: string | null, which: Kind) => {
     setData(null);
     setError(null);
     try {
-      setData(await adminFetch<AdminPostsOut>(`/api/admin/posts?day=${target}&kind=${which}`));
+      setData(await adminFetch<AdminPostsOut>(`/api/admin/posts?kind=${which}${target ? `&day=${target}` : ""}`));
     } catch (e) {
       setError(e instanceof Error ? e.message : "목록을 불러오지 못했어요.");
     }
@@ -70,6 +73,9 @@ export function AdminPosts() {
     if (next === kind) return;
     setKind(next);
     setFilter(DEFAULT_FILTER[next]);
+    // 표결일과 오늘은 따로 논다 — 표결 탭을 드나들 때 날짜를 새로 잡는다
+    if (next === "vote") setDay(null);
+    else if (kind === "vote") setDay(todayIso());
   }
 
   // 올린 뒤 그 건의 상태만 바꾼다 — 목록 전체를 다시 받으면 편집 중인 캡션이 날아간다
@@ -92,7 +98,7 @@ export function AdminPosts() {
     <div className="flex flex-col gap-4">
       <AdminHeading
         title="게시 관리"
-        description="그날 시행된 법령이나 발의된 법안을 보고 채널별로 골라 올립니다. SNS 버튼은 토큰이 연결된 채널만 보여요"
+        description="그날 시행된 법령, 발의된 법안, 본회의에서 표결한 법안을 보고 채널별로 골라 올립니다. SNS 버튼은 토큰이 연결된 채널만 보여요"
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex overflow-hidden rounded-xl border border-border text-[13px] font-semibold">
@@ -102,13 +108,17 @@ export function AdminPosts() {
             </button>
           ))}
         </div>
-        <input
-          type="date"
-          value={day}
-          onChange={(e) => e.target.value && setDay(e.target.value)}
-          className="h-10 rounded-xl border border-border bg-bg px-3 text-[14px] tnum"
-          aria-label={kind === "bill" ? "발의일" : "시행일"}
-        />
+        <div className="flex items-center gap-1">
+          {kind === "vote" && <DayStep to={data?.prev_day} onGo={setDay} label="이전 표결일" icon={ChevronLeft} />}
+          <input
+            type="date"
+            value={day ?? data?.day ?? ""}
+            onChange={(e) => e.target.value && setDay(e.target.value)}
+            className="h-10 rounded-xl border border-border bg-bg px-3 text-[14px] tnum"
+            aria-label={DAY_LABEL[kind]}
+          />
+          {kind === "vote" && <DayStep to={data?.next_day} onGo={setDay} label="다음 표결일" icon={ChevronRight} />}
+        </div>
         <div className="flex overflow-hidden rounded-xl border border-border text-[13px] font-semibold">
           {kind === "law" && (
             <button type="button" onClick={() => setFilter("laws")} className={filterBtn(filter === "laws")}>
@@ -155,8 +165,40 @@ export function AdminPosts() {
   );
 }
 
+/** 본회의가 열린 날로만 건너뛴다. */
+function DayStep({
+  to,
+  onGo,
+  label,
+  icon: Icon,
+}: {
+  to: string | null | undefined;
+  onGo: (day: string) => void;
+  label: string;
+  icon: typeof ChevronLeft;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={!to}
+      onClick={() => to && onGo(to)}
+      title={to ? `${label} · ${formatMonthDay(to)}` : `${label} 없음`}
+      aria-label={label}
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-border hover:bg-sunken disabled:opacity-30"
+    >
+      <Icon className="h-4 w-4" />
+    </button>
+  );
+}
+
+const NONE_TEXT: Record<Kind, string> = {
+  law: "이날 시행되는 법령이 없어요.",
+  bill: "이날 발의된 법안이 없어요.",
+  vote: "이날 본회의에서 표결한 법안이 없어요. 화살표로 표결이 있던 날을 볼 수 있어요.",
+};
+
 function emptyText(kind: Kind, filter: Filter, total: number): string {
-  if (total === 0) return kind === "bill" ? "이날 발의된 법안이 없어요." : "이날 시행되는 법령이 없어요.";
+  if (total === 0) return NONE_TEXT[kind];
   if (filter === "life") return "생활·사업자에 영향이 있다고 분류된 요약이 없어요. 영향도는 11월분 이후 요약(v5)에만 붙어요.";
   return "이날 시행되는 법률이 없어요. '전부'에서 시행령·규칙을 볼 수 있어요.";
 }
@@ -178,7 +220,7 @@ function PostCard({
   const [caption, setCaption] = useState(item.caption);
   const available = openChannels(item, channels);
   const edited = caption.trim() !== item.caption.trim();
-  const bill = item.kind === "bill";
+  const bill = item.kind !== "law";
 
   return (
     <li className="flex gap-3 rounded-2xl border border-border p-3">
@@ -186,7 +228,7 @@ function PostCard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="hidden w-[96px] shrink-0 overflow-hidden rounded-lg bg-sunken sm:block"
+        className="hidden w-[96px] shrink-0 self-start overflow-hidden rounded-lg bg-sunken sm:block"
         title="게시 창 열기"
       >
         <Thumb src={`${item.image_url}&thumb=1`} />
@@ -195,7 +237,7 @@ function PostCard({
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
           {bill ? (
-            <span className="rounded-md bg-proposed/10 px-1.5 py-0.5 font-semibold text-proposed">발의</span>
+            <span className="rounded-md bg-proposed/10 px-1.5 py-0.5 font-semibold text-proposed">{item.vote_result ?? "발의"}</span>
           ) : (
             <span className={`rounded-md px-1.5 py-0.5 font-semibold ${item.law_type === "법률" ? "bg-point/10 text-point" : "bg-sunken"}`}>
               {item.law_type ?? "법령"}
@@ -213,8 +255,15 @@ function PostCard({
         </div>
         <p className="text-[16px] font-bold leading-snug">{item.easy_name ?? item.official_name}</p>
         {item.easy_name && <p className="text-[13px] text-muted">{item.official_name}</p>}
+        {item.vote_counts && <p className="tnum text-[13px] font-semibold">{item.vote_counts}</p>}
         {item.one_liner && <p className="text-[14px] leading-relaxed">{item.one_liner}</p>}
-        {!item.easy_name && bill && <p className="text-[13px] text-muted">AI 요약이 아직 없어요. 카드에는 정식명칭만 들어가요.</p>}
+        {!item.easy_name && bill && (
+          <p className="text-[13px] text-muted">
+            {item.kind === "vote" && item.effective_date < AI_SINCE.vote
+              ? `AI 요약이 없어요. ${formatMonthDay(AI_SINCE.vote)} 이후 표결한 법안부터 요약이 들어가요. 카드에는 정식명칭과 표결만 나와요.`
+              : `AI 요약이 아직 없어요. 카드에는 정식명칭${item.kind === "vote" ? "과 표결" : ""}만 들어가요.`}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {channels
@@ -416,6 +465,8 @@ function PostComposer({
   const [steps, setSteps] = useState<Record<string, Step>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [album, setAlbum] = useState(true); // 둘째 장(정당별 표결)도 묶어 올릴지
+  const second = item.extra_image_url;
 
   // 열 때마다 아직 안 올린 채널을 기본으로 체크한다. 올리는 중에 item 이 바뀌어도 다시 하지 않는다
   useEffect(() => {
@@ -471,7 +522,7 @@ function PostComposer({
       try {
         const out = await adminFetch<AdminPublishOut>(`/api/admin/posts/${encodeURIComponent(item.key)}/publish`, {
           method: "POST",
-          body: JSON.stringify({ channels: [channel.name], caption: edited ? caption : null }),
+          body: JSON.stringify({ channels: [channel.name], caption: edited ? caption : null, album }),
         });
         onChange({ posted: out.posted, pending: out.pending });
         const step: Step = out.posted[channel.name] ? "done" : channel.name in out.pending ? "unknown" : "fail";
@@ -499,7 +550,7 @@ function PostComposer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] max-w-[720px] flex-col gap-4 overflow-y-auto rounded-t-[20px] bg-bg p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-[20px] sm:p-5"
+          className={`fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] ${second ? "max-w-[820px]" : "max-w-[720px]"} flex-col gap-4 overflow-y-auto rounded-t-[20px] bg-bg p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-[20px] sm:p-5`}
           aria-describedby={undefined}
         >
           <div className="flex items-center justify-between">
@@ -510,11 +561,18 @@ function PostComposer({
           </div>
 
           <div className="flex flex-col gap-4 sm:flex-row">
-            <a href={item.image_url} target="_blank" rel="noreferrer" title="카드 이미지 크게 보기" className="mx-auto w-[180px] shrink-0 sm:mx-0 sm:w-[220px]">
-              {/* eslint-disable-next-line @next/next/no-img-element -- 동적 PNG */}
-              <img src={item.image_url} alt="올라갈 카드 이미지" className="aspect-[4/5] w-full rounded-xl border border-border bg-sunken object-cover" />
-              <span className="mt-1 block text-center text-[12px] text-muted">카드뉴스 · 함께 올라가요</span>
-            </a>
+            <div className={`mx-auto flex shrink-0 items-start gap-2 sm:mx-0 ${second ? "w-full max-w-[340px]" : "w-[180px] sm:w-[220px]"}`}>
+              <Shot src={item.image_url} caption={second ? "1장 · 요약" : "카드뉴스 · 함께 올라가요"} />
+              {second && (
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <Shot src={second} caption="2장 · 정당별 표결" off={!album} />
+                  <label className="mt-1 flex items-center justify-center gap-1.5 text-[12px] font-semibold">
+                    <input type="checkbox" checked={album} disabled={busy} onChange={(e) => setAlbum(e.target.checked)} />
+                    2장도 함께 올리기
+                  </label>
+                </div>
+              )}
+            </div>
 
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <div className="flex items-center justify-between">
@@ -604,6 +662,17 @@ function PostComposer({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** 올라갈 그림 — 누르면 원본 크기로. */
+function Shot({ src, caption, off = false }: { src: string; caption: string; off?: boolean }) {
+  return (
+    <a href={src} target="_blank" rel="noreferrer" title="카드 이미지 크게 보기" className={`block min-w-0 flex-1 ${off ? "opacity-30" : ""}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- 동적 PNG */}
+      <img src={src} alt={`올라갈 카드 이미지 (${caption})`} className="aspect-[4/5] w-full rounded-xl border border-border bg-sunken object-cover" />
+      <span className="mt-1 block text-center text-[12px] text-muted">{caption}</span>
+    </a>
   );
 }
 

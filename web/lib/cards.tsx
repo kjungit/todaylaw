@@ -2,12 +2,16 @@
  * 공유 이미지 레이아웃 (Satori) — 피드 카드와 같은 "색 면" 디자인.
  *   시행 법령은 옅은 파랑, 발의 법안은 옅은 초록 바탕. 살펴볼 점 · 전후 비교 · 정리표는 흰 종이 상자로 띄운다.
  *   CardNews1 표지 · CardNews2 전후 비교 · CardNews3 해설 · CardNews4 정리 · CardSummary 요약 1장 (1080×1350)
+ *   본회의 표결을 마친 법안은 정리 앞에 표결 장이 하나 더 있다
  *   OgLaw · OgBill (1200×630)
  * Satori 는 자식이 둘 이상인 div 에 display:flex 가 꼭 있어야 한다.
  */
-import { C, FONT, LOGO_RATIO, SITE_DOMAIN, clamp, fit, glue, type ShareModel } from "@/lib/share-image";
+import { partyColor } from "@/lib/party";
+import { C, FONT, LOGO_RATIO, SITE_DOMAIN, clamp, fit, glue, type ShareModel, type ShareVote } from "@/lib/share-image";
 
-export type CardKind = "1" | "2" | "3" | "4" | "summary";
+type PageKind = "1" | "2" | "3" | "4"; // 카드뉴스 장
+/** summary 요약 1장 · vote 표결 장만 따로 (SNS 게시물의 둘째 그림) */
+export type CardKind = PageKind | "summary" | "vote";
 
 /** 종류색 — 화면의 point(시행) · status-proposed(발의) 와 같은 값 */
 const TONE = {
@@ -115,17 +119,22 @@ const SOURCE = "출처: 국가법령정보센터";
 const BILL_SOURCE = "출처: 열린국회정보";
 const AI_NOTE = "AI 해설은 참고용이며 법적 효력이 없습니다";
 
-/** 카드뉴스 장 수 — 법령 4장(표지·전후 비교·해설·정리), 의안 3장(표지·해설·정리: 전후 비교가 없다). */
-export const CARD_KINDS: Record<ShareModel["type"], CardKind[]> = {
-  law: ["1", "2", "3", "4"],
-  bill: ["1", "2", "3"],
-};
+type CardPage = (m: ShareModel, logo: string) => React.ReactElement;
 
-function pageOf(m: ShareModel, lawPage: number): string {
-  const total = CARD_KINDS[m.type].length;
-  // 의안은 전후 비교(2장)가 빠지므로 그 뒤 장은 하나씩 당겨진다
-  const page = m.type === "bill" && lawPage > 2 ? lawPage - 1 : lawPage;
-  return `${page} / ${total}`;
+/** 카드뉴스 순서 — 법령: 표지 · 전후 비교 · 해설 · 정리. 의안은 전후 비교가 없고, 표결을 마쳤으면 표결 장이 들어간다. */
+function pagesOf(type: ShareModel["type"], voted: boolean): CardPage[] {
+  if (type === "law") return [Cover, Compare, Explain, Facts];
+  return voted ? [Cover, Explain, Vote, Facts] : [Cover, Explain, Facts];
+}
+
+/** 카드뉴스 장 번호 목록 (1부터). */
+export function cardKinds(type: ShareModel["type"], voted = false): PageKind[] {
+  return pagesOf(type, voted).map((_, i) => String(i + 1) as PageKind);
+}
+
+function pageOf(m: ShareModel, page: CardPage): string {
+  const pages = pagesOf(m.type, !!m.vote);
+  return `${pages.indexOf(page) + 1} / ${pages.length}`;
 }
 
 function sourceOf(m: ShareModel): string {
@@ -146,7 +155,7 @@ function Concerns({ text, size = 36 }: { text: string; size?: number }) {
 /** 1 · 표지 */
 function Cover(m: ShareModel, logo: string) {
   return (
-    <Frame m={m} logo={logo} page={pageOf(m, 1)} footnote="넘겨서 자세히 보기 →">
+    <Frame m={m} logo={logo} page={pageOf(m, Cover)} footnote="넘겨서 자세히 보기 →">
       <Label m={m} />
       <div style={{ ...clamp(3), fontSize: fit(m.title, [[10, 124], [18, 108], [30, 90]]), fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1.14 }}>
         {glue(m.title)}
@@ -253,7 +262,7 @@ function Explain(m: ShareModel, logo: string) {
   const headline = m.oneLiner ?? m.title;
   const body = explainBody(m.explanation, m.concerns ? EXPLAIN_WITH_CONCERNS : EXPLAIN_LONG);
   return (
-    <Frame m={m} logo={logo} page={pageOf(m, 3)} footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : sourceOf(m)}>
+    <Frame m={m} logo={logo} page={pageOf(m, Explain)} footnote={m.explanation ? "AI가 작성한 요약이며 법적 효력이 없습니다" : sourceOf(m)}>
       <div style={{ fontSize: 32, fontWeight: 700, color: t.ink }}>{m.explanation ? "쉽게 풀면" : "한 줄 요약"}</div>
       <div style={{ ...clamp(4), fontSize: fit(headline, [[30, 72], [60, 60], [120, 52]]), fontWeight: 700, lineHeight: 1.38, letterSpacing: "-0.03em" }}>
         {glue(headline)}
@@ -268,12 +277,103 @@ function Explain(m: ShareModel, logo: string) {
   );
 }
 
-/** 4 · 한눈에 정리 (의안은 3장) */
+const VOTE_KEYS = ["yes", "no", "abstain", "absent"] as const;
+const VOTE_LABEL = { yes: "찬성", no: "반대", abstain: "기권", absent: "불참" };
+/** 상세 화면의 표결 막대와 같은 무채색 단계 — 찬반을 좋고 나쁨으로 읽히지 않게 */
+const VOTE_COLOR = { yes: "#0F1419", no: "#7B7F82", abstain: "#B7B9BA", absent: "#DCE2E0" };
+
+/** 찬성 · 반대 · 기권 · 불참 막대와 숫자 */
+function VoteBar({ vote, bar, size }: { vote: ShareVote; bar: number; size: number }) {
+  const total = VOTE_KEYS.reduce((n, k) => n + vote[k], 0) || 1;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: Math.round(size * 0.55) }}>
+      <div style={{ display: "flex", height: bar, borderRadius: bar, overflow: "hidden" }}>
+        {VOTE_KEYS.filter((k) => vote[k] > 0).map((k) => (
+          <div key={k} style={{ display: "flex", width: `${(vote[k] / total) * 100}%`, height: bar, background: VOTE_COLOR[k] }} />
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: size, fontSize: size }}>
+        {VOTE_KEYS.map((k) => (
+          <div key={k} style={{ display: "flex", alignItems: "center", gap: Math.round(size * 0.28) }}>
+            <div style={{ width: size * 0.5, height: size * 0.5, borderRadius: size, background: VOTE_COLOR[k] }} />
+            <span style={{ color: C.sub }}>{VOTE_LABEL[k]}</span>
+            <span style={{ fontWeight: 700 }}>{vote[k]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const voteTitle = (vote: ShareVote) => (vote.revote ? "본회의 첫 표결" : "본회의 표결");
+
+/** 3 · 본회의 표결 (표결을 마친 의안만) — 결과 한 문장 · 막대 · 정당별 표. `solo` 면 쪽 번호를 빼고 그린다 */
+function Vote(m: ShareModel, logo: string, solo = false) {
+  const vote = m.vote!;
+  const { revote } = vote;
+  const count = `찬성 ${vote.yes}명, 반대 ${vote.no}명으로`;
+  const headline = revote
+    ? [`${count} 통과됐지만,`, `다시 표결해 ${revote.passed ? "확정됐어요" : "부결됐어요"}`]
+    : [`${count} ${vote.passed ? "통과됐어요" : "부결됐어요"}`];
+  // 정당 수가 늘어도 한 장에 들어가게 행 높이를 나눈다
+  const row = Math.min(64, Math.floor((revote ? 400 : 430) / Math.max(1, vote.parties.length)));
+  const cell: React.CSSProperties = { display: "flex", justifyContent: "flex-end", width: 104, flexShrink: 0 };
+  return (
+    <Frame
+      m={m}
+      logo={logo}
+      page={solo ? undefined : pageOf(m, Vote)}
+      footnote={`${BILL_SOURCE} 본회의 전자투표 기록\n정당은 표결 당시 소속, 불참은 투표하지 않은 재적 의원`}
+      gap={32}
+      inset={28}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ ...clamp(1), fontSize: 32, fontWeight: 600, color: C.sub }}>{glue(m.title)}</div>
+        <div style={{ display: "flex", fontSize: 32, fontWeight: 700, color: toneOf(m).ink }}>
+          {[voteTitle(vote), vote.date].filter(Boolean).join(" · ")}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", fontSize: revote ? 52 : 60, fontWeight: 700, lineHeight: 1.32, letterSpacing: "-0.03em" }}>
+          {headline.map((line) => (
+            <span key={line}>{glue(line)}</span>
+          ))}
+        </div>
+      </div>
+      <VoteBar vote={vote} bar={28} size={36} />
+      {vote.parties.length > 0 && (
+        <div style={{ ...PAPER, padding: "14px 40px" }}>
+          <div style={{ display: "flex", alignItems: "center", height: 52, fontSize: 26, color: C.sub }}>
+            <div style={{ display: "flex", flex: 1 }}>정당</div>
+            {VOTE_KEYS.map((k) => (
+              <div key={k} style={cell}>
+                {VOTE_LABEL[k]}
+              </div>
+            ))}
+          </div>
+          {vote.parties.map((p) => (
+            <div key={p.party} style={{ display: "flex", alignItems: "center", height: row, fontSize: Math.min(32, Math.round(row * 0.52)), borderTop: `2px solid ${C.line}` }}>
+              <div style={{ display: "flex", flex: 1, alignItems: "center", gap: 14, fontWeight: 600 }}>
+                <div style={{ width: 16, height: 16, borderRadius: 16, background: partyColor(p.party) }} />
+                {p.party}
+              </div>
+              {VOTE_KEYS.map((k) => (
+                <div key={k} style={{ ...cell, fontWeight: p[k] ? 600 : 400, color: p[k] ? C.text : "#A9B4BA" }}>
+                  {p[k]}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+/** 마지막 장 · 한눈에 정리 */
 function Facts(m: ShareModel, logo: string) {
   const t = toneOf(m);
   const bill = m.type === "bill";
   return (
-    <Frame m={m} logo={logo} page={pageOf(m, 4)} footnote={`${sourceOf(m)}\n${AI_NOTE}`} gap={36} inset={32}>
+    <Frame m={m} logo={logo} page={pageOf(m, Facts)} footnote={`${sourceOf(m)}\n${AI_NOTE}`} gap={36} inset={32}>
       <div style={{ fontSize: 64, fontWeight: 700, letterSpacing: "-0.03em" }}>한눈에 정리</div>
       <div style={{ ...PAPER, padding: "4px 44px" }}>
         {m.facts.map(([k, v], i) => (
@@ -296,7 +396,7 @@ function Facts(m: ShareModel, logo: string) {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14, background: t.ink, color: "#FFFFFF", borderRadius: 36, padding: "40px 48px" }}>
         <div style={{ display: "flex", flexDirection: "column", fontSize: 44, fontWeight: 700, lineHeight: 1.35 }}>
-          <span>{bill ? "국회에서 논의 중인 법안," : "매일 바뀌는 법,"}</span>
+          <span>{!bill ? "매일 바뀌는 법," : m.vote ? "본회의 표결까지 마친 법안," : "국회에서 논의 중인 법안,"}</span>
           <span>오늘의 법에서 확인하세요</span>
         </div>
         <div style={{ fontSize: 28, color: "rgba(255,255,255,0.85)" }}>
@@ -336,6 +436,9 @@ export function lineCount(text: string, size: number, width: number, tracking = 
 /** 요약 1장의 살펴볼 점 글자 */
 const CONCERNS_SIZE = 40;
 
+/** 요약 1장의 표결 — 제목 30 + 막대 18 + 숫자 34. 크기를 줄이지 않는 고정 높이 */
+const SUMMARY_VOTE_HEIGHT = 30 * 1.25 + 18 + 18 + 19 + 34 * 1.25;
+
 /** 요약 1장 캔버스 */
 const SUMMARY = {
   width: 1080 - 88 * 2, // 본문 폭 904
@@ -349,6 +452,7 @@ const SUMMARY_STEPS = [
   { gap: 44, scale: 1 },
   { gap: 32, scale: 1 },
   { gap: 26, scale: 0.92 },
+  { gap: 30, scale: 0.85 },
   { gap: 22, scale: 0.85 },
   { gap: 20, scale: 0.78 },
 ];
@@ -391,6 +495,7 @@ export function summaryLayout(m: ShareModel, hasChange: boolean): SummaryLayout 
       blocks.push(72 + size * 0.78 * 1.25 + 14 + Math.min(3, lineCount(m.concerns, size, inner)) * size * 1.5);
     }
     if (!m.oneLiner && !hasChange) blocks.push(34 * 1.3);
+    if (m.vote) blocks.push(SUMMARY_VOTE_HEIGHT);
     const height = blocks.reduce((a, b) => a + b, 0) + step.gap * (blocks.length - 1);
     last = { ...step, height };
     if (height <= budget) return last;
@@ -443,22 +548,35 @@ function Summary(m: ShareModel, logo: string) {
           </div>
         </div>
       )}
+      {!m.oneLiner && !hasChange && m.officialName !== m.title && <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.officialName}</div>}
+      {/* 표결은 상자 없이 — 위 라벨이 최종 결과, 여기는 숫자 */}
+      {m.vote && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 30 }}>
+            <span style={{ fontWeight: 700, color: t.ink }}>{voteTitle(m.vote)}</span>
+            <span style={{ color: C.sub }}>
+              {m.vote.revote ? `${m.vote.date} 통과 → ${m.vote.revote.date} 재표결 ${m.vote.revote.passed ? "통과" : "부결"}` : m.vote.date}
+            </span>
+          </div>
+          <VoteBar vote={m.vote} bar={18} size={34} />
+        </div>
+      )}
       {/* 살펴볼 점과 전/후 상자는 둘 중 하나만 — 살펴볼 점 우선 */}
       {m.concerns && <Concerns text={m.concerns} size={s(CONCERNS_SIZE)} />}
-      {!m.oneLiner && !hasChange && <div style={{ ...clamp(1), fontSize: 34, color: C.sub }}>{m.officialName}</div>}
     </Frame>
   );
 }
 
-/**
- * `logo` 는 loadLogo() 결과 — 라우트가 폰트와 함께 미리 읽어 넘긴다.
- * 의안은 전후 비교가 없어 1 표지 · 2 해설 · 3 정리. 법령은 1 표지 · 2 비교 · 3 해설 · 4 정리.
- */
+/** `logo` 는 loadLogo() 결과 — 라우트가 폰트와 함께 미리 읽어 넘긴다. */
 export function renderCard(m: ShareModel, n: CardKind, logo: string) {
   if (n === "summary") return Summary(m, logo);
-  const pages = m.type === "bill" ? [Cover, Explain, Facts] : [Cover, Compare, Explain, Facts];
-  const page = pages[Number(n) - 1];
-  return (page ?? Summary)(m, logo);
+  if (n === "vote") return m.vote ? Vote(m, logo, true) : Summary(m, logo);
+  return (pagesOf(m.type, !!m.vote)[Number(n) - 1] ?? Summary)(m, logo);
+}
+
+/** 카카오(800×400) 제목 — 로고와 도메인 사이 남는 높이(118)에 들어가는 가장 큰 글자. 긴 제목은 두 줄에서 줄인다. */
+function kakaoTitleSize(title: string): number {
+  return [72, 60, 48].find((size) => lineCount(title, size, 800 - 48 * 2, -0.04) * size * 1.2 <= 118) ?? 48;
 }
 
 /** OG 1200×630 — 법령: 왼쪽 제목, 오른쪽 전후 비교 / 법안: 오른쪽 진행 단계. 바탕은 종류색 */
@@ -482,10 +600,15 @@ export function renderOg(m: ShareModel, logo: string, kakao = false) {
         <Brand logo={logo} height={kakao ? 44 : 56} />
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <Label m={m} size={26} />
-          <div style={{ ...clamp(3), fontSize: fit(m.title, [[12, 72], [22, 60], [40, 50]]), fontWeight: 700, letterSpacing: "-0.04em", lineHeight: 1.2 }}>
+          <div style={{ ...clamp(kakao ? 2 : 3), fontSize: kakao ? kakaoTitleSize(m.title) : fit(m.title, [[12, 72], [22, 60], [40, 50]]), fontWeight: 700, letterSpacing: "-0.04em", lineHeight: 1.2 }}>
             {glue(m.title)}
           </div>
-          <div style={{ ...clamp(1), fontSize: 28, color: C.sub }}>{m.meta}</div>
+          {/* 카카오(800×400)는 오른쪽 단이 없어 표결 숫자를 여기에 적는다 */}
+          <div style={{ ...clamp(1), fontSize: 28, color: C.sub }}>
+            {kakao && m.vote
+              ? `${m.vote.revote ? "첫 표결 " : ""}${VOTE_KEYS.map((k) => `${VOTE_LABEL[k]} ${m.vote![k]}`).join(" · ")}`
+              : m.meta}
+          </div>
         </div>
         <div style={{ fontSize: 24, fontWeight: 700, color: t.ink }}>{SITE_DOMAIN}</div>
       </div>
@@ -520,6 +643,8 @@ export function renderOg(m: ShareModel, logo: string, kakao = false) {
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             {["발의", "위원회 심사", "본회의"].map((label, i) => {
               const on = i <= m.bill!.stage;
+              const voted = i === 2 && m.vote ? `찬성 ${m.vote.yes} · 반대 ${m.vote.no}` : null;
+              const done = m.vote ? "마침" : "진행";
               return (
                 <div key={label} style={{ display: "flex", alignItems: "center", gap: 20 }}>
                   <div
@@ -532,8 +657,8 @@ export function renderOg(m: ShareModel, logo: string, kakao = false) {
                     }}
                   />
                   <div style={{ display: "flex", flexDirection: "column" }}>
-                    <div style={{ fontSize: 30, fontWeight: on ? 700 : 500, color: on ? C.text : C.sub }}>{label}</div>
-                    <div style={{ fontSize: 22, color: C.sub }}>{i === 0 ? m.bill!.proposed : on ? "진행" : "예정"}</div>
+                    <div style={{ fontSize: 30, fontWeight: on ? 700 : 500, color: on ? C.text : C.sub }}>{voted ? voteTitle(m.vote!) : label}</div>
+                    <div style={{ fontSize: 22, color: C.sub }}>{i === 0 ? m.bill!.proposed : (voted ?? (on ? done : "예정"))}</div>
                   </div>
                 </div>
               );

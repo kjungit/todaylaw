@@ -25,11 +25,15 @@ from app.notify.social import (
     save_token,
 )
 from app.notify.telegram import (
+    LiveTelegram,
     PostItem,
     StubTelegram,
+    VoteNews,
     digest_social_text,
     item_capture_url,
+    item_images,
     law_name_tag,
+    post_caption,
     social_caption,
 )
 from app.tools.social_auth import authorize_url, code_from_redirect
@@ -80,7 +84,77 @@ def test_bill_caption_says_proposed_and_links_bill():
     # 대표발의 의원 · 정당(공백은 빼서 한 태그로)
     assert text.endswith("#오늘의법 #법안 #국회 #주택임대차보호법 #홍길동 #더불어민주당 #국민의힘")
     image = item_capture_url(SITE, item, "jpg")
-    assert image == f"{SITE}/api/capture?type=bill&id=PRC_1&format=jpg"
+    assert image == f"{SITE}/api/capture?type=bill&id=PRC_1&format=jpg&stage=propose"
+
+def _vote(**kw) -> VoteNews:
+    base = dict(
+        first_date=date(2026, 12, 2), yes=174, no=84, abstain=7, absent=34,
+        passed=True, has_parties=True,
+    )
+    return VoteNews(**{**base, **kw})
+
+
+def _vote_item(vote: VoteNews, **kw) -> PostItem:
+    return _item(
+        **{
+            **dict(
+                kind="vote", bill_id="PRC_1", version_id=None, law_id=None, law_type=None,
+                dept_name=None, official_name="관세법 일부개정법률안(대안)", vote=vote,
+                proposer="재정경제기획위원장", effective_date=date(2026, 12, 2),
+            ),
+            **kw,
+        }
+    )
+
+
+def test_vote_caption_starts_with_result_and_counts():
+    item = _vote_item(_vote(promulgated=True, starts=date(2027, 1, 1)))
+    assert item.key == "vote:PRC_1"
+    text = social_caption(item, DAY, SITE)
+    assert text.startswith(
+        "🗳️ 12월 2일 본회의 통과\n찬성 174 · 반대 84 · 기권 7 · 불참 34\n\n자동차 검사 주기 연장"
+    )
+    assert "2027년 1월 1일부터 시행" in text and "고쳐" not in text and "공포 전" not in text
+    assert "#본회의" in text and "발의" not in text
+    html_text = post_caption(item, DAY, SITE)
+    assert "<b>자동차 검사 주기 연장</b>" in html_text and f"{SITE}/bill/PRC_1" in html_text
+    # 두 장 — 요약 카드와 정당별 표결. 인스타는 둘 다 jpg
+    first = f"{SITE}/api/capture?type=bill&id=PRC_1"
+    assert item_images(SITE, item) == [first, f"{first}&n=vote"]
+    assert item_images(SITE, item, "jpg") == [f"{first}&format=jpg", f"{first}&format=jpg&n=vote"]
+
+
+def test_vote_caption_tells_amended_and_not_yet_promulgated():
+    text = social_caption(_vote_item(_vote(amended=True)), DAY, SITE)
+    assert "국회에서 내용을 고쳐 통과했어요. 위 요약은 발의 때 내용이에요." in text
+    assert "아직 공포 전이에요" in text
+    # 요약이 없으면 요약 이야기를 하지 않는다 · 정당별 집계가 없으면 그림은 한 장
+    item = _vote_item(_vote(amended=True, has_parties=False), one_liner=None)
+    assert "위 요약" not in social_caption(item, DAY, SITE)
+    assert len(item_images(SITE, item)) == 1
+
+
+def test_vote_caption_of_failed_revote_does_not_read_as_passed():
+    vote = _vote(passed=False, revoted=True, first_date=date(2026, 7, 4), yes=189, no=1)
+    text = social_caption(_vote_item(vote, effective_date=date(2026, 7, 25)), DAY, SITE)
+    assert text.startswith("🗳️ 7월 25일 재표결 부결\n첫 표결(7월 4일) 찬성 189 · 반대 1")
+    assert "통과" not in text and "시행" not in text and "공포" not in text
+
+
+async def test_telegram_album_puts_caption_on_first_photo_only(monkeypatch):
+    live = LiveTelegram("t")
+    sent = {}
+
+    async def _call(method, payload, timeout=15.0):
+        sent.update(method=method, payload=payload)
+        return {"ok": True, "result": [{"message_id": 7}, {"message_id": 8}]}
+
+    monkeypatch.setattr(live, "_call", _call)
+    await live.send_album("@c", ["https://a", "https://b"], "글")
+    assert sent["method"] == "sendMediaGroup"
+    first, second = sent["payload"]["media"]
+    assert first["caption"] == "글" and first["parse_mode"] == "HTML" and "caption" not in second
+
 
 def test_social_caption_is_plain_text_with_link_and_tags():
     text = social_caption(_item(), DAY, SITE)
@@ -120,6 +194,7 @@ class Graph:
         self.fail_at = fail_at
         self.status_field = status_field
         self.polls = 0
+        self.items = 0
         self.ig_accounts = [{"id": "17841400", "username": "todaylaw"}]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -131,9 +206,14 @@ class Graph:
         self.calls.append((request.method, path, params))
         assert params.get("access_token") == "tok"
         if path.endswith("/threads") or path.endswith("/media"):
-            if self.fail_at == "create":
+            if self.fail_at and self.fail_at in ("create", params.get("image_url")):
                 return httpx.Response(400, json={"error": {"message": "bad image"}})
+            if "is_carousel_item" in params:
+                self.items += 1
+                return httpx.Response(200, json={"id": f"item{self.items}"})
             return httpx.Response(200, json={"id": "c1"})
+        if "/item" in path:
+            return httpx.Response(200, json={self.status_field: "FINISHED"})
         if path.endswith("/c1"):
             self.polls += 1
             if self.polls == 1:
@@ -188,6 +268,27 @@ async def test_threads_image_post_walks_create_wait_publish(graph):
     ]
     create = graph.calls[0][2]
     assert create["media_type"] == "IMAGE" and "image_url" in create and create["text"] == "본문"
+
+
+@pytest.mark.parametrize(("name", "text_field"), [("threads", "text"), ("instagram", "caption")])
+async def test_album_builds_items_then_one_carousel(graph, name, text_field):
+    graph.status_field = SPECS[name].status_field
+    assert await _poster(name).post_album(["https://a", "https://b"], "본문") == "post9"
+    posts = [params for method, _, params in graph.calls if method == "POST"]
+    first, second, carousel, publish_call = posts
+    assert (first["image_url"], second["image_url"]) == ("https://a", "https://b")
+    assert first["is_carousel_item"] == second["is_carousel_item"] == "true"
+    assert "본문" not in first.values()  # 글은 묶음에만 단다
+    # 인스타는 낱장에 media_type 을 받지 않는다
+    assert first.get("media_type") == ("IMAGE" if name == "threads" else None)
+    assert carousel["media_type"] == "CAROUSEL" and carousel["children"] == "item1,item2"
+    assert carousel[text_field] == "본문" and publish_call["creation_id"] == "c1"
+
+
+async def test_album_with_a_bad_image_is_not_published(graph):
+    graph.fail_at = "https://b"
+    assert await _poster("threads").post_album(["https://a", "https://b"], "본문") is None
+    assert not [p for _, p, _ in graph.calls if p.endswith("_publish")]
 
 
 async def test_threads_text_post_carries_link_attachment(graph):

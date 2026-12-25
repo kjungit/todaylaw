@@ -681,7 +681,9 @@ export interface paths {
         };
         /**
          * List Posts
-         * @description 그날 시행분(law) 또는 발의분(bill) 전부 + 채널별 게시 상태. 기본은 오늘 시행분.
+         * @description 그날 시행분(law) · 발의분(bill) · 본회의 표결분(vote) 전부 + 채널별 게시 상태.
+         *
+         *     날짜를 안 주면 오늘, 표결은 가장 최근 표결일.
          */
         get: operations["list_posts_api_admin_posts_get"];
         put?: never;
@@ -703,7 +705,7 @@ export interface paths {
         put?: never;
         /**
          * Publish Post
-         * @description `target` 은 목록의 `key` — 법령은 version_id, 의안은 bill_id.
+         * @description `target` 은 목록의 `key` — 법령은 version_id, 발의는 bill_id, 표결은 "vote:" + bill_id.
          */
         post: operations["publish_post_api_admin_posts__target__publish_post"];
         delete?: never;
@@ -937,6 +939,10 @@ export interface components {
              * Format: date
              */
             effective_date: string;
+            /** Vote Result */
+            vote_result: string | null;
+            /** Vote Counts */
+            vote_counts: string | null;
             /** Easy Name */
             easy_name: string | null;
             /** One Liner */
@@ -947,6 +953,8 @@ export interface components {
             url: string;
             /** Image Url */
             image_url: string;
+            /** Extra Image Url */
+            extra_image_url: string | null;
             /** Caption */
             caption: string;
             /** Posted */
@@ -967,6 +975,10 @@ export interface components {
             day: string;
             /** Kind */
             kind: string;
+            /** Prev Day */
+            prev_day?: string | null;
+            /** Next Day */
+            next_day?: string | null;
             /** Channels */
             channels: components["schemas"]["AdminChannel"][];
             /** Items */
@@ -1768,6 +1780,11 @@ export interface components {
             channels: string[];
             /** Caption */
             caption?: string | null;
+            /**
+             * Album
+             * @default true
+             */
+            album: boolean;
         };
         /** PublishOut */
         PublishOut: {
@@ -3254,7 +3271,7 @@ export interface operations {
         parameters: {
             query?: {
                 day?: string | null;
-                kind?: "law" | "bill";
+                kind?: "law" | "bill" | "vote";
             };
             header?: {
                 authorization?: string | null;
