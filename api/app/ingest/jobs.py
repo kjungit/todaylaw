@@ -543,9 +543,9 @@ PASSAGE_BATCH = 4
 async def passage_sync(session: AsyncSession, client: AssemblyClient) -> JobResult:
     """통과 법안의 그 뒤 — 재표결 · 정부 이송 · 공포.
 
-    공포됐거나 재표결에서 부결된 의안은 끝난 것이라 다시 부르지 않는다. 남는 것은 최근 통과분과
-    재의 요구 뒤 표결하지 않은 몇십 건뿐이다. 목록 API 는 첫 표결 결과만 주므로('원안가결'),
-    의결일이 처리일보다 늦으면 다시 표결한 것으로 본다.
+    공포됐거나 재표결에서 부결된 의안은 끝난 것이라 다시 부르지 않는다(정부 이송일이 빈 것만 다시
+    채운다). 남는 것은 최근 통과분과 재의 요구 뒤 표결하지 않은 몇십 건뿐이다. 목록 API 는 첫 표결
+    결과만 주므로('원안가결'), 의결일이 처리일보다 늦으면 다시 표결한 것으로 본다.
     """
     async with run_tracked(session, "passage_sync") as tracker:
         result = tracker.result
@@ -559,7 +559,10 @@ async def passage_sync(session: AsyncSession, client: AssemblyClient) -> JobResu
                     Bill.status == BillStatus.passed,
                     Bill.bill_no.is_not(None),
                     Bill.promulgation_date.is_(None),
-                    Bill.revote_result.is_distinct_from(REVOTE_FAILED),
+                    or_(
+                        Bill.revote_result.is_distinct_from(REVOTE_FAILED),
+                        Bill.gov_transfer_date.is_(None),
+                    ),
                 )
                 .order_by(Bill.proc_date.desc().nulls_last(), Bill.bill_id)
             )

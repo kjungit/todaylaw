@@ -219,7 +219,7 @@ def parse_bill_list(payload: dict[str, Any]) -> list[ParsedBill]:
 
 # --- 본회의 통과 뒤 -------------------------------------------------------------
 # ALLBILL(의안정보 통합) — BILL_NO 필수라 의안마다 1회. 2026-12-25 실응답 확인(통과 1,774건 전부).
-# BILL_ID 는 목록과 다른 값이 올 때가 있다(11건) — 의안번호로만 맞춘다.
+# 재의 요구를 받으면 줄이 하나 더 온다(BILL_ID 가 GOV_ 로 시작) — 의안번호로만 맞춘다.
 
 REVOTE_FAILED = "부결"
 
@@ -235,16 +235,29 @@ class ParsedPassage:
 
 
 def parse_passage(payload: dict[str, Any]) -> ParsedPassage | None:
-    for row in unwrap(payload).rows:
-        return ParsedPassage(
-            plenary_date=parse_date(row.get("RGS_RSLN_DT")),
-            plenary_result=clean(row.get("RGS_CONF_RSLT")),
-            gov_transfer_date=parse_date(row.get("GVRN_TRSF_DT")),
-            promulgation_date=parse_date(row.get("PROM_DT")),
-            promulgation_no=clean(row.get("PROM_NO")),
-            promulgated_law=clean(row.get("PROM_LAW_NM")),
-        )
-    return None
+    """재의 요구를 받은 의안은 첫 표결과 재의가 따로 두 줄로 온다. 순서는 정해져 있지 않다.
+
+    의결은 날짜가 가장 늦은 줄을 쓴다(재의 줄은 표결 전이면 날짜가 비어 있다). 정부 이송은 첫 표결
+    줄에만 있으므로 나머지 칸은 값이 있는 줄에서 찾는다.
+    """
+    rows = unwrap(payload).rows
+    if not rows:
+        return None
+
+    def latest(key: str) -> date | None:
+        return max(filter(None, (parse_date(row.get(key)) for row in rows)), default=None)
+
+    plenary_date = latest("RGS_RSLN_DT")
+    vote = next((r for r in rows if parse_date(r.get("RGS_RSLN_DT")) == plenary_date), rows[0])
+    law = next((r for r in rows if parse_date(r.get("PROM_DT"))), rows[0])
+    return ParsedPassage(
+        plenary_date=plenary_date,
+        plenary_result=clean(vote.get("RGS_CONF_RSLT")),
+        gov_transfer_date=latest("GVRN_TRSF_DT"),
+        promulgation_date=parse_date(law.get("PROM_DT")),
+        promulgation_no=clean(law.get("PROM_NO")),
+        promulgated_law=clean(law.get("PROM_LAW_NM")),
+    )
 
 
 _SUMMARY_HEAD = re.compile(r"^\s*제안이유\s*및\s*주요내용\s*")

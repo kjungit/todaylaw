@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
 from sqlalchemy import delete, func, select, update
 
 from app.ai.stub import StubSummarizer
@@ -23,6 +24,7 @@ from app.parsers.assembly import (
     as_count,
     enacted_name,
     parse_member_votes,
+    parse_passage,
     parse_petitions,
     parse_vote_totals,
 )
@@ -165,12 +167,63 @@ async def test_passage_sync(session, fixtures_dir):
     vetoed = await _bill(session, "PRC_A2B6C0D1E2F3")
     assert (vetoed.revote_date, vetoed.revote_result) == (date(2026, 10, 20), "부결")
     assert vetoed.raw_proc_result == "수정가결"
+    assert vetoed.gov_transfer_date == date(2026, 10, 2)  # 첫 표결 줄에만 있다
 
     # 끝난 의안은 다시 부르지 않고, 목록 갱신이 지우지도 않는다
     client.calls.clear()
     assert (await bill_refresh(session, client)).upserted == 0
     await passage_sync(session, client)
     assert client.calls == []
+
+
+async def test_passage_sync_repairs_missing_transfer_date(session, fixtures_dir):
+    """재의 줄만 읽던 때 저장한 의안은 정부 이송일이 비어 있다 — 한 번 더 불러 채운다."""
+    client = _Later(fixtures_dir)
+    await bill_refresh(session, client)
+    await passage_sync(session, client)
+    vetoed = await _bill(session, "PRC_A2B6C0D1E2F3")
+    vetoed.gov_transfer_date = None
+    await session.flush()
+    client.calls.clear()
+    result = await passage_sync(session, client)
+    assert client.calls == ["passage:2204871"]
+    assert result.upserted == 1
+    await session.refresh(vetoed)
+    assert vetoed.gov_transfer_date == date(2026, 10, 2)
+    assert vetoed.revote_result == "부결"
+
+
+def _passage(*rows: dict) -> dict:
+    head = [{"list_total_count": len(rows)}, {"RESULT": {"CODE": "INFO-000", "MESSAGE": "정상"}}]
+    return {"ALLBILL": [{"head": head}, {"row": list(rows)}]}
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_parse_passage_reads_both_rows(flip):
+    first = {"RGS_RSLN_DT": "2024-07-29", "RGS_CONF_RSLT": "원안가결", "GVRN_TRSF_DT": "2024-07-30"}
+
+    def parse(second: dict):
+        return parse_passage(_passage(*([second, first] if flip else [first, second])))
+
+    failed = parse({"RGS_RSLN_DT": "2024-09-26", "RGS_CONF_RSLT": "부결", "GVRN_TRSF_DT": None})
+    assert (failed.plenary_date, failed.plenary_result) == (date(2024, 9, 26), "부결")
+    assert failed.gov_transfer_date == date(2024, 7, 30)
+    assert failed.promulgation_date is None
+
+    # 재의 요구만 하고 아직 표결하지 않았다 — 첫 표결이 마지막이다
+    waiting = parse({"RGS_RSLN_DT": None, "RGS_CONF_RSLT": None, "GVRN_TRSF_DT": None})
+    assert (waiting.plenary_date, waiting.plenary_result) == (date(2024, 7, 29), "원안가결")
+
+    # 다시 통과해 공포됐다
+    again = parse(
+        {
+            "RGS_RSLN_DT": "2024-09-26", "RGS_CONF_RSLT": "원안가결", "GVRN_TRSF_DT": "2024-09-27",
+            "PROM_DT": "2024-10-02", "PROM_NO": "20500", "PROM_LAW_NM": "가상법",
+        }
+    )
+    assert again.plenary_date == date(2024, 9, 26)
+    assert again.gov_transfer_date == date(2024, 9, 27)
+    assert (again.promulgation_date, again.promulgation_no) == (date(2024, 10, 2), "20500")
 
 
 async def test_passage_sync_stops_when_api_is_down(session, fixtures_dir):
