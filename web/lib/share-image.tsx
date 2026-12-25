@@ -11,6 +11,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { api } from "@/lib/api";
+import { progressNow } from "@/lib/bill-progress";
 import { formatDot, isIsoDate, parseDate } from "@/lib/format";
 import type { BillDetail, LawDetail } from "@/lib/types";
 import { wordDiff } from "@/lib/word-diff";
@@ -96,12 +97,28 @@ export interface ShareModel {
   facts: [string, string][]; // 한눈에 정리 표
   /** 법안: 발의자 · 소관위 · 진행 단계 */
   bill?: { sponsor: string; committee: string | null; stage: number; proposed: string };
+  /** 법안: 본회의 표결 — 국회 기록 그대로. 표결 전이면 없다 */
+  vote?: ShareVote;
+}
+
+export interface ShareVote {
+  date: string | null; // 2026.12.02
+  yes: number;
+  no: number;
+  abstain: number;
+  absent: number;
+  parties: { party: string; yes: number; no: number; abstain: number; absent: number }[];
+  passed: boolean;
+  /** 다시 표결했으면 위 숫자는 첫 표결이다 — 숫자만 보고 결과를 오해하지 않게 함께 적는다 */
+  revote: { date: string; passed: boolean } | null;
 }
 
 export async function loadShareModel(
   type: string,
   id: string,
   on?: string | null,
+  /** 표결을 마쳤어도 발의 소식으로 그린다 — SNS 의 "발의" 게시물은 글이 발의일이다 */
+  asProposed = false,
 ): Promise<ShareModel | null> {
   if (!/^[\w-]{1,40}$/.test(id)) return null;
   try {
@@ -144,9 +161,10 @@ export async function loadShareModel(
         : fact.committee || ["in_committee", "in_legislation"].includes(fact.status)
           ? 1
           : 0;
+      const vote = asProposed ? undefined : shareVote(bill);
       return {
         type: "bill",
-        badge: `${monthDay(fact.propose_date)} 발의`,
+        badge: (asProposed ? null : voteBadge(bill)) ?? `${monthDay(fact.propose_date)} 발의`,
         title: bill.ai?.easy_name ?? fact.official_name,
         officialName: fact.official_name,
         meta: [bill.ai ? fact.official_name : null, fact.committee ?? "소관위 회부 전"].filter(Boolean).join(" · "),
@@ -159,8 +177,9 @@ export async function loadShareModel(
           ["발의", `${formatDot(fact.propose_date)}${fact.bill_no ? ` · 의안번호 ${fact.bill_no}` : ""}`],
           ["발의자", sponsor],
           ["소관위", fact.committee ?? "회부 전"],
-          ["진행", BILL_STAGES[stage]],
+          ["진행", stage === 2 ? progressNow(bill) : BILL_STAGES[stage]],
         ],
+        vote,
         bill: { sponsor, committee: fact.committee ?? null, stage, proposed: formatDot(fact.propose_date) },
       };
     }
@@ -170,8 +189,31 @@ export async function loadShareModel(
   return null;
 }
 
-/** 카드 '진행' 행 — bill.stage(0 발의 · 1 위원회 심사 · 2 본회의)와 같은 눈금. */
-const BILL_STAGES = ["발의 · 위원회 회부 전", "위원회 심사 중", "본회의"];
+/** 카드 '진행' 행 — bill.stage(0 발의 · 1 위원회 심사)와 같은 눈금. 본회의까지 간 법안은 progressNow 로 적는다. */
+const BILL_STAGES = ["발의 · 위원회 회부 전", "위원회 심사 중"];
+
+function shareVote({ vote, fact, progress }: BillDetail): ShareVote | undefined {
+  if (!vote) return undefined;
+  const { yes, no, abstain, absent, parties } = vote;
+  return {
+    date: vote.vote_date ? formatDot(vote.vote_date) : null,
+    yes,
+    no,
+    abstain,
+    absent,
+    parties: parties.map((p) => ({ party: p.party, yes: p.yes, no: p.no, abstain: p.abstain, absent: p.absent })),
+    // 재표결까지 갔다면 첫 표결은 통과한 것이다
+    passed: fact.status !== "rejected" || !!progress.revote_date,
+    revote: progress.revote_date ? { date: formatDot(progress.revote_date), passed: fact.status !== "rejected" } : null,
+  };
+}
+
+/** 표결이 끝난 법안의 라벨 — "12월 2일 본회의 통과" / "7월 25일 재표결 부결". */
+function voteBadge({ vote, fact, progress }: BillDetail): string | null {
+  const result = fact.status === "rejected" ? "부결" : "통과";
+  if (progress.revote_date) return `${monthDay(progress.revote_date)} 재표결 ${result}`;
+  return vote?.vote_date ? `${monthDay(vote.vote_date)} 본회의 ${result}` : null;
+}
 
 function monthDay(iso: string): string {
   const d = parseDate(iso);
