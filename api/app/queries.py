@@ -642,24 +642,51 @@ async def _bill_progress(session: AsyncSession, bill: Bill) -> BillProgress:
     out = BillProgress.model_validate(bill)
     if not (bill.promulgation_date and bill.promulgation_no):
         return out
-    enacted = bill.promulgated_law or enacted_name(bill.name)
-    out.law_url = build_public_law_url(enacted, bill.promulgation_no, bill.promulgation_date)
-    # 공포번호 하나에 여러 법령이 딸려 온다(부칙의 타법개정) — 이름까지 같아야 이 법안의 법이다.
-    # 조문마다 시행일이 다르면 같은 공포로 버전이 여럿이다. 가장 이른 시행일을 보여 준다.
+    out.law_url = build_public_law_url(
+        _enacted(bill), bill.promulgation_no, bill.promulgation_date
+    )
+    law = (await enacted_laws(session, [bill])).get(bill.bill_id)
+    if law:
+        out.law_id, out.effective_date = law
+    return out
+
+
+def _enacted(bill: Bill) -> str:
+    return bill.promulgated_law or enacted_name(bill.name)
+
+
+async def enacted_laws(session: AsyncSession, bills: list[Bill]) -> dict[str, tuple[str, date]]:
+    """공포된 법안 → (우리가 가진 그 법령의 law_id, 시행일). 없는 법이면 빠진다.
+
+    공포번호 하나에 여러 법령이 딸려 온다(부칙의 타법개정) — 이름까지 같아야 이 법안의 법이다.
+    조문마다 시행일이 다르면 같은 공포로 버전이 여럿이다. 가장 이른 시행일을 쓴다.
+    """
+    numbers = {b.promulgation_no for b in bills if b.promulgation_no and b.promulgation_date}
+    if not numbers:
+        return {}
     rows = await session.execute(
-        select(Law.law_id, Law.name, LawVersion.effective_date)
-        .join(LawVersion, LawVersion.law_id == Law.law_id)
-        .where(
-            LawVersion.promulgation_no == bill.promulgation_no,
-            LawVersion.promulgation_date == bill.promulgation_date,
+        select(
+            LawVersion.promulgation_no,
+            LawVersion.promulgation_date,
+            Law.name,
+            Law.law_id,
+            LawVersion.effective_date,
         )
+        .join(Law, Law.law_id == LawVersion.law_id)
+        .where(LawVersion.promulgation_no.in_(numbers))
         .order_by(LawVersion.effective_date)
     )
-    name = _NAME_NOISE.sub("", enacted)
-    for law_id, law_name, effective_date in rows:
-        if _NAME_NOISE.sub("", law_name) == name:
-            out.law_id, out.effective_date = law_id, effective_date
-            break
+    found: dict[tuple, tuple[str, date]] = {}
+    for number, promulgated, name, law_id, effective_date in rows:
+        key = (number, promulgated, _NAME_NOISE.sub("", name))
+        found.setdefault(key, (law_id, effective_date))
+    out = {}
+    for b in bills:
+        law = found.get(
+            (b.promulgation_no, b.promulgation_date, _NAME_NOISE.sub("", _enacted(b)))
+        )
+        if law:
+            out[b.bill_id] = law
     return out
 
 

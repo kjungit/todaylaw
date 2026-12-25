@@ -9,7 +9,8 @@
 3. 남은 것(laws 모드의 시행령·규칙, 상한 초과분, 실패분)은 관리자 DM 에 '발송' 버튼으로.
    버튼을 누르면 웹훅(routers/telegram.py)이 publish() 를 호출해 텔레그램 + 연결된 SNS 에 올린다.
 4. SNS 는 관리자 페이지(/admin/posts, routers/admin.py)에서 내용을 보고 채널별로 골라 올린다.
-   발의 의안도 같은 화면에서 올린다(load_bill_items) — 자동 게시·아침 요약에는 넣지 않는다.
+   발의 의안(load_bill_items)과 본회의 표결(load_vote_items)도 같은 화면에서 올린다 — 자동
+   게시·아침 요약에는 넣지 않는다. 같은 법안이라도 발의 · 표결 소식을 따로 한 번씩 올릴 수 있다.
 
 중복 발송 방지: 채널마다 social_posts (대상, channel) 행을 발송 직전에 INSERT 해 선점한다 —
 배치 재실행·버튼 중복 탭·동시 클릭에도 한 번만 나간다. 실패하면 행을 지워 다시 올릴 수 있다.
@@ -24,15 +25,16 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.assembly_queries import vote_tally
 from app.clock import today_kst
 from app.config import Settings
 from app.ingest.jobs import JobResult, run_tracked
-from app.models import AISummary, Bill, BillProposer, Law, LawVersion, SocialPost
-from app.models.enums import ItemType
+from app.models import AISummary, Bill, BillProposer, BillVote, Law, LawVersion, SocialPost
+from app.models.enums import BillStatus, ItemType
 from app.notify.social import (
     LABELS,
     SPECS,
@@ -41,17 +43,20 @@ from app.notify.social import (
     refresh_expiring_tokens,
 )
 from app.notify.telegram import (
+    VOTE_KEY,
     PostItem,
     Telegram,
+    VoteNews,
     candidates_message,
     day_url,
     digest_social_text,
     digest_text,
-    is_bill_key,
-    item_capture_url,
+    item_images,
     post_caption,
     social_caption,
 )
+from app.parsers.assembly import REVOTE_FAILED
+from app.queries import enacted_laws
 
 TELEGRAM = "telegram"
 
@@ -120,24 +125,93 @@ async def load_bill_items(
     for bill, summary in await session.execute(stmt):
         if bill.bill_id in items:
             continue  # 요약이 여러 버전이면 최신 하나만
-        items[bill.bill_id] = PostItem(
-            kind="bill",
-            version_id=None,
-            law_id=None,
-            bill_id=bill.bill_id,
-            official_name=bill.name,
-            law_type=None,
-            dept_name=None,
-            effective_date=bill.propose_date,
-            easy_name=summary.easy_name if summary else None,
-            one_liner=summary.one_liner if summary else None,
-            impact=summary.impact if summary else None,
-            proposer=bill.proposer,
-            committee=bill.committee,
-            keywords=_keywords(summary),
-        )
+        items[bill.bill_id] = _bill_post(bill, summary, "bill", bill.propose_date)
     await _attach_proposers(session, items)
     return list(items.values())
+
+
+def _bill_post(bill: Bill, summary: AISummary | None, kind: str, day: date) -> PostItem:
+    return PostItem(
+        kind=kind,
+        version_id=None,
+        law_id=None,
+        bill_id=bill.bill_id,
+        official_name=bill.name,
+        law_type=None,
+        dept_name=None,
+        effective_date=day,
+        easy_name=summary.easy_name if summary else None,
+        one_liner=summary.one_liner if summary else None,
+        impact=summary.impact if summary else None,
+        proposer=bill.proposer,
+        committee=bill.committee,
+        keywords=_keywords(summary),
+    )
+
+
+# 다시 표결한 법안은 그날이 새 소식이다
+_VOTE_DAY = func.coalesce(Bill.revote_date, BillVote.vote_date)
+
+
+async def load_vote_items(
+    session: AsyncSession, *, day: date | None = None, bill_id: str | None = None
+) -> list[PostItem]:
+    """본회의 표결 소식 후보 — 그날 표결분(또는 한 건). 통과와 부결을 모두 담는다."""
+    stmt = (
+        select(Bill, BillVote, AISummary)
+        .join(BillVote, BillVote.bill_id == Bill.bill_id)
+        .outerjoin(
+            AISummary,
+            (AISummary.target_type == ItemType.bill) & (AISummary.target_id == Bill.bill_id),
+        )
+        .where(BillVote.vote_date.is_not(None))
+        .order_by(Bill.name, Bill.bill_id, AISummary.created_at.desc())
+    )
+    if day is not None:
+        stmt = stmt.where(_VOTE_DAY == day)
+    if bill_id is not None:
+        stmt = stmt.where(Bill.bill_id == bill_id)
+
+    rows = {}
+    for bill, vote, summary in await session.execute(stmt):
+        rows.setdefault(bill.bill_id, (bill, vote, summary))
+    laws = await enacted_laws(session, [bill for bill, _, _ in rows.values()])
+    items: dict[str, PostItem] = {}
+    for key, (bill, vote, summary) in rows.items():
+        item = _bill_post(bill, summary, "vote", bill.revote_date or vote.vote_date)
+        tally = vote_tally(vote)
+        item.vote = VoteNews(
+            first_date=vote.vote_date,
+            yes=tally.yes,
+            no=tally.no,
+            abstain=tally.abstain,
+            absent=tally.absent,
+            passed=bill.status != BillStatus.rejected and bill.revote_result != REVOTE_FAILED,
+            revoted=bill.revote_date is not None,
+            amended=bill.raw_proc_result == "수정가결",
+            has_parties=bool(vote.member_ids),
+            promulgated=bill.promulgation_date is not None,
+            starts=laws[key][1] if key in laws else None,
+        )
+        items[key] = item
+    await _attach_proposers(session, items)
+    return list(items.values())
+
+
+async def vote_days(
+    session: AsyncSession, day: date | None
+) -> tuple[date | None, date | None, date | None]:
+    """(볼 날짜, 그 전 표결일, 그 다음 표결일). 본회의는 가끔 열린다 — 날짜가 없으면 가장 최근."""
+    base = select(func.max(_VOTE_DAY)).select_from(Bill).join(BillVote)
+    if day is None:
+        day = await session.scalar(base)
+    if day is None:
+        return None, None, None
+    before = await session.scalar(base.where(_VOTE_DAY < day))
+    after = await session.scalar(
+        select(func.min(_VOTE_DAY)).select_from(Bill).join(BillVote).where(_VOTE_DAY > day)
+    )
+    return day, before, after
 
 
 def _keywords(summary: AISummary | None) -> tuple[str, ...]:
@@ -173,11 +247,13 @@ async def _attach_proposers(session: AsyncSession, items: dict[str, PostItem]) -
 
 
 async def load_target(session: AsyncSession, key: str) -> PostItem | None:
-    """관리자 API 의 대상 식별자(법령: 버전 id, 의안: bill_id) → 후보 한 건."""
-    if is_bill_key(key):
-        items = await load_bill_items(session, bill_id=key)
-    else:
+    """관리자 API 의 대상 식별자(PostItem.key) → 후보 한 건."""
+    if key.isdigit():
         items = await load_items(session, version_id=int(key))
+    elif key.startswith(VOTE_KEY):
+        items = await load_vote_items(session, bill_id=key.removeprefix(VOTE_KEY))
+    else:
+        items = await load_bill_items(session, bill_id=key)
     return items[0] if items else None
 
 
@@ -303,21 +379,23 @@ class PublishResult:
 
 
 def _target(item: PostItem) -> dict[str, Any]:
-    """social_posts 에서 이 건을 가리키는 열 — 법령은 version_id, 의안은 bill_id."""
-    if item.kind == "bill":
-        return {"bill_id": item.bill_id}
-    return {"version_id": item.version_id}
+    """social_posts 에서 이 건을 가리키는 열 — 법령은 version_id, 의안은 bill_id + 발의/표결."""
+    if item.kind == "law":
+        return {"version_id": item.version_id}
+    return {"bill_id": item.bill_id, "is_vote": item.kind == "vote"}
 
 
 def _target_where(item: PostItem):
-    if item.kind == "bill":
-        return SocialPost.bill_id == item.bill_id
+    if item.kind != "law":
+        return and_(
+            SocialPost.bill_id == item.bill_id, SocialPost.is_vote.is_(item.kind == "vote")
+        )
     return SocialPost.version_id == item.version_id
 
 
 async def _claim(session: AsyncSession, item: PostItem, channel: str) -> bool:
     """(대상, 채널) 행을 먼저 넣어 선점한다. 이미 있으면 False — 동시 클릭·재실행에도 한 번만."""
-    constraint = "uq_social_post_bill" if item.kind == "bill" else "uq_social_post"
+    constraint = "uq_social_post" if item.kind == "law" else "uq_social_post_bill"
     claimed = await session.scalar(
         pg_insert(SocialPost)
         .values(channel=channel, pending=True, **_target(item))
@@ -403,7 +481,7 @@ async def resolve_stuck(session: AsyncSession, key: str, channel: str, *, posted
 async def posted_channels(
     session: AsyncSession, keys: list[str]
 ) -> dict[str, dict[str, datetime]]:
-    """대상별 {채널: 게시 시각}, 키는 PostItem.key (법령: 버전 id 문자열, 의안: bill_id).
+    """대상별 {채널: 게시 시각}, 키는 PostItem.key.
 
     관리자 페이지가 ✅ 표시에 쓴다. 올리는 중이거나 끊긴 것은 빼고 실제로 나간 것만.
     """
@@ -418,18 +496,23 @@ async def _channel_rows(
     session: AsyncSession, keys: list[str]
 ) -> list[tuple[str, str, datetime, bool]]:
     """(대상 키, 채널, 시각, pending) — 선점된 것까지 전부."""
-    version_ids = [int(k) for k in keys if not is_bill_key(k)]
-    bill_ids = [k for k in keys if is_bill_key(k)]
+    version_ids = [int(k) for k in keys if k.isdigit()]
+    vote_ids = [k.removeprefix(VOTE_KEY) for k in keys if k.startswith(VOTE_KEY)]
+    bill_ids = [k for k in keys if not k.isdigit() and not k.startswith(VOTE_KEY)]
     out: list[tuple[str, str, datetime, bool]] = []
-    for column, ids in ((SocialPost.version_id, version_ids), (SocialPost.bill_id, bill_ids)):
+    for prefix, column, ids, is_vote in (
+        ("", SocialPost.version_id, version_ids, False),
+        ("", SocialPost.bill_id, bill_ids, False),
+        (VOTE_KEY, SocialPost.bill_id, vote_ids, True),
+    ):
         if not ids:
             continue
         rows = await session.execute(
             select(column, SocialPost.channel, SocialPost.posted_at, SocialPost.pending).where(
-                column.in_(ids)
+                column.in_(ids), SocialPost.is_vote.is_(is_vote)
             )
         )
-        out += [(str(key), channel, at, pending) for key, channel, at, pending in rows]
+        out += [(f"{prefix}{key}", channel, at, pending) for key, channel, at, pending in rows]
     return out
 
 
@@ -441,10 +524,12 @@ async def publish(
     social: list[SocialPoster] | None = None,
     channels: set[str] | None = None,
     caption: str | None = None,
+    album: bool = True,
 ) -> PublishResult:
     """한 건을 고른 채널에 올린다. 채널마다 따로 선점·기록하므로 나중에 다른 채널만 더 올릴 수 있다.
 
-    target 은 법령 버전 id(int 또는 숫자 문자열) 또는 의안 bill_id.
+    target 은 PostItem.key — 법령 버전 id(int 또는 숫자 문자열) · bill_id · "vote:" + bill_id.
+    그림이 두 장인 것(표결)은 묶어 올린다. album=False 면 첫 장만.
     channels 가 None 이면 텔레그램 + 연결된 SNS 전부(DM 버튼). caption 은 관리자가 고쳐 쓴 문구 —
     없으면 기본 캡션(텔레그램은 HTML, SNS 는 해시태그 포함 평문).
     텔레그램이 먼저다 — 실패하면 선점을 풀고 SNS 는 시도하지 않는다(다시 누르면 전부 다시).
@@ -468,20 +553,28 @@ async def publish(
     if not todo:
         return PublishResult("already_posted", already=already)
 
+    def images_for(fmt: str | None) -> list[str]:
+        images = item_images(settings.site_url, item, fmt)
+        return images if album else images[:1]
+
     result = PublishResult("posted", already=already)
     if TELEGRAM in todo:
         if not await _claim(session, item, TELEGRAM):
             return PublishResult("already_posted", already=[*already, TELEGRAM])
         text = html.escape(caption, quote=False) if caption else None
-        sent = await telegram.send_photo(
-            settings.telegram_channel_id,
-            item_capture_url(settings.site_url, item),
-            text or post_caption(item, today, settings.site_url),
-        )
+        text = text or post_caption(item, today, settings.site_url)
+        images = images_for(None)
+        if len(images) > 1:
+            sent = await telegram.send_album(settings.telegram_channel_id, images, text)
+        else:
+            sent = await telegram.send_photo(settings.telegram_channel_id, images[0], text)
         if sent is None:
             await _release(session, item, TELEGRAM)
             return PublishResult("failed", {TELEGRAM: False}, already)
-        await _record(session, item, TELEGRAM, (sent.get("result") or {}).get("message_id"))
+        message = sent.get("result") or {}
+        if isinstance(message, list):  # 묶음은 메시지 여러 개로 온다 — 글이 달린 첫 장을 적는다
+            message = message[0] if message else {}
+        await _record(session, item, TELEGRAM, message.get("message_id"))
         result.channels[TELEGRAM] = True
 
     text = caption or social_caption(item, today, settings.site_url)
@@ -495,8 +588,11 @@ async def publish(
         if not await _claim(session, item, name):
             result.already.append(name)
             continue
-        image = item_capture_url(settings.site_url, item, poster.image_format)
-        post_id = await poster.post_image(image, text)
+        images = images_for(poster.image_format)
+        if len(images) > 1:
+            post_id = await poster.post_album(images, text)
+        else:
+            post_id = await poster.post_image(images[0], text)
         if post_id is None:
             await _release(session, item, name)
         else:

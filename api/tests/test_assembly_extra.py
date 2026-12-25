@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
+from app.ai.stub import StubSummarizer
 from app.ingest.fixture import FixtureAssemblyClient
 from app.ingest.jobs import (
+    ai_summary,
     bill_refresh,
     bill_sync,
     notice_sync,
@@ -15,8 +17,8 @@ from app.ingest.jobs import (
     petition_sync,
     vote_sync,
 )
-from app.models import Bill, BillStatusLog, BillVote, Member, Petition
-from app.models.enums import BillStatus
+from app.models import AISummary, Bill, BillStatusLog, BillVote, Member, Petition
+from app.models.enums import BillStatus, ItemType
 from app.parsers.assembly import (
     as_count,
     enacted_name,
@@ -220,6 +222,36 @@ async def test_vote_sync_totals_and_members(session, fixtures_dir):
     await vote_sync(session, client)
     # 이미 받은 의안은 다시 부르지 않는다
     assert not [c for c in client.calls if c.startswith("member_votes")]
+
+
+async def test_newly_voted_old_bill_gets_reason_and_summary(session, fixtures_dir, monkeypatch):
+    """오래전에 발의돼 이제 표결된 법안 — 제안이유를 받아 요약까지 된다. 그 전 표결분은 그대로."""
+    monkeypatch.setattr("app.ingest.jobs.VOTE_SUMMARY_SINCE", date(2026, 9, 1))
+    client = _Counting(fixtures_dir)
+    await bill_sync(session, client)
+    await session.execute(update(Bill).values(proposal_reason=None))
+    await session.commit()
+    result = await vote_sync(session, client)
+    assert "표결 법안 제안이유 +1" in result.notes
+    voted = await _bill(session, "PRC_A2B6C0D1E2F3")  # 2026-09-25 표결
+    before = await _bill(session, "PRC_C4D8E2F3G5H6")  # 2026-03-12 표결
+    assert voted.proposal_reason and before.proposal_reason is None
+
+    async def summarize() -> list[str]:
+        await ai_summary(
+            session, StubSummarizer(), prompt_version="v", model="stub", bill_since=date(2027, 1, 1)
+        )
+        return list(
+            await session.scalars(
+                select(AISummary.target_id).where(AISummary.target_type == ItemType.bill)
+            )
+        )
+
+    assert await summarize() == ["PRC_A2B6C0D1E2F3"]
+    # 기준일 전에 표결했으면 요약하지 않는다
+    await session.execute(delete(AISummary))
+    monkeypatch.setattr("app.ingest.jobs.VOTE_SUMMARY_SINCE", date(2026, 9, 26))
+    assert await summarize() == []
 
 
 async def test_vote_sync_budget_and_strikes(session, fixtures_dir):

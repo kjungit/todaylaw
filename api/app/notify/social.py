@@ -1,6 +1,8 @@
 """SNS 자동 게시 — 스레드(Threads) · 인스타그램 (.docs/12_텔레그램_SNS운영.md).
 
 둘 다 Meta Graph API 라 흐름이 같다: 컨테이너 생성 → 처리 완료 대기 → 게시.
+여러 장은 장마다 컨테이너를 만들고 그 id 들을 묶는 컨테이너(CAROUSEL)를 하나 더 만들어 게시한다.
+인스타는 첫 장 비율로 나머지를 자르므로 같은 크기의 그림끼리만 묶는다.
 이미지는 URL 로 넘기고 Meta 가 직접 가져간다(텔레그램 sendPhoto 와 같은 방식).
 인스타그램은 JPEG 만 받으므로 캡처 URL 에 format=jpg 를 붙인다.
 
@@ -100,6 +102,8 @@ class SocialPoster(Protocol):
 
     async def post_image(self, image_url: str, text: str) -> str | None: ...
 
+    async def post_album(self, image_urls: list[str], text: str) -> str | None: ...
+
     async def post_text(self, text: str, link: str | None = None) -> str | None: ...
 
 
@@ -117,6 +121,12 @@ class StubSocial:
         if self.fail:
             return None
         self.sent.append({"kind": "image", "image_url": image_url, "text": text})
+        return f"{self.name}-{len(self.sent)}"
+
+    async def post_album(self, image_urls, text):
+        if self.fail:
+            return None
+        self.sent.append({"kind": "album", "image_urls": image_urls, "text": text})
         return f"{self.name}-{len(self.sent)}"
 
     async def post_text(self, text, link=None):
@@ -189,14 +199,19 @@ class MetaPoster:
         log.warning("%s 컨테이너 %s 처리 대기 초과", self.name, container_id)
         return False
 
-    async def _publish(self, params: dict[str, Any]) -> str | None:
+    async def _container(self, params: dict[str, Any]) -> str | None:
+        """컨테이너를 만들고 처리가 끝날 때까지 기다린다 → 컨테이너 id."""
         created = await self._call(
             "POST", f"{self.spec.base}/{self.user_id}/{self.spec.create_edge}", **params
         )
         if not created or not created.get("id"):
             return None
         container_id = str(created["id"])
-        if not await self._wait(container_id):
+        return container_id if await self._wait(container_id) else None
+
+    async def _publish(self, params: dict[str, Any]) -> str | None:
+        container_id = await self._container(params)
+        if container_id is None:
             return None
         published = await self._call(
             "POST",
@@ -217,6 +232,26 @@ class MetaPoster:
         if self.name == "threads":
             params["media_type"] = "IMAGE"
         return await self._publish(params)
+
+    async def post_album(self, image_urls: list[str], text: str) -> str | None:
+        """여러 장을 한 게시물로 (2~20장, 게시 1건으로 센다). 한 장이라도 실패하면 안 올린다."""
+        children: list[str] = []
+        for url in image_urls:
+            params = {"image_url": url, "is_carousel_item": "true", **self.spec.create_extra}
+            if self.name == "threads":
+                params["media_type"] = "IMAGE"
+            child = await self._container(params)
+            if child is None:
+                return None
+            children.append(child)
+        return await self._publish(
+            {
+                "media_type": "CAROUSEL",
+                "children": ",".join(children),
+                self.spec.text_field: clip(text, self.spec.text_limit),
+                **self.spec.create_extra,
+            }
+        )
 
     async def post_text(self, text: str, link: str | None = None) -> str | None:
         if not self.text_posts:
