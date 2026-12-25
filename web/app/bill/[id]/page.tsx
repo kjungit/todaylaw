@@ -22,6 +22,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { ViewBeacon } from "@/components/ViewBeacon";
 import { VoteSection } from "@/components/VoteSection";
 import { apiOrNull } from "@/lib/api";
+import { AI_SINCE } from "@/lib/bill-progress";
 import { billStatusView, formatDot, formatFull } from "@/lib/format";
 import { partyColor } from "@/lib/party";
 import { ogImagePath } from "@/lib/share-image";
@@ -245,7 +246,17 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
           {reason ? (
             <ExpandText text={reason} />
           ) : (
-            <p className="text-[14px] text-muted">제안이유가 아직 공개되지 않았어요. 원문을 확인해 주세요.</p>
+            <p className="text-[14px] text-muted">
+              {hasAiScope(bill)
+                ? "제안이유가 아직 공개되지 않았어요. 원문을 확인해 주세요."
+                : "제안이유는 의안 원문에서 볼 수 있어요."}
+            </p>
+          )}
+          {!bill.ai && !hasAiScope(bill) && (
+            <p className="text-[13px] text-muted">
+              AI 해설은 {formatFull(AI_SINCE.propose)} 이후 발의됐거나 {formatFull(AI_SINCE.vote)} 이후 본회의에서 표결한 법안부터
+              제공해요.
+            </p>
           )}
         </ThreadSection>
 
@@ -280,6 +291,11 @@ export default async function BillPage({ params }: { params: Promise<{ id: strin
       </div>
     </Columns>
   );
+}
+
+/** AI 해설을 만드는 범위에 드는 법안인가. */
+function hasAiScope({ fact, vote }: BillDetail): boolean {
+  return fact.propose_date >= AI_SINCE.propose || (vote?.vote_date ?? "") >= AI_SINCE.vote;
 }
 
 const TARGET_KIND: Record<string, string> = { 일부개정: "일부를 고치는 안", 전부개정: "전부를 새로 쓰는 안", 폐지: "없애는 안" };
