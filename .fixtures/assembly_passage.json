@@ -3,7 +3,7 @@
   {
    "head": [
     {
-     "list_total_count": 2
+     "list_total_count": 3
     },
     {
      "RESULT": {
@@ -46,7 +46,7 @@
     },
     {
      "ERACO": "제22대",
-     "BILL_ID": "GOV_A2B6C0D1E2F3",
+     "BILL_ID": "PRC_A2B6C0D1E2F3",
      "BILL_NO": "2204871",
      "BILL_KND": "법률안",
      "BILL_NM": "주택임대차보호법 일부개정법률안",
@@ -59,6 +59,35 @@
      "JRCMIT_PRSNT_DT": "2026-09-23",
      "JRCMIT_PROC_DT": "2026-09-23",
      "JRCMIT_PROC_RSLT": "수정가결",
+     "LAW_CMMT_DT": null,
+     "LAW_PRSNT_DT": null,
+     "LAW_PROC_DT": null,
+     "LAW_PROC_RSLT": null,
+     "RGS_PRSNT_DT": "2026-09-25",
+     "RGS_RSLN_DT": "2026-09-25",
+     "RGS_CONF_NM": "제438회 국회(정기회) 제5차 본회의",
+     "RGS_CONF_RSLT": "수정가결",
+     "GVRN_TRSF_DT": "2026-10-02",
+     "PROM_LAW_NM": null,
+     "PROM_DT": null,
+     "PROM_NO": null,
+     "LINK_URL": "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_A2B6C0D1E2F3"
+    },
+    {
+     "ERACO": "제22대",
+     "BILL_ID": "GOV_A2B6C0D1E2F3",
+     "BILL_NO": "2204871",
+     "BILL_KND": "법률안",
+     "BILL_NM": "주택임대차보호법 일부개정법률안",
+     "PPSR_KND": "정부",
+     "PPSR_NM": "대통령",
+     "PPSL_SESS": "437",
+     "PPSL_DT": "2026-10-13",
+     "JRCMIT_NM": "본회의",
+     "JRCMIT_CMMT_DT": null,
+     "JRCMIT_PRSNT_DT": null,
+     "JRCMIT_PROC_DT": null,
+     "JRCMIT_PROC_RSLT": null,
      "LAW_CMMT_DT": null,
      "LAW_PRSNT_DT": null,
      "LAW_PROC_DT": null,
