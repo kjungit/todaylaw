@@ -542,3 +542,63 @@ async def test_settings_override_env_and_batch_reads_them(client):
     )
     by_key = {i["key"]: i for i in res.json()}
     assert by_key["auto_post_mode"]["overridden"] is False
+
+
+async def test_queue_keeps_edited_caption_and_clears_after_posting(client):
+    c, telegram, threads, session = client
+    vid = await _vid(session)
+    url = f"/api/admin/queue/{vid}"
+    saved = await c.put(
+        url,
+        headers=_as("boss"),
+        json={"channels": ["telegram", "threads"], "caption": "💡 오늘부터 시행\n\n고친 글"},
+    )
+    assert saved.status_code == 200
+    # 오늘이 시행일이 아니므로 첫 줄은 날짜로 바뀌어 보인다
+    caption = saved.json()["queued"]["caption"]
+    assert "9월 21일부터 시행\n\n고친 글" in caption and "오늘" not in caption
+
+    body = (await c.get("/api/admin/queue", headers=_as("boss"))).json()
+    assert [i["key"] for i in body["items"]] == [str(vid)]
+    listed = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
+    assert {i["key"] for i in listed["items"] if i["queued"]} == {str(vid)}
+
+    publish = f"/api/admin/posts/{vid}/publish"
+    sent = {"caption": "💡 오늘부터 시행\n\n고친 글"}
+    await c.post(publish, headers=_as("boss"), json={**sent, "channels": ["telegram"]})
+    assert telegram.sent[-1]["caption"] == caption
+    body = (await c.get("/api/admin/queue", headers=_as("boss"))).json()
+    assert body["items"][0]["queued"]["channels"] == ["threads"], "올라간 채널만 빠진다"
+
+    await c.post(publish, headers=_as("boss"), json={**sent, "channels": ["threads"]})
+    assert threads.sent[-1]["text"] == caption
+    assert (await c.get("/api/admin/queue", headers=_as("boss"))).json()["items"] == []
+
+
+async def test_queue_keeps_order_on_edit_and_can_remove(client):
+    c, *_ = client
+    listed = (await c.get(f"/api/admin/posts?day={DAY}", headers=_as("boss"))).json()
+    keys = [i["key"] for i in listed["items"]][::-1]
+    for key in [*keys, keys[0]]:  # 첫 건을 다시 저장해도 순서는 그대로
+        r = await c.put(
+            f"/api/admin/queue/{key}", headers=_as("boss"), json={"channels": ["telegram"]}
+        )
+        assert r.status_code == 200
+    body = (await c.get("/api/admin/queue", headers=_as("boss"))).json()
+    assert [i["key"] for i in body["items"]] == keys
+    assert body["items"][0]["queued"]["caption"] is None
+
+    assert (await c.delete(f"/api/admin/queue/{keys[0]}", headers=_as("boss"))).status_code == 204
+    body = (await c.get("/api/admin/queue", headers=_as("boss"))).json()
+    assert [i["key"] for i in body["items"]] == keys[1:]
+
+
+async def test_queue_rejects_unknown_target_channel_and_user(client):
+    c, _, _, session = client
+    vid = await _vid(session)
+    ok = {"channels": ["telegram"]}
+    assert (await c.put("/api/admin/queue/999999", headers=_as("boss"), json=ok)).status_code == 404
+    bad = {"channels": ["myspace"]}
+    r = await c.put(f"/api/admin/queue/{vid}", headers=_as("boss"), json=bad)
+    assert r.status_code == 422
+    assert (await c.get("/api/admin/queue", headers=_as("someone"))).status_code == 403
