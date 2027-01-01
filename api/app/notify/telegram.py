@@ -324,17 +324,34 @@ def candidates_message(day: date, items: list[PostItem]) -> tuple[str, dict]:
 
 
 def _head(item: PostItem, today: date) -> str:
-    """캡션 첫 줄 — 법령 "오늘부터 시행" / 의안 "11월 4일 발의" · "12월 2일 본회의 통과".
+    """캡션 첫 줄 — 법령 "오늘(9월 21일)부터 시행" · "9월 21일부터 시행" / 의안 "11월 4일 발의".
 
-    의안은 '오늘'을 따지지 않는다.
+    법령은 올리는 날이 시행일일 때만 '오늘'이라고 쓴다. 나중에 읽어도 맞게 날짜를 늘 함께 적고,
+    해가 다르면 연도까지 적는다. 의안은 '오늘'을 따지지 않는다.
     """
     if item.vote:
         return f"🗳️ {_day(item.effective_date)} {item.vote.result}"
     if item.kind == "bill":
         return f"📝 {_day(item.effective_date)} 발의"
+    day = _day(item.effective_date)
     if item.effective_date == today:
-        return "💡 오늘부터 시행"
-    return f"💡 {_day(item.effective_date)} 시행"
+        return f"💡 오늘({day})부터 시행"
+    year = "" if item.effective_date.year == today.year else f"{item.effective_date.year}년 "
+    return f"💡 {year}{day}부터 시행"
+
+
+_LAW_HEAD = re.compile(r"💡 (오늘(\(\d+월 \d+일\))?|(\d+년 )?\d+월 \d+일)(부터)? 시행")
+
+
+def refresh_head(caption: str, item: PostItem, today: date) -> str:
+    """고쳐 둔 본문의 첫 줄이 기본 문구면 올리는 날 기준으로 바꾼다.
+
+    어제 저장한 "오늘부터 시행" 이 오늘 그대로 나가지 않게. 첫 줄을 직접 고쳐 썼으면 두고 본다.
+    """
+    first, sep, rest = caption.partition("\n")
+    if item.kind != "law" or not _LAW_HEAD.fullmatch(first.strip()):
+        return caption
+    return f"{_head(item, today)}{sep}{rest}"
 
 
 def _vote_counts(vote: VoteNews) -> str:

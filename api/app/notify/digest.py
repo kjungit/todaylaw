@@ -53,6 +53,7 @@ from app.notify.telegram import (
     digest_text,
     item_images,
     post_caption,
+    refresh_head,
     social_caption,
 )
 from app.parsers.assembly import REVOTE_FAILED
@@ -545,6 +546,8 @@ async def publish(
     if item is None:
         return PublishResult("not_found")
     today = today_kst()
+    if caption:
+        caption = refresh_head(caption, item, today)
 
     # 올리는 중이거나 끊긴 것도 선점된 것이다 — 확인 없이 다시 올리지 않는다
     done = {channel for _, channel, _, _ in await _channel_rows(session, [item.key])}

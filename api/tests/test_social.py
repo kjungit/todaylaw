@@ -34,6 +34,7 @@ from app.notify.telegram import (
     item_images,
     law_name_tag,
     post_caption,
+    refresh_head,
     social_caption,
 )
 from app.tools.social_auth import authorize_url, code_from_redirect
@@ -158,7 +159,7 @@ async def test_telegram_album_puts_caption_on_first_photo_only(monkeypatch):
 
 def test_social_caption_is_plain_text_with_link_and_tags():
     text = social_caption(_item(), DAY, SITE)
-    assert text.startswith("💡 오늘부터 시행")
+    assert text.startswith("💡 오늘(9월 21일)부터 시행\n")
     assert "자동차 검사 주기 연장" in text and "자동차관리법 · 국토교통부" in text
     assert SITE not in text and "<b>" not in text
     assert text.endswith("#오늘의법 #법령 #시행 #자동차관리법")
@@ -166,7 +167,22 @@ def test_social_caption_is_plain_text_with_link_and_tags():
 
 def test_social_caption_links_that_days_version_when_not_current():
     text = social_caption(_item(is_current=False), date(2026, 9, 1), SITE)
-    assert "9월 21일 시행" in text
+    assert text.startswith("💡 9월 21일부터 시행\n")
+
+
+def test_law_head_adds_year_when_it_differs():
+    text = social_caption(_item(), date(2027, 1, 2), SITE)
+    assert text.startswith("💡 2026년 9월 21일부터 시행\n")
+
+
+def test_refresh_head_follows_the_posting_day():
+    later = date(2026, 9, 23)
+    new = "💡 9월 21일부터 시행\n\n고친 글"
+    for head in ("💡 오늘부터 시행", "💡 오늘(9월 21일)부터 시행", "💡 9월 21일 시행"):
+        assert refresh_head(f"{head}\n\n고친 글", _item(), later) == new
+    assert refresh_head(new, _item(), DAY).startswith("💡 오늘(9월 21일)부터 시행\n")
+    mine = "오늘부터 꼭 알아 두세요\n💡 오늘부터 시행"
+    assert refresh_head(mine, _item(), later) == mine, "직접 쓴 첫 줄은 그대로"
 
 
 def test_digest_social_text_caps_at_five_and_links_day_page():
