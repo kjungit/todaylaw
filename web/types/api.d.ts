@@ -734,6 +734,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Queue */
+        get: operations["list_queue_api_admin_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/queue/{target}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Queue
+         * @description 목록에 담거나, 담아 둔 내용을 고친다 (순서는 처음 담은 때 그대로).
+         */
+        put: operations["put_queue_api_admin_queue__target__put"];
+        post?: never;
+        /** Delete Queue */
+        delete: operations["delete_queue_api_admin_queue__target__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/overview": {
         parameters: {
             query?: never;
@@ -965,6 +1003,7 @@ export interface components {
             pending: {
                 [key: string]: boolean;
             };
+            queued: components["schemas"]["QueuedOut"] | null;
         };
         /** AdminPostsOut */
         AdminPostsOut: {
@@ -1804,6 +1843,34 @@ export interface components {
             pending: {
                 [key: string]: boolean;
             };
+        };
+        /** QueueIn */
+        QueueIn: {
+            /** Channels */
+            channels: string[];
+            /** Caption */
+            caption?: string | null;
+            /**
+             * Album
+             * @default true
+             */
+            album: boolean;
+        };
+        /** QueueOut */
+        QueueOut: {
+            /** Channels */
+            channels: components["schemas"]["AdminChannel"][];
+            /** Items */
+            items: components["schemas"]["AdminPostItem"][];
+        };
+        /** QueuedOut */
+        QueuedOut: {
+            /** Caption */
+            caption: string | null;
+            /** Channels */
+            channels: string[];
+            /** Album */
+            album: boolean;
         };
         /** ReactionCounts */
         ReactionCounts: {
@@ -3366,6 +3433,108 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ResolveOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_queue_api_admin_queue_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_queue_api_admin_queue__target__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPostItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_queue_api_admin_queue__target__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dev-User"?: string | null;
+            };
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

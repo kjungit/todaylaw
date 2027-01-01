@@ -197,6 +197,23 @@ class SocialPost(Base):
     )
 
 
+class PostQueue(Base):
+    """올릴 목록 — 관리자가 담아 두고 한 번에 차례로 올린다 (관리자 페이지 /admin/posts).
+
+    고친 본문도 여기 저장돼 창을 닫거나 다른 기기에서 열어도 남는다. 고른 채널에 다 올라가면 지운다.
+    """
+
+    __tablename__ = "post_queue"
+
+    target: Mapped[str] = mapped_column(String(60), primary_key=True)  # PostItem.key
+    caption: Mapped[str | None] = mapped_column(Text)  # 고친 본문. NULL 이면 올릴 때의 기본 문구
+    channels: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    album: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(  # 담은 순서대로 올린다
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class SyncRun(Base):
     """배치 실행 이력. '마지막 동기화 시각' 노출과 실패 알림의 근거."""
 

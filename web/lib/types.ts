@@ -54,6 +54,7 @@ export type PetitionList = S["PetitionList"];
 export type MeOut = S["MeOut"];
 export type AdminPostsOut = S["AdminPostsOut"];
 export type AdminPostItem = S["AdminPostItem"];
+export type AdminQueueOut = S["QueueOut"];
 export type AdminPublishOut = S["PublishOut"];
 export type AdminOverview = S["OverviewOut"];
 export type AdminRun = S["RunOut"];

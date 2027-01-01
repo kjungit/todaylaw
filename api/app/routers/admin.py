@@ -2,6 +2,7 @@
 
   /posts      시행분(kind=law) · 발의분(kind=bill)을 보고 채널별로 골라 올린다
               (텔레그램 DM 버튼과 같은 publish(), 캡션 수정 가능)
+  /queue      올릴 목록 — 고친 본문까지 담아 두고 한 번에 차례로 올린다
   /overview   운영 현황 — 마지막 배치, 오늘 건수, 미해결 실패, DB 용량
   /history    채널별 게시 이력
   /social     스레드·인스타 토큰 상태 · 연결 해제
@@ -18,6 +19,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.auth import admin_user
 from app.clock import today_kst
@@ -30,6 +32,7 @@ from app.models import (
     IngestFailure,
     Law,
     LawVersion,
+    PostQueue,
     SocialPost,
     SocialToken,
     SyncRun,
@@ -40,6 +43,7 @@ from app.notify.digest import (
     TELEGRAM,
     load_bill_items,
     load_items,
+    load_target,
     load_vote_items,
     pending_channels,
     posted_channels,
@@ -50,9 +54,11 @@ from app.notify.digest import (
 from app.notify.social import LABELS, SPECS, load_posters
 from app.notify.telegram import (
     VOTE_KEY,
+    PostItem,
     Telegram,
     item_images,
     item_url,
+    refresh_head,
     social_caption,
     telegram_dependency,
 )
@@ -68,6 +74,18 @@ from app.runtime_settings import (
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_user)])
 
 CHANNEL_LABELS = {TELEGRAM: "텔레그램", "threads": "스레드", "instagram": "인스타그램"}
+
+
+class QueueIn(BaseModel):
+    channels: list[str] = Field(min_length=1)
+    caption: str | None = Field(None, max_length=2200)  # 비우면 올릴 때의 기본 캡션
+    album: bool = True
+
+
+class QueuedOut(BaseModel):
+    caption: str | None
+    channels: list[str]
+    album: bool
 
 
 class AdminPostItem(BaseModel):
@@ -93,6 +111,7 @@ class AdminPostItem(BaseModel):
     caption: str  # SNS 기본 캡션(평문). 관리자가 고쳐서 보낼 수 있다
     posted: dict[str, datetime]  # {채널: 게시 시각} — 나간 채널만
     pending: dict[str, bool]  # 결과를 못 적은 채널 — True 확인 필요(끊김) / False 올리는 중
+    queued: QueuedOut | None  # 올릴 목록에 담겨 있으면 저장한 내용
 
 
 class AdminChannel(BaseModel):
@@ -107,6 +126,11 @@ class AdminPostsOut(BaseModel):
     next_day: date | None = None
     channels: list[AdminChannel]  # 지금 올릴 수 있는 채널 (토큰이 있는 SNS 만)
     items: list[AdminPostItem]
+
+
+class QueueOut(BaseModel):
+    channels: list[AdminChannel]
+    items: list[AdminPostItem]  # 담은 순서 — 날짜 · 종류가 섞인다
 
 
 class PublishIn(BaseModel):
@@ -138,6 +162,59 @@ async def _enabled_channels(session) -> list[AdminChannel]:
     return [AdminChannel(name=n, label=CHANNEL_LABELS.get(n, n)) for n in names]
 
 
+async def _items_out(session, items: list[PostItem]) -> list[AdminPostItem]:
+    settings = get_settings()
+    keys = [i.key for i in items]
+    done = await posted_channels(session, keys)
+    pending = await pending_channels(session, keys)
+    rows = await session.scalars(select(PostQueue).where(PostQueue.target.in_(keys)))
+    queue = {row.target: row for row in rows}
+    today = today_kst()
+    return [
+        AdminPostItem(
+            kind=i.kind,
+            key=i.key,
+            version_id=i.version_id,
+            law_id=i.law_id,
+            bill_id=i.bill_id,
+            official_name=i.official_name,
+            law_type=i.law_type,
+            dept_name=i.dept_name,
+            proposer=i.proposer,
+            committee=i.committee,
+            effective_date=i.effective_date,
+            vote_result=i.vote.result if i.vote else None,
+            vote_counts=i.vote.counts if i.vote else None,
+            easy_name=i.easy_name,
+            one_liner=i.one_liner,
+            impact=i.impact,
+            url=item_url(settings.site_url, i),
+            image_url=images[0],
+            extra_image_url=images[1] if len(images) > 1 else None,
+            caption=social_caption(i, today, settings.site_url),
+            posted=done.get(i.key, {}),
+            pending=pending.get(i.key, {}),
+            queued=_queued_out(queue.get(i.key), i, today),
+        )
+        for i in items
+        for images in [item_images(settings.site_url, i)]
+    ]
+
+
+def _queued_out(row: PostQueue | None, item: PostItem, today: date) -> QueuedOut | None:
+    if row is None:
+        return None
+    # 며칠 전에 담은 것도 지금 올리면 나갈 글 그대로 보여 준다
+    caption = refresh_head(row.caption, item, today) if row.caption else None
+    return QueuedOut(caption=caption, channels=row.channels, album=row.album)
+
+
+def _check_channels(channels: list[str]) -> None:
+    unknown = [c for c in channels if c not in (TELEGRAM, *SPECS)]
+    if unknown:
+        raise HTTPException(422, f"모르는 채널: {', '.join(unknown)}")
+
+
 @router.get("/posts", response_model=AdminPostsOut)
 async def list_posts(
     session: SessionDep,
@@ -148,7 +225,6 @@ async def list_posts(
 
     날짜를 안 주면 오늘, 표결은 가장 최근 표결일.
     """
-    settings = get_settings()
     before = after = None
     if kind == "vote":
         day, before, after = await vote_days(session, day)
@@ -159,43 +235,13 @@ async def list_posts(
         items = await load_bill_items(session, day=day)
     else:
         items = await load_items(session, day=day)
-    done = await posted_channels(session, [i.key for i in items])
-    pending = await pending_channels(session, [i.key for i in items])
-    today = today_kst()
     return AdminPostsOut(
         day=day,
         kind=kind,
         prev_day=before,
         next_day=after,
         channels=await _enabled_channels(session),
-        items=[
-            AdminPostItem(
-                kind=i.kind,
-                key=i.key,
-                version_id=i.version_id,
-                law_id=i.law_id,
-                bill_id=i.bill_id,
-                official_name=i.official_name,
-                law_type=i.law_type,
-                dept_name=i.dept_name,
-                proposer=i.proposer,
-                committee=i.committee,
-                effective_date=i.effective_date,
-                vote_result=i.vote.result if i.vote else None,
-                vote_counts=i.vote.counts if i.vote else None,
-                easy_name=i.easy_name,
-                one_liner=i.one_liner,
-                impact=i.impact,
-                url=item_url(settings.site_url, i),
-                image_url=images[0],
-                extra_image_url=images[1] if len(images) > 1 else None,
-                caption=social_caption(i, today, settings.site_url),
-                posted=done.get(i.key, {}),
-                pending=pending.get(i.key, {}),
-            )
-            for i in items
-            for images in [item_images(settings.site_url, i)]
-        ],
+        items=await _items_out(session, items),
     )
 
 
@@ -208,9 +254,7 @@ async def publish_post(
 ) -> PublishOut:
     """`target` 은 목록의 `key` — 법령은 version_id, 발의는 bill_id, 표결은 "vote:" + bill_id."""
     settings = get_settings()
-    unknown = [c for c in body.channels if c not in (TELEGRAM, *SPECS)]
-    if unknown:
-        raise HTTPException(422, f"모르는 채널: {', '.join(unknown)}")
+    _check_channels(body.channels)
     if settings.is_prod and settings.telegram_mode == "stub" and TELEGRAM in body.channels:
         raise HTTPException(503, "TELEGRAM_MODE=stub")  # 운영에서 stub 이면 '발송됨'만 찍힌다
 
@@ -228,6 +272,7 @@ async def publish_post(
         raise HTTPException(404, "대상을 찾을 수 없어요.")
     done = await posted_channels(session, [target])
     pending = await pending_channels(session, [target])
+    await _trim_queue(session, target, set(done.get(target, {})))
     return PublishOut(
         status=result.status,
         channels=result.channels,
@@ -247,7 +292,65 @@ async def resolve_post(target: str, body: ResolveIn, session: SessionDep) -> Res
         raise HTTPException(409, "확인이 필요한 상태가 아니에요. 새로고침해 주세요.")
     posted = await posted_channels(session, [target])
     pending = await pending_channels(session, [target])
+    await _trim_queue(session, target, set(posted.get(target, {})))
     return ResolveOut(posted=posted.get(target, {}), pending=pending.get(target, {}))
+
+
+# --- 올릴 목록 -------------------------------------------------------------------
+# 올리기는 화면이 /posts/{key}/publish 를 한 건씩 부른다 — 요청 하나가 300초 제한에 걸리지 않고
+# 어디까지 올라갔는지 보인다.
+
+
+async def _trim_queue(session, target: str, posted: set[str]) -> None:
+    """올라간 채널은 목록에서 뺀다. 남은 채널이 없으면 목록에서 지운다."""
+    row = await session.get(PostQueue, target, populate_existing=True)
+    if row is None:
+        return
+    left = [c for c in row.channels if c not in posted]
+    if left:
+        row.channels = left
+    else:
+        await session.delete(row)
+    await session.commit()
+
+
+@router.get("/queue", response_model=QueueOut)
+async def list_queue(session: SessionDep) -> QueueOut:
+    keys = await session.scalars(
+        select(PostQueue.target).order_by(PostQueue.created_at, PostQueue.target)
+    )
+    # 담은 뒤 원본이 지워진 건은 빠진다
+    items = [item for key in keys.all() if (item := await load_target(session, key))]
+    return QueueOut(
+        channels=await _enabled_channels(session), items=await _items_out(session, items)
+    )
+
+
+@router.put("/queue/{target}", response_model=AdminPostItem)
+async def put_queue(target: str, body: QueueIn, session: SessionDep) -> AdminPostItem:
+    """목록에 담거나, 담아 둔 내용을 고친다 (순서는 처음 담은 때 그대로)."""
+    _check_channels(body.channels)
+    item = await load_target(session, target)
+    if item is None:
+        raise HTTPException(404, "대상을 찾을 수 없어요.")
+    values = {
+        "caption": (body.caption or "").strip() or None,
+        "channels": list(dict.fromkeys(body.channels)),
+        "album": body.album,
+    }
+    await session.execute(
+        pg_insert(PostQueue)
+        .values(target=item.key, **values)
+        .on_conflict_do_update(index_elements=[PostQueue.target], set_=values)
+    )
+    await session.commit()
+    return (await _items_out(session, [item]))[0]
+
+
+@router.delete("/queue/{target}", status_code=204)
+async def delete_queue(target: str, session: SessionDep) -> None:
+    await session.execute(delete(PostQueue).where(PostQueue.target == target))
+    await session.commit()
 
 
 # --- 운영 현황 -------------------------------------------------------------------
